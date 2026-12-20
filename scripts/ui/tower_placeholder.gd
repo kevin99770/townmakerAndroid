@@ -1,7 +1,9 @@
 extends Control
 ## Milestone 1 固定主塔可玩原型：3 層手工 JSON、2.5D 等角移動、鑰匙開門、寶箱、樓梯與獨立回合戰鬥切換。
+const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
+const TowerCanvasRef = preload("res://scripts/world/tower_canvas.gd")
 
-var canvas: TowerCanvas
+var canvas: TowerCanvasRef
 var info_label: Label
 var status_label: Label
 var floor_data: Dictionary = {}
@@ -67,7 +69,7 @@ func _build_ui() -> void:
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_child(frame)
 
-	canvas = TowerCanvas.new()
+	canvas = TowerCanvasRef.new()
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	canvas.tile_clicked.connect(_on_tile_clicked)
@@ -127,7 +129,7 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 	# 先檢查相鄰互動：怪物／門
 	var enemy_at: Dictionary = _find_enemy_at(cell, delta)
 	if not enemy_at.is_empty():
-		if IsoGrid.manhattan(player_cell, cell) == 1:
+		if IsoGridRef.manhattan(player_cell, cell) == 1:
 			_start_combat(floor_num, enemy_at)
 			return
 		status_label.text = "請先移動到怪物相鄰格再發起戰鬥！"
@@ -135,7 +137,7 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 
 	var door_at: Dictionary = _find_door_at(cell, delta)
 	if not door_at.is_empty():
-		if IsoGrid.manhattan(player_cell, cell) == 1:
+		if IsoGridRef.manhattan(player_cell, cell) == 1:
 			var key_id: String = str(door_at.get("key_id", "key_gold"))
 			if GameState.spend_key(key_id, 1):
 				GameState.mark_tower_flag(floor_num, "opened_doors", str(door_at.get("id", "")))
@@ -152,7 +154,7 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 		return
 
 	var gs: Array = floor_data.get("grid_size", [9, 9])
-	var path: Array[Vector2i] = IsoGrid.find_path(
+	var path: Array[Vector2i] = IsoGridRef.find_path(
 		player_cell,
 		cell,
 		Vector2i(int(gs[0]), int(gs[1])),

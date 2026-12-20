@@ -3,6 +3,8 @@ extends Node
 
 signal state_changed
 
+const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
+const TalentCalcRef = preload("res://scripts/core/talent_calc.gd")
 const SAVE_SCHEMA_VERSION: int = 1
 
 var active_scene: String = "homeland"
@@ -389,7 +391,7 @@ func can_place_homeland_object(building_id: String, origin: Vector2i) -> bool:
 	for dy in range(fh):
 		for dx in range(fw):
 			var c := Vector2i(origin.x + dx, origin.y + dy)
-			if not IsoGrid.is_in_bounds(c, grid_size):
+			if not IsoGridRef.is_in_bounds(c, grid_size):
 				return false
 			if not get_homeland_object_at(c).is_empty():
 				return false
@@ -483,7 +485,7 @@ func build_player_combat_unit() -> Dictionary:
 				"res_earth": resistances["earth"] = float(resistances["earth"]) + val
 
 	# 彙總類 PoE 天賦樹加成
-	var talent_calc := TalentCalc.new(DataDB.talent_tree_data)
+	var talent_calc := TalentCalcRef.new(DataDB.talent_tree_data)
 	var t_bonus: Dictionary = talent_calc.compute_bonuses(player.get("allocated_talents", []))
 	atk_total += int(t_bonus.get("atk", 0))
 	def_total += int(t_bonus.get("def", 0))
@@ -571,7 +573,7 @@ func equip_from_inventory(inv_index: int) -> bool:
 
 
 func allocate_talent(node_id: String) -> bool:
-	var tc := TalentCalc.new(DataDB.talent_tree_data)
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
 	var allocated: Array = player.get("allocated_talents", [])
 	var lvl: int = int(player.get("level", 1))
 	if not tc.can_allocate(node_id, allocated, lvl):

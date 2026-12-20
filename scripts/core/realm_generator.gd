@@ -2,15 +2,18 @@ class_name RealmGenerator
 extends RefCounted
 ## 無頭隨機秘境生成器：依 seed 與家園環境權重快照生成連通的 11x11 格子地圖與強化怪物。
 
+const EnvCalcRef = preload("res://scripts/core/environment_calc.gd")
+const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
+
 var realm_rules: Dictionary
 var enemies_by_id: Dictionary
-var env_calc: EnvironmentCalc
+var env_calc: EnvCalcRef
 
 
 func _init(p_realm_rules: Dictionary, p_enemies_by_id: Dictionary) -> void:
 	realm_rules = p_realm_rules
 	enemies_by_id = p_enemies_by_id
-	env_calc = EnvironmentCalc.new(realm_rules)
+	env_calc = EnvCalcRef.new(realm_rules)
 
 
 func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -> Dictionary:
@@ -39,7 +42,7 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 	for y in range(2, height - 2):
 		for x in range(2, width - 2):
 			var c := Vector2i(x, y)
-			if IsoGrid.manhattan(c, start_cell) <= 1 or IsoGrid.manhattan(c, exit_cell) <= 1:
+			if IsoGridRef.manhattan(c, start_cell) <= 1 or IsoGridRef.manhattan(c, exit_cell) <= 1:
 				continue
 			pillar_candidates.append(c)
 
@@ -53,7 +56,7 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		pillar_candidates.remove_at(idx)
 		var key := "%d,%d" % [cell.x, cell.y]
 		tiles[key] = "wall"
-		var check_path: Array[Vector2i] = IsoGrid.find_path(
+		var check_path: Array[Vector2i] = IsoGridRef.find_path(
 			start_cell,
 			exit_cell,
 			grid_size,

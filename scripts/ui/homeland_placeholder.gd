@@ -1,7 +1,9 @@
 extends Control
 ## Milestone 1 家園可玩原型：16x16 2.5D 等角自由擺放／收回功能建築與元素環境設施。
+const HomelandCanvasRef = preload("res://scripts/world/homeland_canvas.gd")
+const HomelandModalsRef = preload("res://scripts/ui/homeland_modals.gd")
 
-var canvas: HomelandCanvas
+var canvas: HomelandCanvasRef
 var info_label: Label
 var status_label: Label
 var tool_buttons: Dictionary = {}
@@ -84,7 +86,7 @@ func _build_ui() -> void:
 	canvas_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_child(canvas_frame)
 
-	canvas = HomelandCanvas.new()
+	canvas = HomelandCanvasRef.new()
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	canvas.tile_clicked.connect(_on_tile_clicked)
@@ -103,7 +105,7 @@ func _build_ui() -> void:
 	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side_vbox.add_child(info_label)
 
-	var modals := HomelandModals.new()
+	var modals := HomelandModalsRef.new()
 	add_child(modals)
 	modals.message_emitted.connect(func(msg: String) -> void: status_label.text = msg)
 

@@ -2,12 +2,14 @@ class_name CombatEngine
 extends RefCounted
 ## 無頭共用戰鬥規則引擎：同時服務「固定主塔（獨立回合制畫面）」與「隨機秘境（原格回合操作）」。
 
+const StatusSystemRef = preload("res://scripts/core/status_system.gd")
+
 var elements_by_id: Dictionary
 var element_multipliers: Dictionary
 var combat_balance: Dictionary
 var skills_by_id: Dictionary
 var items_by_id: Dictionary
-var status_system: StatusSystem
+var status_system: StatusSystemRef
 var rng: RandomNumberGenerator
 
 
@@ -28,7 +30,7 @@ func _init(
 	combat_balance = p_combat_balance
 	skills_by_id = p_skills_by_id
 	items_by_id = p_items_by_id
-	status_system = StatusSystem.new(p_statuses_by_id)
+	status_system = StatusSystemRef.new(p_statuses_by_id)
 	rng = p_rng if p_rng != null else RandomNumberGenerator.new()
 
 

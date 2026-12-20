@@ -1,6 +1,10 @@
 class_name HomelandModals
 extends CanvasLayer
 ## 家園四大功能建築互動面板：鐵匠鋪／工坊、煉金屋／廚房、商店／交易站、類 PoE 天賦樹。
+const TalentCalcRef = preload("res://scripts/core/talent_calc.gd")
+const EnvCalcRef = preload("res://scripts/core/environment_calc.gd")
+const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
+const TalentTreeCanvasRef = preload("res://scripts/world/talent_tree_canvas.gd")
 
 signal message_emitted(text: String)
 
@@ -9,14 +13,14 @@ var title_label: Label
 var body_container: VBoxContainer
 var feedback_label: Label
 var current_tab: String = ""
-var loot_gen: LootGenerator
+var loot_gen: LootGeneratorRef
 var rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	layer = 10
 	rng.randomize()
-	loot_gen = LootGenerator.new(DataDB.affixes_data)
+	loot_gen = LootGeneratorRef.new(DataDB.affixes_data)
 	_build_shell()
 	panel_root.visible = false
 
@@ -159,7 +163,7 @@ func _build_forge() -> void:
 		btn.pressed.connect(func() -> void:
 			if not GameState.spend_materials(cost):
 				return
-			var env_bonus: float = EnvironmentCalc.new(DataDB.realm_rules).get_rarity_bonus(GameState.homeland.get("computed_env_weights", {}))
+			var env_bonus: float = EnvCalcRef.new(DataDB.realm_rules).get_rarity_bonus(GameState.homeland.get("computed_env_weights", {}))
 			var eq: Dictionary = loot_gen.generate_equipment(str(r.get("base_item_id", "element_blade")), env_bonus, rng)
 			var inv: Array = GameState.player.get("inventory_equipment", [])
 			inv.append(eq)
@@ -319,7 +323,7 @@ func _build_shop() -> void:
 
 
 func _build_talent_tree() -> void:
-	var tc := TalentCalc.new(DataDB.talent_tree_data)
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
 	var allocated: Array = GameState.player.get("allocated_talents", [])
 	var lvl: int = int(GameState.player.get("level", 1))
 	var remain: int = tc.get_remaining_points(lvl, allocated)
@@ -352,7 +356,7 @@ func _build_talent_tree() -> void:
 	)
 	top.add_child(reset_btn)
 
-	var tree_canvas := TalentTreeCanvas.new()
+	var tree_canvas := TalentTreeCanvasRef.new()
 	tree_canvas.custom_minimum_size = Vector2(1200, 560)
 	tree_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tree_canvas.setup(DataDB.talent_tree_data, allocated, lvl)

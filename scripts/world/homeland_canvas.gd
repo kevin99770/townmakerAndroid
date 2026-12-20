@@ -1,6 +1,7 @@
 class_name HomelandCanvas
 extends Control
 ## 2.5D 等角（2:1）家園網格畫布（3+4 溫和賽璐璐奇幻色調佔位表現）。
+const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 
 signal tile_clicked(cell: Vector2i)
 
@@ -25,19 +26,19 @@ func _get_origin() -> Vector2:
 func _gui_input(event: InputEvent) -> void:
 	var origin: Vector2 = _get_origin()
 	if event is InputEventMouseMotion:
-		var cell: Vector2i = IsoGrid.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGrid.is_in_bounds(cell, grid_size):
+		var cell: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+		if IsoGridRef.is_in_bounds(cell, grid_size):
 			hover_cell = cell
 		else:
 			hover_cell = Vector2i(-1, -1)
 		queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var cell: Vector2i = IsoGrid.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGrid.is_in_bounds(cell, grid_size):
+		var cell: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+		if IsoGridRef.is_in_bounds(cell, grid_size):
 			tile_clicked.emit(cell)
 	elif event is InputEventScreenTouch and event.pressed:
-		var cell: Vector2i = IsoGrid.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGrid.is_in_bounds(cell, grid_size):
+		var cell: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+		if IsoGridRef.is_in_bounds(cell, grid_size):
 			tile_clicked.emit(cell)
 
 
@@ -51,12 +52,12 @@ func _draw() -> void:
 	for y in range(grid_size.y):
 		for x in range(grid_size.x):
 			var c := Vector2i(x, y)
-			var pos: Vector2 = IsoGrid.cell_to_world(c, origin, TILE_W, TILE_H)
+			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
 			var even: bool = ((x + y) % 2) == 0
 			var fill: Color = Color(0.56, 0.74, 0.44) if even else Color(0.51, 0.69, 0.40)
 			if c == hover_cell:
 				fill = Color(0.95, 0.85, 0.45) if remove_mode else Color(0.84, 0.94, 0.56)
-			IsoGrid.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), TILE_W, TILE_H)
+			IsoGridRef.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), TILE_W, TILE_H)
 
 	# 2. 依等角深度排序繪製建築與環境設施
 	var placed: Array = (GameState.homeland.get("placed_objects", []) as Array).duplicate()
@@ -83,7 +84,7 @@ func _draw() -> void:
 		var box_w: float = TILE_W * (0.9 * maxf(fw, fh))
 		var box_h: float = TILE_H * (0.9 * maxf(fw, fh))
 		var height: float = 54.0 if str(b_def.get("category", "")) == "functional" else 40.0
-		IsoGrid.draw_iso_box(self, center_pos, box_w, box_h, height, colors["top"], colors["left"], colors["right"], Color(0.28, 0.20, 0.14, 0.9))
+		IsoGridRef.draw_iso_box(self, center_pos, box_w, box_h, height, colors["top"], colors["left"], colors["right"], Color(0.28, 0.20, 0.14, 0.9))
 
 		var short_label: String = str(b_def.get("name_zh", bid)).left(4)
 		if font != null:

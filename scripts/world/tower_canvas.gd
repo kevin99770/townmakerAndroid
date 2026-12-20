@@ -1,6 +1,7 @@
 class_name TowerCanvas
 extends Control
 ## 2.5D 等角（2:1）固定主塔地城畫布（沉穩奇幻但不暗黑壓抑）。
+const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 
 signal tile_clicked(cell: Vector2i)
 
@@ -35,16 +36,16 @@ func _gui_input(event: InputEvent) -> void:
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
 	var origin: Vector2 = _get_origin()
 	if event is InputEventMouseMotion:
-		var c: Vector2i = IsoGrid.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		hover_cell = c if IsoGrid.is_in_bounds(c, grid_size) else Vector2i(-1, -1)
+		var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+		hover_cell = c if IsoGridRef.is_in_bounds(c, grid_size) else Vector2i(-1, -1)
 		queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var c: Vector2i = IsoGrid.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGrid.is_in_bounds(c, grid_size):
+		var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+		if IsoGridRef.is_in_bounds(c, grid_size):
 			tile_clicked.emit(c)
 	elif event is InputEventScreenTouch and event.pressed:
-		var c: Vector2i = IsoGrid.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGrid.is_in_bounds(c, grid_size):
+		var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+		if IsoGridRef.is_in_bounds(c, grid_size):
 			tile_clicked.emit(c)
 
 
@@ -97,7 +98,7 @@ func _draw() -> void:
 			if y < 0 or y >= grid_size.y:
 				continue
 			var c := Vector2i(x, y)
-			var pos: Vector2 = IsoGrid.cell_to_world(c, origin, TILE_W, TILE_H)
+			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
 			var floor_col: Color = Color(0.28, 0.29, 0.34) if ((x + y) % 2 == 0) else Color(0.24, 0.25, 0.30)
 			if c == up_cell:
 				floor_col = Color(0.84, 0.72, 0.28)
@@ -105,12 +106,12 @@ func _draw() -> void:
 				floor_col = Color(0.36, 0.56, 0.74)
 			elif c == hover_cell:
 				floor_col = Color(0.45, 0.52, 0.62)
-			IsoGrid.draw_diamond(self, pos, floor_col, Color(0.14, 0.14, 0.18, 0.7), TILE_W, TILE_H)
+			IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.14, 0.18, 0.7), TILE_W, TILE_H)
 
 			if wall_set.has(c):
-				IsoGrid.draw_iso_box(self, pos, TILE_W * 0.96, TILE_H * 0.96, 44.0, Color(0.42, 0.43, 0.49), Color(0.31, 0.32, 0.38), Color(0.23, 0.24, 0.29))
+				IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.96, TILE_H * 0.96, 44.0, Color(0.42, 0.43, 0.49), Color(0.31, 0.32, 0.38), Color(0.23, 0.24, 0.29))
 			elif doors_by_cell.has(c):
-				IsoGrid.draw_iso_box(self, pos, TILE_W * 0.78, TILE_H * 0.78, 46.0, Color(0.92, 0.74, 0.26), Color(0.75, 0.55, 0.16), Color(0.58, 0.40, 0.10))
+				IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.78, TILE_H * 0.78, 46.0, Color(0.92, 0.74, 0.26), Color(0.75, 0.55, 0.16), Color(0.58, 0.40, 0.10))
 				if font != null:
 					draw_string(font, pos + Vector2(-18, -52), "鎖門", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(1, 0.95, 0.7))
 			elif pickups_by_cell.has(c):
@@ -119,7 +120,7 @@ func _draw() -> void:
 				var col: Color = Color(0.95, 0.78, 0.25) if ptype in ["key", "chest"] else Color(0.42, 0.85, 0.58)
 				if ptype == "consumable":
 					col = Color(0.95, 0.42, 0.48)
-				IsoGrid.draw_iso_box(self, pos, 44.0, 22.0, 24.0, col, col.darkened(0.2), col.darkened(0.35))
+				IsoGridRef.draw_iso_box(self, pos, 44.0, 22.0, 24.0, col, col.darkened(0.2), col.darkened(0.35))
 				if font != null:
 					var lbl: String = "鑰匙" if ptype == "key" else ("寶箱" if ptype == "chest" else ("藥水" if ptype == "consumable" else "材料"))
 					draw_string(font, pos + Vector2(-18, -32), lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(1, 1, 1))
@@ -127,7 +128,7 @@ func _draw() -> void:
 				var e_info: Dictionary = enemies_by_cell[c]
 				var e_def: Dictionary = DataDB.get_enemy(str(e_info.get("enemy_id", "")))
 				var elem_col := Color(DataDB.get_element(str(e_def.get("element", "physical"))).get("color_hex", "#CCCCCC"))
-				IsoGrid.draw_iso_box(self, pos, 58.0, 29.0, 40.0, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
+				IsoGridRef.draw_iso_box(self, pos, 58.0, 29.0, 40.0, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
 				if font != null:
 					var e_name: String = str(e_info.get("name_override", e_def.get("name_zh", "怪"))).left(4)
 					draw_string(font, pos + Vector2(-24, -46), e_name, HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(1, 1, 1))
@@ -137,6 +138,6 @@ func _draw() -> void:
 				draw_string(font, pos + Vector2(-20, 6), "下樓", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.95, 0.98, 1.0))
 
 			if c == player_cell:
-				IsoGrid.draw_iso_box(self, pos, 50.0, 25.0, 48.0, Color(0.38, 0.72, 1.0), Color(0.22, 0.52, 0.85), Color(0.16, 0.38, 0.68))
+				IsoGridRef.draw_iso_box(self, pos, 50.0, 25.0, 48.0, Color(0.38, 0.72, 1.0), Color(0.22, 0.52, 0.85), Color(0.16, 0.38, 0.68))
 				if font != null:
 					draw_string(font, pos + Vector2(-18, -56), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.9, 0.98, 1.0))

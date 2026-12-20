@@ -1,11 +1,17 @@
 extends Control
 ## Milestone 1 隨機秘境可玩原型：11x11 2.5D 等角原格回合戰鬥、逆向掉落與風險撤離結算。
+const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
+const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
+const DropResolverRef = preload("res://scripts/core/drop_resolver.gd")
+const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
+const RealmGeneratorRef = preload("res://scripts/core/realm_generator.gd")
+const RealmCanvasRef = preload("res://scripts/world/realm_canvas.gd")
 
-var canvas: RealmCanvas
+var canvas: RealmCanvasRef
 var info_label: Label
 var status_label: Label
-var engine: CombatEngine
-var drop_resolver: DropResolver
+var engine: CombatEngineRef
+var drop_resolver: DropResolverRef
 var hero_unit: Dictionary = {}
 var floor_state: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -13,7 +19,7 @@ var rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	rng.seed = int(GameState.realm.get("seed", 1))
-	engine = CombatEngine.new(
+	engine = CombatEngineRef.new(
 		DataDB.elements_raw,
 		DataDB.statuses_by_id,
 		DataDB.combat_balance,
@@ -21,10 +27,10 @@ func _ready() -> void:
 		DataDB.items_by_id,
 		rng
 	)
-	drop_resolver = DropResolver.new(DataDB.realm_rules)
+	drop_resolver = DropResolverRef.new(DataDB.realm_rules)
 
 	if GameState.realm.get("floor_state", {}).is_empty():
-		var gen := RealmGenerator.new(DataDB.realm_rules, DataDB.enemies_by_id)
+		var gen := RealmGeneratorRef.new(DataDB.realm_rules, DataDB.enemies_by_id)
 		floor_state = gen.generate_floor(
 			int(GameState.realm.get("seed", 1)),
 			int(GameState.realm.get("floor_index", 1)),
@@ -96,7 +102,7 @@ func _build_ui() -> void:
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_child(frame)
 
-	canvas = RealmCanvas.new()
+	canvas = RealmCanvasRef.new()
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	canvas.tile_clicked.connect(_on_tile_clicked)
@@ -158,7 +164,7 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 	var player_cell: Vector2i = _get_player_cell()
 	var enemy_idx: int = _find_alive_enemy_index(cell)
 	if enemy_idx >= 0:
-		if IsoGrid.manhattan(player_cell, cell) == 1:
+		if IsoGridRef.manhattan(player_cell, cell) == 1:
 			_perform_turn_action({"type": "attack"}, floor_state["enemies"][enemy_idx])
 		else:
 			status_label.text = "請先移動到怪物相鄰格再攻擊！"
@@ -167,12 +173,12 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 	if str(floor_state.get("tiles", {}).get("%d,%d" % [cell.x, cell.y], "wall")) == "wall":
 		return
 
-	if IsoGrid.manhattan(player_cell, cell) == 1:
+	if IsoGridRef.manhattan(player_cell, cell) == 1:
 		_step_player_to(cell)
 		return
 
 	var gs: Array = floor_state.get("grid_size", [11, 11])
-	var path: Array[Vector2i] = IsoGrid.find_path(
+	var path: Array[Vector2i] = IsoGridRef.find_path(
 		player_cell,
 		cell,
 		Vector2i(int(gs[0]), int(gs[1])),
@@ -250,7 +256,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				GameState.add_realm_pending_material(mid, int(drops[mid]))
 			var loot_note := ""
 			if rng.randf() < 0.35:
-				var loot_gen := LootGenerator.new(DataDB.affixes_data)
+				var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
 				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)), rng)
 				GameState.add_realm_pending_equipment(rolled_eq)
 				loot_note = "＋[%s]%s" % [str(rolled_eq.get("rarity", "")), str(rolled_eq.get("name_zh", ""))]
@@ -278,7 +284,7 @@ func _advance_enemies_turn() -> void:
 			continue
 		var ec_arr: Array = e.get("cell", [0, 0])
 		var e_cell := Vector2i(int(ec_arr[0]), int(ec_arr[1]))
-		var dist: int = IsoGrid.manhattan(e_cell, player_cell)
+		var dist: int = IsoGridRef.manhattan(e_cell, player_cell)
 		if dist == 1:
 			var eres: Dictionary = engine.execute_action(e, hero_unit, {"type": "attack"}, "realm")
 			if int(hero_unit.get("hp", 0)) <= 0:
@@ -288,14 +294,14 @@ func _advance_enemies_turn() -> void:
 				var dmg_taken: int = int(eres.get("hit", {}).get("hp_damage", 0))
 				status_label.text += " ｜受反擊 -%d HP" % dmg_taken
 		elif dist <= 4:
-			for n: Vector2i in IsoGrid.get_neighbors4(e_cell):
-				if not IsoGrid.is_in_bounds(n, grid_size):
+			for n: Vector2i in IsoGridRef.get_neighbors4(e_cell):
+				if not IsoGridRef.is_in_bounds(n, grid_size):
 					continue
 				if str(floor_state.get("tiles", {}).get("%d,%d" % [n.x, n.y], "wall")) == "wall":
 					continue
 				if n == player_cell or _find_alive_enemy_index(n) >= 0:
 					continue
-				if IsoGrid.manhattan(n, player_cell) < dist:
+				if IsoGridRef.manhattan(n, player_cell) < dist:
 					e["cell"] = [n.x, n.y]
 					break
 
@@ -316,7 +322,7 @@ func _find_alive_enemy_index(cell: Vector2i) -> int:
 
 
 func _find_adjacent_enemy_index(cell: Vector2i) -> int:
-	for n: Vector2i in IsoGrid.get_neighbors4(cell):
+	for n: Vector2i in IsoGridRef.get_neighbors4(cell):
 		var idx: int = _find_alive_enemy_index(n)
 		if idx >= 0:
 			return idx

@@ -1,18 +1,19 @@
 class_name TalentTreeCanvas
 extends Control
 ## 類 PoE 天賦樹節點連線互動畫布（支援點選配置相鄰節點與視覺狀態回饋）。
+const TalentCalcRef = preload("res://scripts/core/talent_calc.gd")
 
 signal node_clicked(node_id: String)
 
 var tree_data: Dictionary = {}
-var talent_calc: TalentCalc
+var talent_calc: TalentCalcRef
 var allocated: Array = []
 var player_level: int = 1
 
 
 func setup(p_tree_data: Dictionary, p_allocated: Array, p_level: int) -> void:
 	tree_data = p_tree_data
-	talent_calc = TalentCalc.new(tree_data)
+	talent_calc = TalentCalcRef.new(tree_data)
 	allocated = p_allocated
 	player_level = p_level
 	queue_redraw()

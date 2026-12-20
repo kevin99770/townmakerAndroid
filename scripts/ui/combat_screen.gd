@@ -1,8 +1,10 @@
 extends Control
 ## 固定主塔專用：獨立回合制戰鬥畫面（共用 CombatEngine，強制無撤退、禁換裝、用道具耗 1 回合）。
+const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
+const DropResolverRef = preload("res://scripts/core/drop_resolver.gd")
 
-var engine: CombatEngine
-var drop_resolver: DropResolver
+var engine: CombatEngineRef
+var drop_resolver: DropResolverRef
 var hero_unit: Dictionary = {}
 var enemy_unit: Dictionary = {}
 var combat_ctx: Dictionary = {}
@@ -21,14 +23,14 @@ var defend_btn: Button
 
 
 func _ready() -> void:
-	engine = CombatEngine.new(
+	engine = CombatEngineRef.new(
 		DataDB.elements_raw,
 		DataDB.statuses_by_id,
 		DataDB.combat_balance,
 		DataDB.skills_by_id,
 		DataDB.items_by_id
 	)
-	drop_resolver = DropResolver.new(DataDB.realm_rules)
+	drop_resolver = DropResolverRef.new(DataDB.realm_rules)
 	combat_ctx = GameState.pending_combat.duplicate(true)
 	hero_unit = GameState.build_player_combat_unit()
 	enemy_unit = _build_enemy_unit(combat_ctx)
