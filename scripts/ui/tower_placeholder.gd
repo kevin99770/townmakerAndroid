@@ -119,8 +119,13 @@ func _get_player_cell() -> Vector2i:
 	return Vector2i(int(arr[0]), int(arr[1]))
 
 
+const STEP_DURATION: float = 0.16
+
+var is_moving: bool = false
+
+
 func _on_tile_clicked(cell: Vector2i) -> void:
-	if floor_data.is_empty():
+	if floor_data.is_empty() or is_moving:
 		return
 	var floor_num: int = int(GameState.tower.get("current_floor", 1))
 	var delta: Dictionary = GameState.get_floor_delta(floor_num)
@@ -158,26 +163,53 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 		player_cell,
 		cell,
 		Vector2i(int(gs[0]), int(gs[1])),
-		func(p: Vector2i) -> bool:
-			if _is_wall(p):
-				return false
-			if not _find_door_at(p, delta).is_empty():
-				return false
-			if not _find_enemy_at(p, delta).is_empty():
-				return false
-			return true
+		func(p: Vector2i) -> bool: return _is_cell_walkable(p, delta)
 	)
 	if path.is_empty():
 		status_label.text = "無法直達該位置（可能被牆壁、門或怪物阻擋）。"
 		return
 
-	# 沿路徑移動並自動拾取經過的道具
+	_walk_path_animated(floor_num, path)
+
+
+func _is_cell_walkable(p: Vector2i, delta: Dictionary) -> bool:
+	if _is_wall(p):
+		return false
+	if not _find_door_at(p, delta).is_empty():
+		return false
+	if not _find_enemy_at(p, delta).is_empty():
+		return false
+	return true
+
+
+func _walk_path_animated(floor_num: int, path: Array[Vector2i]) -> void:
+	is_moving = true
 	for step: Vector2i in path:
-		GameState.tower["player_cell"] = [step.x, step.y]
-		_collect_pickup_at(floor_num, step, delta)
-		if _check_stairs(step):
+		var start_vec: Vector2 = canvas.visual_player_cell
+		var end_vec := Vector2(float(step.x), float(step.y))
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_method(func(t: float) -> void:
+			var pos: Vector2 = start_vec.lerp(end_vec, t)
+			var hop: float = sin(t * PI) * 16.0
+			canvas.set_visual_player(pos, hop)
+		, 0.0, 1.0, STEP_DURATION)
+		await tw.finished
+		if not is_inside_tree():
 			return
 
+		GameState.tower["player_cell"] = [step.x, step.y]
+		var delta: Dictionary = GameState.get_floor_delta(floor_num)
+		canvas.set_state(floor_data, delta, step, true)
+		_collect_pickup_at(floor_num, step, delta)
+		if _check_stairs(step):
+			is_moving = false
+			return
+		await get_tree().create_timer(0.03).timeout
+		if not is_inside_tree():
+			return
+
+	is_moving = false
 	SaveManager.save_game()
 	_refresh()
 
@@ -286,7 +318,8 @@ func _refresh() -> void:
 	var floor_num: int = int(GameState.tower.get("current_floor", 1))
 	floor_data = DataDB.get_tower_floor(floor_num)
 	var delta: Dictionary = GameState.get_floor_delta(floor_num)
-	canvas.set_state(floor_data, delta, _get_player_cell())
+	canvas.walkability_checker = func(p: Vector2i) -> bool: return _is_cell_walkable(p, delta)
+	canvas.set_state(floor_data, delta, _get_player_cell(), not is_moving)
 	var theme: Dictionary = DataDB.get_theme_for_floor(floor_num)
 	info_label.text = (
 		"【%s】\n"

@@ -160,7 +160,15 @@ func _get_player_cell() -> Vector2i:
 	return Vector2i(int(arr[0]), int(arr[1]))
 
 
+const STEP_DURATION: float = 0.15
+const ENEMY_STEP_DURATION: float = 0.13
+
+var is_animating: bool = false
+
+
 func _on_tile_clicked(cell: Vector2i) -> void:
+	if is_animating:
+		return
 	var player_cell: Vector2i = _get_player_cell()
 	var enemy_idx: int = _find_alive_enemy_index(cell)
 	if enemy_idx >= 0:
@@ -182,17 +190,36 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 		player_cell,
 		cell,
 		Vector2i(int(gs[0]), int(gs[1])),
-		func(p: Vector2i) -> bool:
-			if str(floor_state.get("tiles", {}).get("%d,%d" % [p.x, p.y], "wall")) == "wall":
-				return false
-			return _find_alive_enemy_index(p) < 0
+		func(p: Vector2i) -> bool: return _is_realm_cell_walkable(p)
 	)
 	if not path.is_empty():
 		_step_player_to(path[0])
 
 
+func _is_realm_cell_walkable(p: Vector2i) -> bool:
+	if str(floor_state.get("tiles", {}).get("%d,%d" % [p.x, p.y], "wall")) == "wall":
+		return false
+	return _find_alive_enemy_index(p) < 0
+
+
 func _step_player_to(cell: Vector2i) -> void:
+	is_animating = true
+	var start_vec: Vector2 = canvas.visual_player_cell
+	var end_vec := Vector2(float(cell.x), float(cell.y))
+	var tw := create_tween()
+	tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_method(func(t: float) -> void:
+		canvas.visual_player_cell = start_vec.lerp(end_vec, t)
+		canvas.player_hop_height = sin(t * PI) * 14.0
+		canvas.queue_redraw()
+	, 0.0, 1.0, STEP_DURATION)
+	await tw.finished
+	if not is_inside_tree():
+		return
+
 	GameState.realm["player_cell"] = [cell.x, cell.y]
+	canvas.set_state(floor_state, cell, true)
+
 	# 開啟寶箱
 	for ch_var: Variant in floor_state.get("chests", []):
 		var ch: Dictionary = ch_var
@@ -208,11 +235,16 @@ func _step_player_to(cell: Vector2i) -> void:
 
 	var exit_arr: Array = floor_state.get("exit_cell", [-1, -1])
 	if int(exit_arr[0]) == cell.x and int(exit_arr[1]) == cell.y:
+		is_animating = false
 		GameState.sync_player_after_combat(hero_unit)
 		SceneRouter.exit_realm("clear")
 		return
 
-	_advance_enemies_turn()
+	await get_tree().create_timer(0.05).timeout
+	if not is_inside_tree():
+		return
+	await _advance_enemies_turn_animated()
+	is_animating = false
 	_refresh()
 
 
@@ -236,11 +268,29 @@ func _drink_potion(item_id: String) -> void:
 
 
 func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
+	if is_animating:
+		return
 	var dummy_target: Dictionary = target_enemy if typeof(target_enemy) == TYPE_DICTIONARY else {"hp": 1, "max_hp": 1, "def": 0, "element": "physical", "statuses": {}}
 	var res: Dictionary = engine.execute_action(hero_unit, dummy_target, action, "realm")
 	if not bool(res.get("ok", false)):
 		status_label.text = "無法執行：%s" % str(res.get("error", ""))
 		return
+
+	is_animating = true
+	if typeof(target_enemy) == TYPE_DICTIONARY:
+		var target_ec: Array = (target_enemy as Dictionary).get("cell", [0, 0])
+		var from_px: Vector2 = canvas.cell_to_world_pos(Vector2(float(_get_player_cell().x), float(_get_player_cell().y)))
+		var to_px: Vector2 = canvas.cell_to_world_pos(Vector2(float(target_ec[0]), float(target_ec[1])))
+		var lunge_dir: Vector2 = (to_px - from_px).normalized() * 18.0
+		var lunge_tw := create_tween()
+		lunge_tw.tween_method(func(t: float) -> void:
+			canvas.player_lunge_offset = lunge_dir * sin(t * PI)
+			canvas.queue_redraw()
+		, 0.0, 1.0, 0.16)
+		await lunge_tw.finished
+		if not is_inside_tree():
+			return
+		canvas.player_lunge_offset = Vector2.ZERO
 
 	var msg := ""
 	if typeof(target_enemy) == TYPE_DICTIONARY:
@@ -269,14 +319,19 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		msg = "進入防禦架勢（MP +%d）" % int(res.get("mp_recovered", 0))
 
 	status_label.text = msg
-	_advance_enemies_turn()
+	await get_tree().create_timer(0.05).timeout
+	if not is_inside_tree():
+		return
+	await _advance_enemies_turn_animated()
+	is_animating = false
 	_refresh()
 
 
-func _advance_enemies_turn() -> void:
+func _advance_enemies_turn_animated() -> void:
 	var player_cell: Vector2i = _get_player_cell()
 	var gs: Array = floor_state.get("grid_size", [11, 11])
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
+	var move_anims: Array[Dictionary] = []
 
 	for e_var: Variant in floor_state.get("enemies", []):
 		var e: Dictionary = e_var
@@ -288,6 +343,7 @@ func _advance_enemies_turn() -> void:
 		if dist == 1:
 			var eres: Dictionary = engine.execute_action(e, hero_unit, {"type": "attack"}, "realm")
 			if int(hero_unit.get("hp", 0)) <= 0:
+				is_animating = false
 				SceneRouter.exit_realm("death")
 				return
 			if not bool(eres.get("skipped_by_freeze", false)):
@@ -302,8 +358,28 @@ func _advance_enemies_turn() -> void:
 				if n == player_cell or _find_alive_enemy_index(n) >= 0:
 					continue
 				if IsoGridRef.manhattan(n, player_cell) < dist:
+					move_anims.append({
+						"id": str(e.get("instance_id", "")),
+						"from": Vector2(float(e_cell.x), float(e_cell.y)),
+						"to": Vector2(float(n.x), float(n.y))
+					})
 					e["cell"] = [n.x, n.y]
 					break
+
+	if not move_anims.is_empty():
+		var e_tw := create_tween()
+		e_tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		e_tw.tween_method(func(t: float) -> void:
+			canvas.enemy_hop_height = sin(t * PI) * 10.0
+			for m: Dictionary in move_anims:
+				canvas.enemy_visual_cells[str(m["id"])] = (m["from"] as Vector2).lerp(m["to"] as Vector2, t)
+			canvas.queue_redraw()
+		, 0.0, 1.0, ENEMY_STEP_DURATION)
+		await e_tw.finished
+		if not is_inside_tree():
+			return
+		canvas.enemy_hop_height = 0.0
+		canvas.sync_enemy_visuals()
 
 	GameState.sync_player_after_combat(hero_unit)
 	SaveManager.save_game()
@@ -330,7 +406,8 @@ func _find_adjacent_enemy_index(cell: Vector2i) -> int:
 
 
 func _refresh() -> void:
-	canvas.set_state(floor_state, _get_player_cell())
+	canvas.walkability_checker = func(p: Vector2i) -> bool: return _is_realm_cell_walkable(p)
+	canvas.set_state(floor_state, _get_player_cell(), not is_animating)
 	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": []})
 	var snap: Dictionary = GameState.realm.get("env_snapshot", {})
 	var alive_count: int = 0
