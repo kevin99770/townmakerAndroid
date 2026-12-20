@@ -239,7 +239,7 @@ func _collect_pickup_at(floor_num: int, cell: Vector2i, delta: Dictionary) -> vo
 					var rewards: Dictionary = p.get("rewards", {})
 					for rid: String in rewards.keys():
 						GameState.add_material(rid, int(rewards[rid]))
-					status_label.text = "開啟寶箱！獲得：%s" % JSON.stringify(rewards)
+					status_label.text = "開啟寶箱！獲得：%s" % DataDB.format_materials(rewards)
 
 
 func _check_stairs(cell: Vector2i) -> bool:

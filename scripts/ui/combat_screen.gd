@@ -246,7 +246,7 @@ func _handle_victory() -> void:
 	var exp_gain: int = int(enemy_def.get("base_exp", 15))
 	GameState.player["exp"] = int(GameState.player.get("exp", 0)) + exp_gain
 	_refresh_ui()
-	SceneRouter.finish_tower_combat(true, "擊敗【%s】！獲得 EXP +%d、戰利品 %s" % [str(enemy_unit.get("name_zh", "")), exp_gain, JSON.stringify(base_drops)])
+	SceneRouter.finish_tower_combat(true, "擊敗【%s】！獲得 EXP +%d、戰利品 %s" % [str(enemy_unit.get("name_zh", "")), exp_gain, DataDB.format_materials(base_drops)])
 
 
 func _handle_defeat() -> void:

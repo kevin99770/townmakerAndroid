@@ -172,7 +172,7 @@ func _build_ui() -> void:
 		status_label.text = "上次秘境結算（%s）：材料保留 %.0f%% %s｜新裝備保留 %d / 遺失 %d" % [
 			str(rs.get("exit_type", "")),
 			float(rs.get("material_ratio", 0.0)) * 100.0,
-			JSON.stringify(rs.get("kept_materials", {})),
+			DataDB.format_materials(rs.get("kept_materials", {})),
 			int(rs.get("kept_equipment_count", 0)),
 			int(rs.get("lost_equipment_count", 0))
 		]

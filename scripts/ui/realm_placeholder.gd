@@ -231,7 +231,7 @@ func _step_player_to(cell: Vector2i) -> void:
 			var mats: Dictionary = ch.get("materials", {})
 			for mid: String in mats.keys():
 				GameState.add_realm_pending_material(mid, int(mats[mid]))
-			status_label.text = "開啟秘境寶箱（暫存臨時背包）：%s" % JSON.stringify(mats)
+			status_label.text = "開啟秘境寶箱（暫存臨時背包）：%s" % DataDB.format_materials(mats)
 
 	var exit_arr: Array = floor_state.get("exit_cell", [-1, -1])
 	if int(exit_arr[0]) == cell.x and int(exit_arr[1]) == cell.y:
@@ -310,7 +310,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)), rng)
 				GameState.add_realm_pending_equipment(rolled_eq)
 				loot_note = "＋[%s]%s" % [str(rolled_eq.get("rarity", "")), str(rolled_eq.get("name_zh", ""))]
-			msg += " 擊殺！逆向掉落 %s %s" % [JSON.stringify(drops), loot_note]
+			msg += " 擊殺！逆向掉落 %s %s" % [DataDB.format_materials(drops), loot_note]
 	elif res.has("shield_added"):
 		msg = "獲得護盾 +%d！" % int(res["shield_added"])
 	elif str(action.get("type", "")) == "item":
@@ -441,7 +441,7 @@ func _refresh() -> void:
 		int(hero_unit.get("mp", 0)), int(hero_unit.get("max_mp", 50)),
 		int(GameState.player.get("consumables", {}).get("hp_potion_small", 0)),
 		int(GameState.player.get("consumables", {}).get("mp_potion_small", 0)),
-		JSON.stringify(pending.get("materials", {})),
+		DataDB.format_materials(pending.get("materials", {})),
 		(pending.get("equipment", []) as Array).size()
 	]
 

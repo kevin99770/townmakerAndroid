@@ -34,8 +34,8 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 			var is_border: bool = (x == 0 or y == 0 or x == width - 1 or y == height - 1)
 			tiles[key] = "wall" if is_border else "floor"
 
-	var start_cell := Vector2i(1, height / 2)
-	var exit_cell := Vector2i(width - 2, height / 2)
+	var start_cell := Vector2i(1, floori(height * 0.5))
+	var exit_cell := Vector2i(width - 2, floori(height * 0.5))
 
 	# 放置一些隨機內部石柱，確保起點→出口始終連通
 	var pillar_candidates: Array[Vector2i] = []

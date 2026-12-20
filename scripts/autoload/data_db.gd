@@ -98,6 +98,25 @@ func get_skill(skill_id: String) -> Dictionary:
 	return skills_by_id.get(skill_id, {})
 
 
+## 將材料字典轉為易讀的中文整數文字（避免 JSON.stringify 出現 .0 浮點數）。
+func format_materials(mats: Dictionary) -> String:
+	if mats.is_empty():
+		return "無"
+	var keys: Array[String] = []
+	for k: Variant in mats.keys():
+		keys.append(str(k))
+	keys.sort()
+	var parts: PackedStringArray = []
+	for item_id: String in keys:
+		var amt: int = int(mats[item_id])
+		if amt == 0:
+			continue
+		var item_def: Dictionary = get_item(item_id)
+		var label: String = str(item_def.get("name_zh", item_id))
+		parts.append("%s×%d" % [label, amt])
+	return "、".join(parts) if not parts.is_empty() else "無"
+
+
 func get_theme_for_floor(floor_number: int) -> Dictionary:
 	var tower_rules: Dictionary = combat_balance.get("tower_rules", {})
 	var themes: Array = tower_rules.get("themes", [])
