@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "description": "MVP 四元素基礎怪物範本",
+  "enemies": [
+    {
+      "id": "wood_treant",
+      "name_zh": "森林樹妖",
+      "element": "wood",
+      "tier": 1,
+      "stats": {
+        "max_hp": 65,
+        "atk": 12,
+        "def": 4,
+        "speed": 9
+      },
+      "resistances": {
+        "wood": 0.25,
+        "water": 0.1,
+        "fire": -0.15,
+        "earth": 0.0
+      },
+      "on_hit_status": { "id": "poison", "chance": 0.25 },
+      "base_exp": 18,
+      "neutral_drops": [
+        { "item_id": "gold", "min": 8, "max": 14, "chance": 1.0 },
+        { "item_id": "wood_log", "min": 1, "max": 2, "chance": 0.7 }
+      ],
+      "element_drop_rolls": { "min": 1, "max": 2, "chance": 0.85 },
+      "sprite_hint": "enemy_treant_wood"
+    },
+    {
+      "id": "water_slime",
+      "name_zh": "湧泉史萊姆",
+      "element": "water",
+      "tier": 1,
+      "stats": {
+        "max_hp": 58,
+        "atk": 13,
+        "def": 3,
+        "speed": 11
+      },
+      "resistances": {
+        "wood": 0.0,
+        "water": 0.25,
+        "fire": 0.1,
+        "earth": -0.15
+      },
+      "on_hit_status": { "id": "wet", "chance": 0.3 },
+      "base_exp": 18,
+      "neutral_drops": [
+        { "item_id": "gold", "min": 8, "max": 14, "chance": 1.0 },
+        { "item_id": "stone_chunk", "min": 1, "max": 1, "chance": 0.5 }
+      ],
+      "element_drop_rolls": { "min": 1, "max": 2, "chance": 0.85 },
+      "sprite_hint": "enemy_slime_water"
+    },
+    {
+      "id": "fire_imp",
+      "name_zh": "餘燼小魔",
+      "element": "fire",
+      "tier": 1,
+      "stats": {
+        "max_hp": 52,
+        "atk": 16,
+        "def": 2,
+        "speed": 13
+      },
+      "resistances": {
+        "wood": 0.1,
+        "water": -0.15,
+        "fire": 0.25,
+        "earth": 0.0
+      },
+      "on_hit_status": { "id": "burn", "chance": 0.3 },
+      "base_exp": 20,
+      "neutral_drops": [
+        { "item_id": "gold", "min": 10, "max": 16, "chance": 1.0 },
+        { "item_id": "stone_chunk", "min": 1, "max": 2, "chance": 0.6 }
+      ],
+      "element_drop_rolls": { "min": 1, "max": 2, "chance": 0.9 },
+      "sprite_hint": "enemy_imp_fire"
+    },
+    {
+      "id": "earth_golem",
+      "name_zh": "砂岩魔像",
+      "element": "earth",
+      "tier": 1,
+      "stats": {
+        "max_hp": 80,
+        "atk": 14,
+        "def": 7,
+        "speed": 7
+      },
+      "resistances": {
+        "wood": -0.15,
+        "water": 0.1,
+        "fire": 0.0,
+        "earth": 0.25
+      },
+      "on_hit_status": { "id": "armor_break", "chance": 0.25 },
+      "base_exp": 22,
+      "neutral_drops": [
+        { "item_id": "gold", "min": 10, "max": 18, "chance": 1.0 },
+        { "item_id": "stone_chunk", "min": 1, "max": 2, "chance": 0.85 }
+      ],
+      "element_drop_rolls": { "min": 1, "max": 2, "chance": 0.9 },
+      "sprite_hint": "enemy_golem_earth"
+    }
+  ]
+}

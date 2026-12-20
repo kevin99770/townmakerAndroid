@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "description": "元素屬性定義與相剋倍率（木→土→水→火→木 四角循環＋物理無屬性）",
+  "multipliers": {
+    "strong": 1.35,
+    "weak": 0.75,
+    "same": 0.85,
+    "neutral": 1.0
+  },
+  "elements": [
+    {
+      "id": "wood",
+      "name_zh": "木",
+      "name_en": "Wood",
+      "is_elemental": true,
+      "color_hex": "#4CAF50",
+      "beats": ["earth"],
+      "weak_to": ["fire"]
+    },
+    {
+      "id": "water",
+      "name_zh": "水",
+      "name_en": "Water",
+      "is_elemental": true,
+      "color_hex": "#29B6F6",
+      "beats": ["fire"],
+      "weak_to": ["earth"]
+    },
+    {
+      "id": "fire",
+      "name_zh": "火",
+      "name_en": "Fire",
+      "is_elemental": true,
+      "color_hex": "#FF7043",
+      "beats": ["wood"],
+      "weak_to": ["water"]
+    },
+    {
+      "id": "earth",
+      "name_zh": "土",
+      "name_en": "Earth",
+      "is_elemental": true,
+      "color_hex": "#D4A359",
+      "beats": ["water"],
+      "weak_to": ["wood"]
+    },
+    {
+      "id": "physical",
+      "name_zh": "物理",
+      "name_en": "Physical",
+      "is_elemental": false,
+      "color_hex": "#B0BEC5",
+      "beats": [],
+      "weak_to": []
+    }
+  ]
+}

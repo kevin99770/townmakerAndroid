@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "description": "異常狀態定義（由 CombatEngine / StatusSystem 統一結算）",
+  "statuses": [
+    {
+      "id": "burn",
+      "name_zh": "燃燒",
+      "name_en": "Burn",
+      "element": "fire",
+      "category": "debuff",
+      "stackable": true,
+      "max_stacks": 5,
+      "default_duration": 3,
+      "tick_timing": "turn_end",
+      "effects": {
+        "dot_flat_per_stack": 4,
+        "dot_atk_ratio_per_stack": 0.15
+      }
+    },
+    {
+      "id": "wet",
+      "name_zh": "潮濕",
+      "name_en": "Wet",
+      "element": "water",
+      "category": "debuff",
+      "stackable": false,
+      "max_stacks": 1,
+      "default_duration": 3,
+      "tick_timing": "turn_end",
+      "effects": {
+        "speed_multiplier": 0.8,
+        "upgrades_to_freeze_on_water_hit": true
+      }
+    },
+    {
+      "id": "freeze",
+      "name_zh": "冰凍",
+      "name_en": "Freeze",
+      "element": "water",
+      "category": "control",
+      "stackable": false,
+      "max_stacks": 1,
+      "default_duration": 1,
+      "tick_timing": "turn_start",
+      "effects": {
+        "skip_turn": true,
+        "shatter_bonus_multiplier": 1.25
+      }
+    },
+    {
+      "id": "poison",
+      "name_zh": "中毒",
+      "name_en": "Poison",
+      "element": "wood",
+      "category": "debuff",
+      "stackable": true,
+      "max_stacks": 5,
+      "default_duration": 4,
+      "tick_timing": "turn_end",
+      "effects": {
+        "dot_max_hp_ratio_per_stack": 0.03,
+        "ignore_defense": true
+      }
+    },
+    {
+      "id": "armor_break",
+      "name_zh": "破甲",
+      "name_en": "Armor Break",
+      "element": "earth",
+      "category": "debuff",
+      "stackable": false,
+      "max_stacks": 1,
+      "default_duration": 3,
+      "tick_timing": "turn_end",
+      "effects": {
+        "defense_reduction_ratio": 0.3
+      }
+    },
+    {
+      "id": "shield",
+      "name_zh": "護盾",
+      "name_en": "Shield",
+      "element": "earth",
+      "category": "buff",
+      "stackable": false,
+      "max_stacks": 1,
+      "default_duration": 3,
+      "tick_timing": "turn_end",
+      "effects": {
+        "absorbs_damage": true
+      }
+    },
+    {
+      "id": "weaken",
+      "name_zh": "虛弱",
+      "name_en": "Weaken",
+      "element": "wood",
+      "category": "debuff",
+      "stackable": false,
+      "max_stacks": 1,
+      "default_duration": 2,
+      "tick_timing": "turn_end",
+      "effects": {
+        "attack_multiplier": 0.8
+      }
+    }
+  ]
+}

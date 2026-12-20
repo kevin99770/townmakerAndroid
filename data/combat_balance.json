@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "description": "戰鬥公式與規則常數（主塔與隨機秘境共用）",
+  "damage": {
+    "min_damage": 1,
+    "base_crit_chance": 0.05,
+    "base_crit_multiplier": 1.5,
+    "max_element_resistance": 0.75,
+    "defend_damage_multiplier": 0.5,
+    "defend_mp_recovery": 8,
+    "basic_attack_mp_recovery": 4
+  },
+  "turn_rules": {
+    "allow_equipment_swap_in_combat": false,
+    "item_uses_turn": true,
+    "allow_tower_retreat": false,
+    "active_skill_slots": 4
+  },
+  "tower_rules": {
+    "theme_floor_interval": 5,
+    "v1_target_floors": 20,
+    "allow_home_switch_out_of_combat": true,
+    "death_respawn_mode": "theme_start_floor",
+    "themes": [
+      { "id": "forest", "name_zh": "森林之層", "element": "wood", "start_floor": 1, "end_floor": 5 },
+      { "id": "spring", "name_zh": "地泉之層", "element": "water", "start_floor": 6, "end_floor": 10 },
+      { "id": "magma", "name_zh": "熔岩之層", "element": "fire", "start_floor": 11, "end_floor": 15 },
+      { "id": "cavern", "name_zh": "岩洞之層", "element": "earth", "start_floor": 16, "end_floor": 20 }
+    ]
+  }
+}

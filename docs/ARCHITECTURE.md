@@ -1,7 +1,7 @@
 # ARCHITECTURE — Godot 4 技術架構規劃
 
 > 技術基準：**Godot 4（建議 `4.8-stable` Standard / GDScript）**  
-> 目標平台：**Android（橫式 Landscape，建議基準解析度 `1280×720` 或 `1920×1080`，`canvas_items` + `expand` 適配）**
+> 目標平台：**Android（橫式 Landscape，基準解析度 `1920×1080` [已確認]，`canvas_items` + `expand` 適配）**
 
 ---
 

@@ -17,10 +17,12 @@
 
 ## Milestone 0：Godot 4 專案骨架與基礎建設
 
-- [ ] ⏳ 建立 `project.godot`（橫式基準解析度、繁體中文字型、`.gitignore`）
+- [x] ✅ 建立 `.gitignore` 與完整目錄骨架（`assets/`、`data/`、`scenes/`、`scripts/`、`tests/`）
+- [x] ✅ 建立初版 7 份 JSON 範本（`elements.json`、`statuses.json`、`combat_balance.json`、`realm_rules.json`、`items.json`、`enemies.json`、`buildings.json`）
+- [x] ✅ 雲端驗證環境安裝 Godot `4.8-stable` headless（可執行腳本解析與無頭測試）
+- [ ] ⏳ 建立 `project.godot`（橫式基準解析度 `1920×1080`、繁體中文字型設定）
 - [ ] ⏳ 建立 `scripts/autoload/` 基礎框架（`GameState`、`DataDB`、`SaveManager`、`SceneRouter`）
-- [ ] ⏳ 建立初版 JSON 範本（`elements.json`、`statuses.json`、`combat_balance.json`、`enemies.json`、`items.json`、`buildings.json`、`realm_rules.json`）
-- [ ] ⏳ 驗證最簡單的「空白家園 ⇄ 空白塔層」一鍵切換與本地自動存檔
+- [ ] ⏳ 驗證最簡單的「空白家園 ⇄ 空白主塔 ⇄ 空白秘境」一鍵切換與本地自動存檔
 
 ---
 

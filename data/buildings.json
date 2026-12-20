@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "description": "家園功能建築與環境屬性設施定義（環境設施不加成主角，僅轉嫁強化至隨機秘境怪物）",
+  "buildings": [
+    {
+      "id": "forge",
+      "name_zh": "鐵匠鋪／工坊",
+      "category": "functional",
+      "footprint": [2, 2],
+      "unlock_feature": "forge",
+      "cost": { "wood_log": 10, "stone_chunk": 10, "gold": 50 },
+      "env_weights": {},
+      "sprite_hint": "homeland_forge_lv1"
+    },
+    {
+      "id": "alchemy_lab",
+      "name_zh": "煉金屋／廚房",
+      "category": "functional",
+      "footprint": [2, 2],
+      "unlock_feature": "alchemy",
+      "cost": { "wood_log": 12, "stone_chunk": 6, "gold": 50 },
+      "env_weights": {},
+      "sprite_hint": "homeland_alchemy_lv1"
+    },
+    {
+      "id": "shop_stall",
+      "name_zh": "商店／交易站",
+      "category": "functional",
+      "footprint": [2, 2],
+      "unlock_feature": "shop",
+      "cost": { "wood_log": 8, "stone_chunk": 4, "gold": 40 },
+      "env_weights": {},
+      "sprite_hint": "homeland_shop_lv1"
+    },
+    {
+      "id": "talent_monument",
+      "name_zh": "天賦石碑",
+      "category": "functional",
+      "footprint": [2, 2],
+      "unlock_feature": "talent_tree",
+      "cost": { "stone_chunk": 12, "gold": 60 },
+      "env_weights": {},
+      "sprite_hint": "homeland_talent_monument"
+    },
+    {
+      "id": "env_spirit_tree",
+      "name_zh": "靈樹（木）",
+      "category": "environment",
+      "footprint": [1, 1],
+      "element": "wood",
+      "cost": { "wood_log": 4, "wood_shard": 2 },
+      "env_weights": { "wood": 10 },
+      "removable_free": true,
+      "sprite_hint": "env_tree_wood"
+    },
+    {
+      "id": "env_water_spring",
+      "name_zh": "冰泉／水池（水）",
+      "category": "environment",
+      "footprint": [1, 1],
+      "element": "water",
+      "cost": { "stone_chunk": 4, "water_shard": 2 },
+      "env_weights": { "water": 10 },
+      "removable_free": true,
+      "sprite_hint": "env_spring_water"
+    },
+    {
+      "id": "env_fire_crystal",
+      "name_zh": "火水晶（火）",
+      "category": "environment",
+      "footprint": [1, 1],
+      "element": "fire",
+      "cost": { "stone_chunk": 4, "fire_shard": 2 },
+      "env_weights": { "fire": 10 },
+      "removable_free": true,
+      "sprite_hint": "env_crystal_fire"
+    },
+    {
+      "id": "env_earth_pillar",
+      "name_zh": "土晶簇／岩柱（土）",
+      "category": "environment",
+      "footprint": [1, 1],
+      "element": "earth",
+      "cost": { "stone_chunk": 6, "earth_shard": 2 },
+      "env_weights": { "earth": 10 },
+      "removable_free": true,
+      "sprite_hint": "env_pillar_earth"
+    }
+  ]
+}

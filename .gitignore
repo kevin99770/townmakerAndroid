@@ -1,0 +1,28 @@
+# Godot 4 編輯器快取與自動生成檔案
+.godot/
+.nomedia
+
+# 匯出結果與本機簽章金鑰（絕對不要提交）
+*.apk
+*.aab
+*.ipa
+*.pck
+*.zip
+*.keystore
+*.jks
+export/
+builds/
+
+# 本機開發設定
+*.local.cfg
+export_presets.local.cfg
+
+# 作業系統暫存檔
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 暫存與測試輸出
+*.tmp
+*.log
+__pycache__/

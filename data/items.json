@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "description": "基礎材料、元素碎片、消耗品與裝備基底範本",
+  "items": [
+    {
+      "id": "gold",
+      "name_zh": "金幣",
+      "category": "currency",
+      "is_neutral": true,
+      "stackable": true
+    },
+    {
+      "id": "wood_log",
+      "name_zh": "木材",
+      "category": "material",
+      "is_neutral": true,
+      "stackable": true
+    },
+    {
+      "id": "stone_chunk",
+      "name_zh": "石材",
+      "category": "material",
+      "is_neutral": true,
+      "stackable": true
+    },
+    {
+      "id": "wood_shard",
+      "name_zh": "木靈碎片",
+      "category": "element_material",
+      "element": "wood",
+      "is_neutral": false,
+      "stackable": true
+    },
+    {
+      "id": "water_shard",
+      "name_zh": "水靈碎片",
+      "category": "element_material",
+      "element": "water",
+      "is_neutral": false,
+      "stackable": true
+    },
+    {
+      "id": "fire_shard",
+      "name_zh": "火靈碎片",
+      "category": "element_material",
+      "element": "fire",
+      "is_neutral": false,
+      "stackable": true
+    },
+    {
+      "id": "earth_shard",
+      "name_zh": "土靈碎片",
+      "category": "element_material",
+      "element": "earth",
+      "is_neutral": false,
+      "stackable": true
+    },
+    {
+      "id": "hp_potion_small",
+      "name_zh": "小型生命藥水",
+      "category": "consumable",
+      "stackable": true,
+      "effects": { "restore_hp": 60 }
+    },
+    {
+      "id": "mp_potion_small",
+      "name_zh": "小型魔力藥水",
+      "category": "consumable",
+      "stackable": true,
+      "effects": { "restore_mp": 35 }
+    },
+    {
+      "id": "key_gold",
+      "name_zh": "金鑰匙",
+      "category": "key",
+      "stackable": true
+    },
+    {
+      "id": "starter_sword",
+      "name_zh": "鐵製短劍",
+      "category": "equipment",
+      "slot": "weapon",
+      "element": "physical",
+      "base_stats": { "atk": 10 },
+      "stackable": false
+    },
+    {
+      "id": "starter_armor",
+      "name_zh": "旅人皮甲",
+      "category": "equipment",
+      "slot": "armor",
+      "element": "physical",
+      "base_stats": { "def": 5, "max_hp": 25 },
+      "stackable": false
+    }
+  ]
+}

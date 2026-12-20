@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "description": "隨機秘境生成、家園環境強化與逆向掉落結算規則",
+  "allow_mid_run_home_visit": false,
+  "protect_equipped_gear_on_death": true,
+  "reverse_drop": {
+    "mode": "strict_exclude_uniform",
+    "supported_modes": ["strict_exclude_uniform", "weighted_other"],
+    "self_element_weight_fallback": 0.0,
+    "neutral_drop_ids": ["wood_log", "stone_chunk", "gold"],
+    "element_material_map": {
+      "wood": "wood_shard",
+      "water": "water_shard",
+      "fire": "fire_shard",
+      "earth": "earth_shard"
+    }
+  },
+  "environment_scaling": {
+    "enemy_hp_per_weight": 0.02,
+    "enemy_atk_per_weight": 0.015,
+    "enemy_res_per_weight": 0.005,
+    "rarity_bonus_per_weight": 0.01,
+    "max_env_bonus_resistance": 0.5
+  },
+  "exit_retention": {
+    "clear": {
+      "materials": 1.0,
+      "new_equipment": 1.0
+    },
+    "retreat": {
+      "materials": 0.7,
+      "new_equipment": 1.0
+    },
+    "death": {
+      "materials": 0.2,
+      "new_equipment": 0.0
+    }
+  },
+  "map_generation": {
+    "default_size": [11, 11],
+    "min_enemies": 4,
+    "max_enemies": 8,
+    "min_chests": 1,
+    "max_chests": 3
+  }
+}
