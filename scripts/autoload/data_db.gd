@@ -1,0 +1,130 @@
+extends Node
+## 啟動時載入並索引 data/*.json 的資料驅動資料庫。
+
+const DATA_DIR := "res://data/"
+
+var is_loaded: bool = false
+var load_errors: PackedStringArray = PackedStringArray()
+
+var elements_raw: Dictionary = {}
+var statuses_raw: Dictionary = {}
+var combat_balance: Dictionary = {}
+var realm_rules: Dictionary = {}
+var items_raw: Dictionary = {}
+var enemies_raw: Dictionary = {}
+var buildings_raw: Dictionary = {}
+
+var elements_by_id: Dictionary = {}
+var statuses_by_id: Dictionary = {}
+var items_by_id: Dictionary = {}
+var enemies_by_id: Dictionary = {}
+var buildings_by_id: Dictionary = {}
+
+
+func _ready() -> void:
+	load_all()
+
+
+func load_all() -> bool:
+	load_errors.clear()
+	elements_raw = _load_json("elements.json")
+	statuses_raw = _load_json("statuses.json")
+	combat_balance = _load_json("combat_balance.json")
+	realm_rules = _load_json("realm_rules.json")
+	items_raw = _load_json("items.json")
+	enemies_raw = _load_json("enemies.json")
+	buildings_raw = _load_json("buildings.json")
+
+	elements_by_id = _index_array(elements_raw.get("elements", []))
+	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
+	items_by_id = _index_array(items_raw.get("items", []))
+	enemies_by_id = _index_array(enemies_raw.get("enemies", []))
+	buildings_by_id = _index_array(buildings_raw.get("buildings", []))
+
+	is_loaded = load_errors.is_empty()
+	if not is_loaded:
+		push_error("DataDB 載入失敗：%s" % ", ".join(load_errors))
+	return is_loaded
+
+
+func get_element(element_id: String) -> Dictionary:
+	return elements_by_id.get(element_id, {})
+
+
+func get_element_ids(elemental_only: bool = false) -> Array[String]:
+	var result: Array[String] = []
+	for element_id: String in elements_by_id.keys():
+		var elem: Dictionary = elements_by_id[element_id]
+		if elemental_only and not bool(elem.get("is_elemental", false)):
+			continue
+		result.append(element_id)
+	return result
+
+
+func get_element_display_name(element_id: String) -> String:
+	var elem: Dictionary = get_element(element_id)
+	return str(elem.get("name_zh", element_id))
+
+
+func get_status(status_id: String) -> Dictionary:
+	return statuses_by_id.get(status_id, {})
+
+
+func get_item(item_id: String) -> Dictionary:
+	return items_by_id.get(item_id, {})
+
+
+func get_enemy(enemy_id: String) -> Dictionary:
+	return enemies_by_id.get(enemy_id, {})
+
+
+func get_building(building_id: String) -> Dictionary:
+	return buildings_by_id.get(building_id, {})
+
+
+func get_theme_for_floor(floor_number: int) -> Dictionary:
+	var tower_rules: Dictionary = combat_balance.get("tower_rules", {})
+	var themes: Array = tower_rules.get("themes", [])
+	for theme_variant: Variant in themes:
+		var theme: Dictionary = theme_variant
+		if floor_number >= int(theme.get("start_floor", 1)) and floor_number <= int(theme.get("end_floor", 1)):
+			return theme
+	return themes[0] if not themes.is_empty() else {"id": "forest", "name_zh": "森林之層", "element": "wood", "start_floor": 1, "end_floor": 5}
+
+
+func _load_json(file_name: String) -> Dictionary:
+	var path: String = DATA_DIR + file_name
+	if not FileAccess.file_exists(path):
+		load_errors.append("找不到檔案: %s" % path)
+		return {}
+
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		load_errors.append("無法開啟檔案: %s" % path)
+		return {}
+
+	var text: String = file.get_as_text()
+	file.close()
+
+	var json := JSON.new()
+	var err: Error = json.parse(text)
+	if err != OK:
+		load_errors.append("JSON 解析錯誤 (%s line %d): %s" % [path, json.get_error_line(), json.get_error_message()])
+		return {}
+
+	if typeof(json.data) != TYPE_DICTIONARY:
+		load_errors.append("JSON 根節點必須為 Dictionary: %s" % path)
+		return {}
+
+	return json.data as Dictionary
+
+
+func _index_array(entries: Array) -> Dictionary:
+	var indexed: Dictionary = {}
+	for entry_variant: Variant in entries:
+		if typeof(entry_variant) == TYPE_DICTIONARY:
+			var entry: Dictionary = entry_variant
+			var entry_id: String = str(entry.get("id", ""))
+			if not entry_id.is_empty():
+				indexed[entry_id] = entry
+	return indexed
