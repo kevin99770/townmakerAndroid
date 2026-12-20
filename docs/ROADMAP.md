@@ -20,7 +20,7 @@
 - [x] ✅ 建立 `.gitignore` 與完整目錄骨架（`assets/`、`data/`、`scenes/`、`scripts/`、`tests/`）
 - [x] ✅ 建立初版 7 份 JSON 範本（`elements.json`、`statuses.json`、`combat_balance.json`、`realm_rules.json`、`items.json`、`enemies.json`、`buildings.json`）
 - [x] ✅ 雲端驗證環境安裝 Godot `4.8-stable` headless（可執行腳本解析與無頭測試）
-- [x] ✅ 建立 `project.godot`（橫式基準解析度 `1920×1080`、Mobile renderer；中文字型檔待後續補入）
+- [x] ✅ 建立 `project.godot`（橫式基準解析度 `1920×1080`、Mobile renderer、`Noto Sans TC Regular` 預設字型）
 - [x] ✅ 建立 `scripts/autoload/` 基礎框架（`GameState`、`DataDB`、`SaveManager`、`SceneRouter`）
 - [x] ✅ 驗證最簡單的「空白家園 ⇄ 空白主塔 ⇄ 空白秘境」一鍵切換與本地自動存檔（Godot `4.8-stable --headless` 42 項檢查通過）
 
@@ -30,7 +30,7 @@
 
 > 目標：**用佔位圖跑通完整「主塔 ⇄ 家園 ⇄ 隨機秘境」核心循環**，在這個階段就能開始實際試玩與調整手感！
 
-- [ ] ⏳ 實作無頭 `CombatEngine`（木／水／火／土＋物理克制、基礎異常狀態、技能／能量／CD、行動選項、傷害預估、戰鬥中禁換裝、用道具耗 1 回合）與單元測試
+- [x] ✅ 實作無頭 `CombatEngine`、`StatusSystem`、`EnvironmentCalc`、`DropResolver` 與 `data/skills.json`（木／水／火／土＋物理克制、異常狀態與潮濕→冰凍升級、技能／能量／CD、戰鬥中禁換裝、用道具耗 1 回合、主塔無撤退、逆向掉落；Godot `4.8-stable --headless` 37 項核心檢查通過）
 - [ ] ⏳ 實作**固定主塔**最小版（3～5 層手工 JSON 樓層、鑰匙／門／寶箱／樓梯、**獨立回合制戰鬥畫面**、無撤退、死亡退回主題首層）
 - [ ] ⏳ 實作**家園**最小版（`16×16` 2.5D 等角網格、自由擺放與收回木／水／火／土基礎環境設施、即時統計環境屬性權重）
 - [ ] ⏳ 實作**隨機秘境**最小版（程序生成小地圖、**原格回合戰鬥**、怪物受家園環境強化、**逆向掉落**＋通關 100%／撤退 70%／死亡 20% 結算）

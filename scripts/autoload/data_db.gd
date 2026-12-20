@@ -13,12 +13,14 @@ var realm_rules: Dictionary = {}
 var items_raw: Dictionary = {}
 var enemies_raw: Dictionary = {}
 var buildings_raw: Dictionary = {}
+var skills_raw: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
 var items_by_id: Dictionary = {}
 var enemies_by_id: Dictionary = {}
 var buildings_by_id: Dictionary = {}
+var skills_by_id: Dictionary = {}
 
 
 func _ready() -> void:
@@ -34,12 +36,14 @@ func load_all() -> bool:
 	items_raw = _load_json("items.json")
 	enemies_raw = _load_json("enemies.json")
 	buildings_raw = _load_json("buildings.json")
+	skills_raw = _load_json("skills.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
 	items_by_id = _index_array(items_raw.get("items", []))
 	enemies_by_id = _index_array(enemies_raw.get("enemies", []))
 	buildings_by_id = _index_array(buildings_raw.get("buildings", []))
+	skills_by_id = _index_array(skills_raw.get("skills", []))
 
 	is_loaded = load_errors.is_empty()
 	if not is_loaded:
@@ -80,6 +84,10 @@ func get_enemy(enemy_id: String) -> Dictionary:
 
 func get_building(building_id: String) -> Dictionary:
 	return buildings_by_id.get(building_id, {})
+
+
+func get_skill(skill_id: String) -> Dictionary:
+	return skills_by_id.get(skill_id, {})
 
 
 func get_theme_for_floor(floor_number: int) -> Dictionary:

@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "description": "MVP 主動技能範本（待試玩後反覆迭代調整）",
+  "skills": [
+    {
+      "id": "ember_slash",
+      "name_zh": "餘燼斬",
+      "element": "fire",
+      "mp_cost": 10,
+      "cooldown": 2,
+      "damage_multiplier": 1.35,
+      "target": "enemy",
+      "apply_status": { "id": "burn", "chance": 1.0, "stacks": 1 }
+    },
+    {
+      "id": "frost_wave",
+      "name_zh": "寒潮湧動",
+      "element": "water",
+      "mp_cost": 12,
+      "cooldown": 2,
+      "damage_multiplier": 1.2,
+      "target": "enemy",
+      "apply_status": { "id": "wet", "chance": 1.0, "stacks": 1 }
+    },
+    {
+      "id": "thorn_dart",
+      "name_zh": "毒藤刺",
+      "element": "wood",
+      "mp_cost": 10,
+      "cooldown": 2,
+      "damage_multiplier": 1.15,
+      "target": "enemy",
+      "apply_status": { "id": "poison", "chance": 1.0, "stacks": 2 }
+    },
+    {
+      "id": "stone_guard",
+      "name_zh": "岩壁護盾",
+      "element": "earth",
+      "mp_cost": 14,
+      "cooldown": 3,
+      "damage_multiplier": 0.0,
+      "target": "self",
+      "shield_amount": 35,
+      "apply_status": { "id": "shield", "chance": 1.0, "stacks": 1 }
+    },
+    {
+      "id": "crushing_blow",
+      "name_zh": "碎甲重擊",
+      "element": "physical",
+      "mp_cost": 8,
+      "cooldown": 2,
+      "damage_multiplier": 1.25,
+      "target": "enemy",
+      "apply_status": { "id": "armor_break", "chance": 1.0, "stacks": 1 }
+    }
+  ]
+}

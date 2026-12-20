@@ -1,0 +1,235 @@
+class_name CombatEngine
+extends RefCounted
+## 無頭共用戰鬥規則引擎：同時服務「固定主塔（獨立回合制畫面）」與「隨機秘境（原格回合操作）」。
+
+var elements_by_id: Dictionary
+var element_multipliers: Dictionary
+var combat_balance: Dictionary
+var skills_by_id: Dictionary
+var items_by_id: Dictionary
+var status_system: StatusSystem
+var rng: RandomNumberGenerator
+
+
+func _init(
+	p_elements_raw: Dictionary,
+	p_statuses_by_id: Dictionary,
+	p_combat_balance: Dictionary,
+	p_skills_by_id: Dictionary = {},
+	p_items_by_id: Dictionary = {},
+	p_rng: RandomNumberGenerator = null
+) -> void:
+	elements_by_id = {}
+	for elem_variant: Variant in p_elements_raw.get("elements", []):
+		if typeof(elem_variant) == TYPE_DICTIONARY:
+			var elem: Dictionary = elem_variant
+			elements_by_id[str(elem.get("id", ""))] = elem
+	element_multipliers = p_elements_raw.get("multipliers", {"strong": 1.35, "weak": 0.75, "same": 0.85, "neutral": 1.0})
+	combat_balance = p_combat_balance
+	skills_by_id = p_skills_by_id
+	items_by_id = p_items_by_id
+	status_system = StatusSystem.new(p_statuses_by_id)
+	rng = p_rng if p_rng != null else RandomNumberGenerator.new()
+
+
+func get_element_multiplier(attack_element: String, target_element: String) -> float:
+	if attack_element == "physical" or target_element == "physical":
+		return float(element_multipliers.get("neutral", 1.0))
+	if attack_element == target_element:
+		return float(element_multipliers.get("same", 0.85))
+	var atk_elem: Dictionary = elements_by_id.get(attack_element, {})
+	var beats: Array = atk_elem.get("beats", [])
+	if beats.has(target_element):
+		return float(element_multipliers.get("strong", 1.35))
+	var weak_to: Array = atk_elem.get("weak_to", [])
+	if weak_to.has(target_element):
+		return float(element_multipliers.get("weak", 0.75))
+	return float(element_multipliers.get("neutral", 1.0))
+
+
+## 計算單次攻擊的預期傷害（無隨機暴擊波動，供 UI 預測與實際結算共用）。
+func calculate_damage(
+	attacker: Dictionary,
+	defender: Dictionary,
+	attack_element: String = "physical",
+	skill_multiplier: float = 1.0,
+	is_crit: bool = false,
+	is_defender_guarding: bool = false
+) -> Dictionary:
+	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
+	var min_damage: int = int(dmg_cfg.get("min_damage", 1))
+	var max_res: float = float(dmg_cfg.get("max_element_resistance", 0.75))
+	var crit_mult: float = float(dmg_cfg.get("base_crit_multiplier", 1.5)) if is_crit else 1.0
+	var guard_mult: float = float(dmg_cfg.get("defend_damage_multiplier", 0.5)) if is_defender_guarding else 1.0
+
+	var atk_val: float = float(attacker.get("atk", 1)) * status_system.get_attack_multiplier(attacker)
+	var def_val: float = float(defender.get("def", 0))
+	var armor_break_ratio: float = status_system.get_armor_break_ratio(defender)
+	var effective_def: float = def_val * (1.0 - armor_break_ratio)
+
+	var base_damage: float = max(float(min_damage), atk_val * skill_multiplier - effective_def)
+	var defender_element: String = str(defender.get("element", "physical"))
+	var matchup_mult: float = get_element_multiplier(attack_element, defender_element)
+
+	var resistances: Dictionary = defender.get("resistances", {})
+	var raw_res: float = float(resistances.get(attack_element, 0.0))
+	var clamped_res: float = clampf(raw_res, -0.5, max_res)
+	var res_mult: float = 1.0 - clamped_res
+
+	var shatter_mult: float = status_system.get_shatter_multiplier(defender)
+	var bonus_dmg_mult: float = 1.0 + float(attacker.get("damage_bonus_ratio", 0.0))
+	var dmg_reduction_mult: float = max(0.1, 1.0 - float(defender.get("damage_reduction_ratio", 0.0)))
+
+	var final_float: float = base_damage * matchup_mult * res_mult * crit_mult * shatter_mult * bonus_dmg_mult * dmg_reduction_mult * guard_mult
+	var final_damage: int = max(min_damage, int(round(final_float)))
+
+	return {
+		"final_damage": final_damage,
+		"base_damage": base_damage,
+		"matchup_multiplier": matchup_mult,
+		"resistance_multiplier": res_mult,
+		"shatter_multiplier": shatter_mult,
+		"is_crit": is_crit
+	}
+
+
+func tick_cooldowns(unit: Dictionary, skip_skill_id: String = "") -> void:
+	if not unit.has("cooldowns") or typeof(unit["cooldowns"]) != TYPE_DICTIONARY:
+		unit["cooldowns"] = {}
+		return
+	var cds: Dictionary = unit["cooldowns"]
+	for skill_id: String in cds.keys().duplicate():
+		if not skip_skill_id.is_empty() and skill_id == skip_skill_id:
+			continue
+		var next_val: int = int(cds[skill_id]) - 1
+		if next_val <= 0:
+			cds.erase(skill_id)
+		else:
+			cds[skill_id] = next_val
+
+
+## 執行一次玩家或敵人行動；統一強制 Q3/Q6 規則（禁戰鬥換裝、主塔無撤退、用道具耗 1 回合）。
+func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, mode: String = "tower") -> Dictionary:
+	var turn_rules: Dictionary = combat_balance.get("turn_rules", {})
+	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
+	var action_type: String = str(action.get("type", "attack"))
+
+	if action_type == "equip_swap" and not bool(turn_rules.get("allow_equipment_swap_in_combat", false)):
+		return {"ok": false, "consumes_turn": false, "error": "combat_equipment_swap_forbidden"}
+
+	if action_type == "retreat" and mode == "tower" and not bool(turn_rules.get("allow_tower_retreat", false)):
+		return {"ok": false, "consumes_turn": false, "error": "tower_retreat_forbidden"}
+
+	var start_tick: Dictionary = status_system.tick_turn_start(actor)
+	if bool(start_tick.get("skip_turn", false)):
+		tick_cooldowns(actor)
+		var frozen_end: Dictionary = status_system.tick_turn_end(actor)
+		return {
+			"ok": true,
+			"consumes_turn": true,
+			"skipped_by_freeze": true,
+			"start_tick": start_tick,
+			"end_tick": frozen_end
+		}
+
+	actor["is_guarding"] = false
+	var result: Dictionary = {"ok": true, "consumes_turn": true, "action_type": action_type, "start_tick": start_tick}
+
+	match action_type:
+		"attack":
+			var atk_elem: String = str(actor.get("attack_element", actor.get("element", "physical")))
+			var is_crit: bool = _roll_crit(actor)
+			var calc: Dictionary = calculate_damage(actor, target, atk_elem, 1.0, is_crit, bool(target.get("is_guarding", false)))
+			var hit_res: Dictionary = status_system.apply_damage_with_shield(target, int(calc["final_damage"]))
+			var mp_gain: int = int(dmg_cfg.get("basic_attack_mp_recovery", 4))
+			actor["mp"] = min(int(actor.get("max_mp", 50)), int(actor.get("mp", 0)) + mp_gain)
+			result["damage"] = calc
+			result["hit"] = hit_res
+			result["mp_recovered"] = mp_gain
+
+			var on_hit: Variant = actor.get("on_hit_status", null)
+			if typeof(on_hit) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
+				var on_hit_dict: Dictionary = on_hit
+				if rng.randf() <= float(on_hit_dict.get("chance", 0.0)):
+					result["status_applied"] = status_system.apply_status(target, str(on_hit_dict.get("id", "")), int(on_hit_dict.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+
+		"skill":
+			var skill_id: String = str(action.get("skill_id", ""))
+			var skill_def: Dictionary = skills_by_id.get(skill_id, {})
+			if skill_def.is_empty():
+				return {"ok": false, "consumes_turn": false, "error": "unknown_skill"}
+			var cds: Dictionary = actor.get("cooldowns", {})
+			if int(cds.get(skill_id, 0)) > 0:
+				return {"ok": false, "consumes_turn": false, "error": "skill_on_cooldown"}
+			var mp_cost: int = int(skill_def.get("mp_cost", 0))
+			if int(actor.get("mp", 0)) < mp_cost:
+				return {"ok": false, "consumes_turn": false, "error": "insufficient_mp"}
+
+			actor["mp"] = int(actor.get("mp", 0)) - mp_cost
+			var cd_val: int = int(skill_def.get("cooldown", 0))
+			if cd_val > 0:
+				cds[skill_id] = cd_val
+				actor["cooldowns"] = cds
+
+			var target_mode: String = str(skill_def.get("target", "enemy"))
+			var status_info: Variant = skill_def.get("apply_status", null)
+			if target_mode == "self":
+				var shield_amt: int = int(skill_def.get("shield_amount", 0))
+				if typeof(status_info) == TYPE_DICTIONARY:
+					var st: Dictionary = status_info
+					result["status_applied"] = status_system.apply_status(actor, str(st.get("id", "")), int(st.get("stacks", 1)), -1, float(actor.get("atk", 1)), shield_amt)
+				elif shield_amt > 0:
+					actor["shield"] = int(actor.get("shield", 0)) + shield_amt
+				result["shield_added"] = shield_amt
+			else:
+				var s_elem: String = str(skill_def.get("element", "physical"))
+				var s_mult: float = float(skill_def.get("damage_multiplier", 1.0))
+				var s_crit: bool = _roll_crit(actor)
+				var s_calc: Dictionary = calculate_damage(actor, target, s_elem, s_mult, s_crit, bool(target.get("is_guarding", false)))
+				var s_hit: Dictionary = status_system.apply_damage_with_shield(target, int(s_calc["final_damage"]))
+				result["damage"] = s_calc
+				result["hit"] = s_hit
+				if typeof(status_info) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
+					var st_enemy: Dictionary = status_info
+					if rng.randf() <= float(st_enemy.get("chance", 1.0)):
+						result["status_applied"] = status_system.apply_status(target, str(st_enemy.get("id", "")), int(st_enemy.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+
+		"defend":
+			actor["is_guarding"] = true
+			var def_mp: int = int(dmg_cfg.get("defend_mp_recovery", 8))
+			actor["mp"] = min(int(actor.get("max_mp", 50)), int(actor.get("mp", 0)) + def_mp)
+			result["mp_recovered"] = def_mp
+
+		"item":
+			var item_id: String = str(action.get("item_id", ""))
+			var item_def: Dictionary = items_by_id.get(item_id, {})
+			if item_def.is_empty():
+				return {"ok": false, "consumes_turn": false, "error": "unknown_item"}
+			var effects: Dictionary = item_def.get("effects", {})
+			var restore_hp: int = int(effects.get("restore_hp", 0))
+			var restore_mp: int = int(effects.get("restore_mp", 0))
+			if restore_hp > 0:
+				actor["hp"] = min(int(actor.get("max_hp", 120)), int(actor.get("hp", 0)) + restore_hp)
+			if restore_mp > 0:
+				actor["mp"] = min(int(actor.get("max_mp", 50)), int(actor.get("mp", 0)) + restore_mp)
+			result["consumes_turn"] = bool(turn_rules.get("item_uses_turn", true))
+			result["item_id"] = item_id
+			result["restored_hp"] = restore_hp
+			result["restored_mp"] = restore_mp
+
+		_:
+			return {"ok": false, "consumes_turn": false, "error": "unsupported_action"}
+
+	if bool(result.get("consumes_turn", true)):
+		var cast_skill_id: String = str(action.get("skill_id", "")) if action_type == "skill" else ""
+		tick_cooldowns(actor, cast_skill_id)
+		result["end_tick"] = status_system.tick_turn_end(actor)
+		result["target_defeated"] = int(target.get("hp", 0)) <= 0
+
+	return result
+
+
+func _roll_crit(actor: Dictionary) -> bool:
+	var base_crit: float = float(combat_balance.get("damage", {}).get("base_crit_chance", 0.05))
+	var crit_chance: float = clampf(base_crit + float(actor.get("crit_chance_bonus", 0.0)), 0.0, 1.0)
+	return rng.randf() < crit_chance

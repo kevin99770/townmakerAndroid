@@ -35,6 +35,7 @@ townmakerAndroid/
 │   ├── tower/                 # 魔塔／秘境物件、門、寶箱、樓梯（沉穩奇幻風）
 │   ├── characters/            # 主角與怪物立繪／地圖精靈
 │   ├── icons/                 # 技能、道具、材料、屬性、UI 圖示
+│   ├── fonts/                 # 繁體中文字型（NotoSansTC-Regular.otf + OFL 授權）
 │   └── audio/                 # BGM 與 SFX
 ├── data/                      # 資料驅動設定檔（JSON）
 │   ├── elements.json          # 屬性列表與克制倍率表
