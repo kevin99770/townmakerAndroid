@@ -250,13 +250,10 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				GameState.add_realm_pending_material(mid, int(drops[mid]))
 			var loot_note := ""
 			if rng.randf() < 0.35:
-				GameState.add_realm_pending_equipment({
-					"item_id": "starter_sword",
-					"name_zh": "秘境詞綴武器",
-					"rarity": "rare" if rng.randf() < 0.3 else "magic",
-					"affixes": ["elemental_bonus"]
-				})
-				loot_note = "＋新裝備×1"
+				var loot_gen := LootGenerator.new(DataDB.affixes_data)
+				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)), rng)
+				GameState.add_realm_pending_equipment(rolled_eq)
+				loot_note = "＋[%s]%s" % [str(rolled_eq.get("rarity", "")), str(rolled_eq.get("name_zh", ""))]
 			msg += " 擊殺！逆向掉落 %s %s" % [JSON.stringify(drops), loot_note]
 	elif res.has("shield_added"):
 		msg = "獲得護盾 +%d！" % int(res["shield_added"])

@@ -41,11 +41,13 @@
 
 ## Milestone 2：V1 完整功能與美術整合
 
-- [ ] ⏳ 串接家園四大功能建築 UI：**鐵匠鋪／工坊**、**煉金屋／廚房**、**商店／交易站**、**天賦樹／技能調整面板（類 PoE 骨架）**
-- [ ] ⏳ 實作 D2 式**隨機裝備詞綴生成器**（白／藍／黃／橘稀有度、符文鑲嵌、洗鍊）與遺物系統
+- [x] ✅ 串接家園四大功能建築 UI：**鐵匠鋪／工坊**、**煉金屋／廚房**、**商店／交易站**、**天賦樹／技能調整面板（類 PoE 骨架）**（`data/recipes.json`、`data/talent_tree.json`、`TalentCalc`、`HomelandModals`、`TalentTreeCanvas`）
+- [x] ✅ 實作 D2 式**隨機裝備詞綴生成器**（`data/affixes.json`、`LootGenerator`，支援白／藍／黃／橘稀有度、環境稀有度加成、洗鍊詞綴與非戰鬥換裝）
+- [x] ✅ 建立 GitHub Actions CI 無頭驗證（`.github/workflows/godot-ci.yml`）與 Android 匯出輔助腳本（`scripts/tools/export_android.sh`）
 - [ ] ⏳ **依試玩體感迭代**技能與天賦樹節點設計（可能多輪調整）
 - [ ] ⏳ 擴充固定主塔內容（目標 **20 層／4 主題區**：森林／地泉／熔岩／岩洞＋4 個階段 Boss）與平衡表
 - [ ] ⏳ 匯入透過 **Google Gemini** 生成的第一批正式美術資產（見 [ART_PIPELINE.md](ART_PIPELINE.md)）
+- [ ] ⏳ 實作符文鑲嵌與遺物系統
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

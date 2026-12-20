@@ -437,13 +437,19 @@ func mark_tower_flag(floor_number: int, list_key: String, entry_id: String) -> v
 		state_changed.emit()
 
 
-## 建構可傳入 CombatEngine 的玩家戰鬥單位（含裝備基礎加成，不含家園環境加成）。
+## 建構可傳入 CombatEngine 的玩家戰鬥單位（含裝備基礎＋隨機詞綴＋天賦加成，絕不含家園環境權重）。
 func build_player_combat_unit() -> Dictionary:
 	var base_stats: Dictionary = player.get("stats", {})
 	var atk_total: int = int(base_stats.get("atk", 18))
 	var def_total: int = int(base_stats.get("def", 6))
 	var max_hp_total: int = int(player.get("max_hp", 120))
+	var max_mp_total: int = int(player.get("max_mp", 50))
 	var spd_total: int = int(base_stats.get("speed", 10))
+	var crit_bonus: float = 0.0
+	var dmg_bonus: float = 0.0
+	var dmg_reduction: float = 0.0
+	var resistances: Dictionary = {"wood": 0.0, "water": 0.0, "fire": 0.0, "earth": 0.0}
+
 	var equip: Dictionary = player.get("equipment", {})
 	for slot_key: Variant in equip.keys():
 		var eq_var: Variant = equip[slot_key]
@@ -456,19 +462,55 @@ func build_player_combat_unit() -> Dictionary:
 		def_total += int(b_stats.get("def", 0))
 		max_hp_total += int(b_stats.get("max_hp", 0))
 		spd_total += int(b_stats.get("speed", 0))
+		for af_var: Variant in eq.get("affixes", []):
+			if typeof(af_var) != TYPE_DICTIONARY:
+				continue
+			var af: Dictionary = af_var
+			var stat_key: String = str(af.get("stat", ""))
+			var val: float = float(af.get("value", 0.0))
+			match stat_key:
+				"atk": atk_total += int(val)
+				"def": def_total += int(val)
+				"max_hp": max_hp_total += int(val)
+				"max_mp": max_mp_total += int(val)
+				"speed": spd_total += int(val)
+				"crit_chance_bonus": crit_bonus += val
+				"damage_bonus_ratio": dmg_bonus += val
+				"damage_reduction_ratio": dmg_reduction += val
+				"res_wood": resistances["wood"] = float(resistances["wood"]) + val
+				"res_water": resistances["water"] = float(resistances["water"]) + val
+				"res_fire": resistances["fire"] = float(resistances["fire"]) + val
+				"res_earth": resistances["earth"] = float(resistances["earth"]) + val
+
+	# 彙總類 PoE 天賦樹加成
+	var talent_calc := TalentCalc.new(DataDB.talent_tree_data)
+	var t_bonus: Dictionary = talent_calc.compute_bonuses(player.get("allocated_talents", []))
+	atk_total += int(t_bonus.get("atk", 0))
+	def_total += int(t_bonus.get("def", 0))
+	max_hp_total += int(t_bonus.get("max_hp", 0))
+	max_mp_total += int(t_bonus.get("max_mp", 0))
+	spd_total += int(t_bonus.get("speed", 0))
+	crit_bonus += float(t_bonus.get("crit_chance_bonus", 0.0))
+	dmg_bonus += float(t_bonus.get("damage_bonus_ratio", 0.0))
+	dmg_reduction += float(t_bonus.get("damage_reduction_ratio", 0.0))
+	for elem_id: String in ["wood", "water", "fire", "earth"]:
+		resistances[elem_id] = float(resistances[elem_id]) + float(t_bonus.get("res_%s" % elem_id, 0.0))
 
 	return {
 		"name_zh": "勇者",
 		"hp": min(max_hp_total, int(player.get("hp", max_hp_total))),
 		"max_hp": max_hp_total,
-		"mp": int(player.get("mp", 50)),
-		"max_mp": int(player.get("max_mp", 50)),
-		"atk": atk_total,
-		"def": def_total,
-		"speed": spd_total,
+		"mp": min(max_mp_total, int(player.get("mp", max_mp_total))),
+		"max_mp": max_mp_total,
+		"atk": max(1, atk_total),
+		"def": max(0, def_total),
+		"speed": max(1, spd_total),
+		"crit_chance_bonus": crit_bonus,
+		"damage_bonus_ratio": dmg_bonus,
+		"damage_reduction_ratio": dmg_reduction,
 		"element": "physical",
 		"attack_element": "physical",
-		"resistances": {},
+		"resistances": resistances,
 		"statuses": {},
 		"cooldowns": {},
 		"shield": 0,
@@ -479,4 +521,67 @@ func build_player_combat_unit() -> Dictionary:
 func sync_player_after_combat(unit: Dictionary) -> void:
 	player["hp"] = clampi(int(unit.get("hp", 1)), 0, int(unit.get("max_hp", player.get("max_hp", 120))))
 	player["mp"] = clampi(int(unit.get("mp", 0)), 0, int(unit.get("max_mp", player.get("max_mp", 50))))
+	state_changed.emit()
+
+
+## ─── 鐵匠鋪／煉金屋／商店與天賦操作 ───
+
+func has_materials(cost: Dictionary) -> bool:
+	var mats: Dictionary = player.get("materials", {})
+	for item_id: String in cost.keys():
+		if int(mats.get(item_id, 0)) < int(cost[item_id]):
+			return false
+	return true
+
+
+func spend_materials(cost: Dictionary) -> bool:
+	if not has_materials(cost):
+		return false
+	var mats: Dictionary = player.get("materials", {})
+	for item_id: String in cost.keys():
+		mats[item_id] = int(mats.get(item_id, 0)) - int(cost[item_id])
+	player["materials"] = mats
+	state_changed.emit()
+	return true
+
+
+## 非戰鬥狀態才允許切換裝備（Q6 規則）。
+func equip_from_inventory(inv_index: int) -> bool:
+	if is_in_combat:
+		return false
+	var inv: Array = player.get("inventory_equipment", [])
+	if inv_index < 0 or inv_index >= inv.size():
+		return false
+	var candidate: Dictionary = inv[inv_index]
+	var slot_type: String = str(candidate.get("slot", DataDB.get_item(str(candidate.get("item_id", ""))).get("slot", "weapon")))
+	var equip: Dictionary = player.get("equipment", {})
+	var target_slot: String = slot_type
+	if slot_type == "accessory":
+		target_slot = "accessory_1" if equip.get("accessory_1", null) == null else "accessory_2"
+
+	var previous: Variant = equip.get(target_slot, null)
+	equip[target_slot] = candidate
+	inv.remove_at(inv_index)
+	if typeof(previous) == TYPE_DICTIONARY:
+		inv.append(previous)
+	player["equipment"] = equip
+	player["inventory_equipment"] = inv
+	state_changed.emit()
+	return true
+
+
+func allocate_talent(node_id: String) -> bool:
+	var tc := TalentCalc.new(DataDB.talent_tree_data)
+	var allocated: Array = player.get("allocated_talents", [])
+	var lvl: int = int(player.get("level", 1))
+	if not tc.can_allocate(node_id, allocated, lvl):
+		return false
+	allocated.append(node_id)
+	player["allocated_talents"] = allocated
+	state_changed.emit()
+	return true
+
+
+func reset_talents() -> void:
+	player["allocated_talents"] = []
 	state_changed.emit()

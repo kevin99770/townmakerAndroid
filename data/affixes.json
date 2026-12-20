@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "description": "D2 式隨機詞綴裝備稀有度、詞綴池與傳說範本",
+  "rarities": [
+    { "id": "common", "name_zh": "普通", "color_hex": "#ECEFF1", "min_affixes": 0, "max_affixes": 0, "base_weight": 50 },
+    { "id": "magic", "name_zh": "魔法", "color_hex": "#64B5F6", "min_affixes": 1, "max_affixes": 2, "base_weight": 34 },
+    { "id": "rare", "name_zh": "稀有", "color_hex": "#FFD54F", "min_affixes": 3, "max_affixes": 4, "base_weight": 13 },
+    { "id": "unique", "name_zh": "傳說", "color_hex": "#FF8A65", "min_affixes": 3, "max_affixes": 4, "base_weight": 3 }
+  ],
+  "equipment_bases": [
+    { "id": "starter_sword", "name_zh": "鐵製短劍", "slot": "weapon", "base_stats": { "atk": 10 } },
+    { "id": "element_blade", "name_zh": "符文長劍", "slot": "weapon", "base_stats": { "atk": 14 } },
+    { "id": "starter_armor", "name_zh": "旅人皮甲", "slot": "armor", "base_stats": { "def": 5, "max_hp": 25 } },
+    { "id": "ward_mail", "name_zh": "守護鎖甲", "slot": "armor", "base_stats": { "def": 8, "max_hp": 40 } },
+    { "id": "copper_ring", "name_zh": "古銅戒", "slot": "accessory", "base_stats": { "max_hp": 12 } }
+  ],
+  "affixes": [
+    { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "min": 3, "max": 8, "slots": ["weapon", "accessory"], "is_ratio": false },
+    { "id": "def_flat", "name_zh": "堅韌", "stat": "def", "min": 2, "max": 6, "slots": ["armor", "accessory"], "is_ratio": false },
+    { "id": "hp_flat", "name_zh": "生機", "stat": "max_hp", "min": 15, "max": 40, "slots": ["armor", "accessory"], "is_ratio": false },
+    { "id": "speed_flat", "name_zh": "迅捷", "stat": "speed", "min": 1, "max": 4, "slots": ["weapon", "armor", "accessory"], "is_ratio": false },
+    { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "min": 0.04, "max": 0.12, "slots": ["weapon", "accessory"], "is_ratio": true },
+    { "id": "damage_bonus", "name_zh": "狂暴", "stat": "damage_bonus_ratio", "min": 0.05, "max": 0.16, "slots": ["weapon"], "is_ratio": true },
+    { "id": "damage_reduction", "name_zh": "守護", "stat": "damage_reduction_ratio", "min": 0.04, "max": 0.12, "slots": ["armor"], "is_ratio": true },
+    { "id": "res_wood", "name_zh": "抗木", "stat": "res_wood", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
+    { "id": "res_water", "name_zh": "抗水", "stat": "res_water", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
+    { "id": "res_fire", "name_zh": "抗火", "stat": "res_fire", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
+    { "id": "res_earth", "name_zh": "抗土", "stat": "res_earth", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true }
+  ],
+  "uniques": [
+    {
+      "id": "ember_fang",
+      "item_id": "element_blade",
+      "name_zh": "餘燼之牙",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 9, "is_ratio": false },
+        { "id": "damage_bonus", "name_zh": "狂暴", "stat": "damage_bonus_ratio", "value": 0.15, "is_ratio": true },
+        { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "value": 0.1, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "moss_bastion",
+      "item_id": "ward_mail",
+      "name_zh": "苔岩壁壘",
+      "slot": "armor",
+      "fixed_affixes": [
+        { "id": "def_flat", "name_zh": "堅韌", "stat": "def", "value": 7, "is_ratio": false },
+        { "id": "hp_flat", "name_zh": "生機", "stat": "max_hp", "value": 55, "is_ratio": false },
+        { "id": "damage_reduction", "name_zh": "守護", "stat": "damage_reduction_ratio", "value": 0.1, "is_ratio": true }
+      ]
+    }
+  ]
+}

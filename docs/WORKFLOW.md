@@ -78,3 +78,12 @@
 - [ ] 切換至背景／強制關閉再重開 App，存檔可正常讀取。
 - [ ] 確認未將 debug 測試按鈕或測試金幣留在正式 Release build 中。
 - [ ] 若目標為 Google Play 上架，確認 Target SDK 符合最新商店規範（如 API 36 / Android 16）並使用 `.aab` 格式打包與簽章。
+
+---
+
+## 7. 自動化 CI 與 Android 匯出輔助腳本
+
+- **GitHub Actions CI**：[.github/workflows/godot-ci.yml](../.github/workflows/godot-ci.yml) — 每次 push / PR 至 `main` 時自動下載 Godot `4.8-stable` headless 版，驗證 JSON 語法、專案匯入、全部 4 組單元測試與啟動檢查。
+- **Android 匯出腳本**：[scripts/tools/export_android.sh](../scripts/tools/export_android.sh) — 在本機桌機已安裝 Godot、Export Templates、JDK 17 與 Android SDK 並建立好 `export_presets.cfg` 後執行：
+  - Debug APK：`./scripts/tools/export_android.sh debug`
+  - Release AAB：`./scripts/tools/export_android.sh release`

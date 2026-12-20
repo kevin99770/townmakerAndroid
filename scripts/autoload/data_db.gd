@@ -14,6 +14,9 @@ var items_raw: Dictionary = {}
 var enemies_raw: Dictionary = {}
 var buildings_raw: Dictionary = {}
 var skills_raw: Dictionary = {}
+var affixes_data: Dictionary = {}
+var recipes_data: Dictionary = {}
+var talent_tree_data: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -38,6 +41,9 @@ func load_all() -> bool:
 	enemies_raw = _load_json("enemies.json")
 	buildings_raw = _load_json("buildings.json")
 	skills_raw = _load_json("skills.json")
+	affixes_data = _load_json("affixes.json")
+	recipes_data = _load_json("recipes.json")
+	talent_tree_data = _load_json("talent_tree.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))

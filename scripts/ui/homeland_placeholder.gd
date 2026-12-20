@@ -103,6 +103,29 @@ func _build_ui() -> void:
 	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side_vbox.add_child(info_label)
 
+	var modals := HomelandModals.new()
+	add_child(modals)
+	modals.message_emitted.connect(func(msg: String) -> void: status_label.text = msg)
+
+	var func_grid := GridContainer.new()
+	func_grid.columns = 2
+	func_grid.add_theme_constant_override("h_separation", 10)
+	func_grid.add_theme_constant_override("v_separation", 10)
+	side_vbox.add_child(func_grid)
+
+	for pair: Array in [
+		["forge", "鐵匠鋪／工坊"],
+		["alchemy", "煉金屋／廚房"],
+		["shop", "商店／交易站"],
+		["talent_tree", "天賦樹／技能"]
+	]:
+		var tab_key: String = pair[0]
+		var fbtn := Button.new()
+		fbtn.text = pair[1]
+		fbtn.custom_minimum_size = Vector2(180, 56)
+		fbtn.pressed.connect(func() -> void: modals.open_tab(tab_key))
+		func_grid.add_child(fbtn)
+
 	# 底部建造選擇列
 	var palette := HBoxContainer.new()
 	palette.add_theme_constant_override("separation", 10)

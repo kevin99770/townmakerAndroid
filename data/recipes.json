@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "description": "家園鐵匠鋪、煉金屋與商店交易配方範本",
+  "forge": {
+    "craft_recipes": [
+      {
+        "id": "craft_blade",
+        "name_zh": "鍛造符文長劍（隨機詞綴）",
+        "base_item_id": "element_blade",
+        "cost": { "stone_chunk": 6, "wood_log": 4, "gold": 40 }
+      },
+      {
+        "id": "craft_mail",
+        "name_zh": "鍛造守護鎖甲（隨機詞綴）",
+        "base_item_id": "ward_mail",
+        "cost": { "stone_chunk": 8, "earth_shard": 2, "gold": 45 }
+      },
+      {
+        "id": "craft_ring",
+        "name_zh": "鍛造古銅戒（隨機詞綴）",
+        "base_item_id": "copper_ring",
+        "cost": { "fire_shard": 1, "water_shard": 1, "gold": 35 }
+      }
+    ],
+    "reroll_cost": { "gold": 30, "stone_chunk": 3 }
+  },
+  "alchemy": [
+    {
+      "id": "brew_hp_small",
+      "name_zh": "煉製小型生命藥水 (+60HP)",
+      "output_type": "consumable",
+      "output_id": "hp_potion_small",
+      "amount": 1,
+      "cost": { "wood_log": 2, "wood_shard": 1, "gold": 12 }
+    },
+    {
+      "id": "brew_mp_small",
+      "name_zh": "煉製小型魔力藥水 (+35MP)",
+      "output_type": "consumable",
+      "output_id": "mp_potion_small",
+      "amount": 1,
+      "cost": { "water_shard": 1, "gold": 12 }
+    }
+  ],
+  "shop": {
+    "buy": [
+      { "id": "buy_key_gold", "name_zh": "購買金鑰匙", "output_type": "key", "output_id": "key_gold", "amount": 1, "gold_cost": 45 },
+      { "id": "buy_hp_pot", "name_zh": "購買小型生命藥水", "output_type": "consumable", "output_id": "hp_potion_small", "amount": 1, "gold_cost": 25 },
+      { "id": "buy_mp_pot", "name_zh": "購買小型魔力藥水", "output_type": "consumable", "output_id": "mp_potion_small", "amount": 1, "gold_cost": 25 }
+    ],
+    "sell_materials": [
+      { "item_id": "wood_log", "name_zh": "出售木材", "gold_value": 6 },
+      { "item_id": "stone_chunk", "name_zh": "出售石材", "gold_value": 6 },
+      { "item_id": "wood_shard", "name_zh": "出售木靈碎片", "gold_value": 15 },
+      { "item_id": "water_shard", "name_zh": "出售水靈碎片", "gold_value": 15 },
+      { "item_id": "fire_shard", "name_zh": "出售火靈碎片", "gold_value": 15 },
+      { "item_id": "earth_shard", "name_zh": "出售土靈碎片", "gold_value": 15 }
+    ]
+  }
+}

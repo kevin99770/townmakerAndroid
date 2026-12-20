@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "description": "類 PoE 天賦樹骨架（待可玩原型試玩後持續迭代調整）",
+  "starting_node_id": "origin_core",
+  "default_talent_points": 5,
+  "points_per_level": 1,
+  "nodes": [
+    {
+      "id": "origin_core",
+      "name_zh": "起點核心",
+      "type": "start",
+      "pos": [0.5, 0.5],
+      "connections": ["atk_1", "def_1", "hp_1", "mp_1"],
+      "effects": {},
+      "desc": "所有流派的起點（免費啟動）。"
+    },
+    {
+      "id": "atk_1",
+      "name_zh": "利刃訓練",
+      "type": "minor",
+      "pos": [0.3, 0.35],
+      "connections": ["origin_core", "atk_2", "crit_1"],
+      "effects": { "atk": 4 },
+      "desc": "攻擊 +4"
+    },
+    {
+      "id": "atk_2",
+      "name_zh": "破敵之心",
+      "type": "minor",
+      "pos": [0.16, 0.25],
+      "connections": ["atk_1", "keystone_glass"],
+      "effects": { "damage_bonus_ratio": 0.08 },
+      "desc": "總傷害 +8%"
+    },
+    {
+      "id": "crit_1",
+      "name_zh": "銳利直覺",
+      "type": "minor",
+      "pos": [0.32, 0.16],
+      "connections": ["atk_1", "keystone_glass"],
+      "effects": { "crit_chance_bonus": 0.08 },
+      "desc": "暴擊率 +8%"
+    },
+    {
+      "id": "keystone_glass",
+      "name_zh": "核心：孤注一擲",
+      "type": "keystone",
+      "pos": [0.14, 0.1],
+      "connections": ["atk_2", "crit_1"],
+      "effects": { "damage_bonus_ratio": 0.22, "damage_reduction_ratio": -0.1 },
+      "desc": "傷害 +22%，但承受傷害 +10%"
+    },
+    {
+      "id": "def_1",
+      "name_zh": "堅盾姿態",
+      "type": "minor",
+      "pos": [0.7, 0.35],
+      "connections": ["origin_core", "def_2"],
+      "effects": { "def": 3 },
+      "desc": "防禦 +3"
+    },
+    {
+      "id": "def_2",
+      "name_zh": "元素耐性",
+      "type": "minor",
+      "pos": [0.84, 0.25],
+      "connections": ["def_1", "keystone_iron"],
+      "effects": { "res_all": 0.08 },
+      "desc": "四元素抗性各 +8%"
+    },
+    {
+      "id": "keystone_iron",
+      "name_zh": "核心：岩壁堡壘",
+      "type": "keystone",
+      "pos": [0.86, 0.1],
+      "connections": ["def_2"],
+      "effects": { "max_hp": 60, "damage_reduction_ratio": 0.1, "speed": -2 },
+      "desc": "HP上限 +60、減傷 +10%，速度 -2"
+    },
+    {
+      "id": "hp_1",
+      "name_zh": "韌體鍛鍊",
+      "type": "minor",
+      "pos": [0.32, 0.72],
+      "connections": ["origin_core", "spd_1"],
+      "effects": { "max_hp": 35 },
+      "desc": "HP上限 +35"
+    },
+    {
+      "id": "spd_1",
+      "name_zh": "輕靈步伐",
+      "type": "minor",
+      "pos": [0.2, 0.86],
+      "connections": ["hp_1"],
+      "effects": { "speed": 3 },
+      "desc": "速度 +3"
+    },
+    {
+      "id": "mp_1",
+      "name_zh": "魔力湧動",
+      "type": "minor",
+      "pos": [0.68, 0.72],
+      "connections": ["origin_core", "mp_2"],
+      "effects": { "max_mp": 20 },
+      "desc": "MP上限 +20"
+    },
+    {
+      "id": "mp_2",
+      "name_zh": "法術共鳴",
+      "type": "minor",
+      "pos": [0.82, 0.86],
+      "connections": ["mp_1"],
+      "effects": { "atk": 3, "max_mp": 15 },
+      "desc": "攻擊 +3、MP上限 +15"
+    }
+  ]
+}

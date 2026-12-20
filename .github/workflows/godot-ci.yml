@@ -1,0 +1,49 @@
+name: Godot Headless CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  GODOT_VERSION: "4.8-stable"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate JSON data schemas
+        run: |
+          python3 - <<'EOF'
+          import json, pathlib
+
+          for p in sorted(pathlib.Path("data").rglob("*.json")):
+              data = json.loads(p.read_text(encoding="utf-8"))
+              assert "schema_version" in data, f"Missing schema_version in {p}"
+          print("All JSON files parsed successfully.")
+          EOF
+
+      - name: Download Godot 4.8 headless binary
+        run: |
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv /tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64 /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+          godot --headless --version
+
+      - name: Import project resources
+        run: godot --headless --path . --import
+
+      - name: Run headless test suites
+        run: |
+          timeout 30 godot --headless --path . --script res://tests/test_milestone0.gd
+          timeout 30 godot --headless --path . --script res://tests/test_milestone1_core.gd
+          timeout 30 godot --headless --path . --script res://tests/test_milestone1_mvp.gd
+          timeout 30 godot --headless --path . --script res://tests/test_milestone2.gd
+
+      - name: Smoke boot check
+        run: timeout 30 godot --headless --path . --quit-after 3

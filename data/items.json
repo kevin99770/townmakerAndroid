@@ -92,6 +92,33 @@
       "element": "physical",
       "base_stats": { "def": 5, "max_hp": 25 },
       "stackable": false
+    },
+    {
+      "id": "element_blade",
+      "name_zh": "符文長劍",
+      "category": "equipment",
+      "slot": "weapon",
+      "element": "physical",
+      "base_stats": { "atk": 14 },
+      "stackable": false
+    },
+    {
+      "id": "ward_mail",
+      "name_zh": "守護鎖甲",
+      "category": "equipment",
+      "slot": "armor",
+      "element": "physical",
+      "base_stats": { "def": 8, "max_hp": 40 },
+      "stackable": false
+    },
+    {
+      "id": "copper_ring",
+      "name_zh": "古銅戒",
+      "category": "equipment",
+      "slot": "accessory",
+      "element": "physical",
+      "base_stats": { "max_hp": 12 },
+      "stackable": false
     }
   ]
 }
