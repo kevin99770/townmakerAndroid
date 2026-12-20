@@ -21,6 +21,7 @@ var items_by_id: Dictionary = {}
 var enemies_by_id: Dictionary = {}
 var buildings_by_id: Dictionary = {}
 var skills_by_id: Dictionary = {}
+var tower_floors_by_number: Dictionary = {}
 
 
 func _ready() -> void:
@@ -44,6 +45,7 @@ func load_all() -> bool:
 	enemies_by_id = _index_array(enemies_raw.get("enemies", []))
 	buildings_by_id = _index_array(buildings_raw.get("buildings", []))
 	skills_by_id = _index_array(skills_raw.get("skills", []))
+	tower_floors_by_number = _load_tower_floors()
 
 	is_loaded = load_errors.is_empty()
 	if not is_loaded:
@@ -125,6 +127,29 @@ func _load_json(file_name: String) -> Dictionary:
 		return {}
 
 	return json.data as Dictionary
+
+
+func get_tower_floor(floor_number: int) -> Dictionary:
+	return tower_floors_by_number.get(floor_number, {})
+
+
+func _load_tower_floors() -> Dictionary:
+	var indexed: Dictionary = {}
+	var dir_path := DATA_DIR + "tower_floors/"
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return indexed
+	dir.list_dir_begin()
+	var file_name: String = dir.get_next()
+	while not file_name.is_empty():
+		if not dir.current_is_dir() and file_name.ends_with(".json"):
+			var floor_data: Dictionary = _load_json("tower_floors/" + file_name)
+			var floor_num: int = int(floor_data.get("floor", 0))
+			if floor_num > 0:
+				indexed[floor_num] = floor_data
+		file_name = dir.get_next()
+	dir.list_dir_end()
+	return indexed
 
 
 func _index_array(entries: Array) -> Dictionary:

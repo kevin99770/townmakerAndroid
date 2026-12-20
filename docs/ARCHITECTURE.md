@@ -66,8 +66,8 @@ townmakerAndroid/
 │   │   ├── loot_generator.gd  # 隨機詞綴裝備生成
 │   │   ├── talent_calc.gd     # 天賦樹效果匯總
 │   │   └── realm_generator.gd # 隨機秘境地圖生成
-│   ├── world/                 # Isometric 地圖渲染、Y-Sort、尋路／點擊移動
-│   └── ui/                    # UI 面板控制器
+│   ├── world/                 # Isometric 地圖渲染（iso_grid.gd、homeland/tower/realm_canvas.gd）與尋路
+│   └── ui/                    # UI 面板控制器（含獨立戰鬥 combat_screen.gd）
 └── tests/                     # 核心邏輯單元測試（例如 GUT 或純 GDScript test runner）
 ```
 

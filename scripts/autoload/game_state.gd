@@ -7,6 +7,7 @@ const SAVE_SCHEMA_VERSION: int = 1
 
 var active_scene: String = "homeland"
 var is_in_combat: bool = false
+var pending_combat: Dictionary = {}
 
 var player: Dictionary = {}
 var homeland: Dictionary = {}
@@ -21,6 +22,7 @@ func _ready() -> void:
 func reset_new_game() -> void:
 	active_scene = "homeland"
 	is_in_combat = false
+	pending_combat = {}
 
 	player = {
 		"level": 1,
@@ -57,7 +59,7 @@ func reset_new_game() -> void:
 		"keys": {
 			"key_gold": 1
 		},
-		"unlocked_skills": [],
+		"unlocked_skills": ["ember_slash", "frost_wave", "thorn_dart", "stone_guard"],
 		"allocated_talents": []
 	}
 
@@ -308,4 +310,173 @@ func from_save_dict(data: Dictionary) -> void:
 	if data.has("realm") and typeof(data["realm"]) == TYPE_DICTIONARY:
 		realm = (data["realm"] as Dictionary).duplicate(true)
 	recompute_env_weights()
+	state_changed.emit()
+
+
+## ─── 資源／消耗品／鑰匙輔助 ───
+
+func add_material(item_id: String, amount: int) -> void:
+	if amount == 0:
+		return
+	var mats: Dictionary = player.get("materials", {})
+	mats[item_id] = max(0, int(mats.get(item_id, 0)) + amount)
+	player["materials"] = mats
+	state_changed.emit()
+
+
+func add_consumable(item_id: String, amount: int) -> void:
+	var cons: Dictionary = player.get("consumables", {})
+	cons[item_id] = max(0, int(cons.get(item_id, 0)) + amount)
+	player["consumables"] = cons
+	state_changed.emit()
+
+
+func spend_consumable(item_id: String, amount: int = 1) -> bool:
+	var cons: Dictionary = player.get("consumables", {})
+	if int(cons.get(item_id, 0)) < amount:
+		return false
+	cons[item_id] = int(cons.get(item_id, 0)) - amount
+	player["consumables"] = cons
+	state_changed.emit()
+	return true
+
+
+func add_key(key_id: String, amount: int = 1) -> void:
+	var keys: Dictionary = player.get("keys", {})
+	keys[key_id] = max(0, int(keys.get(key_id, 0)) + amount)
+	player["keys"] = keys
+	state_changed.emit()
+
+
+func spend_key(key_id: String, amount: int = 1) -> bool:
+	var keys: Dictionary = player.get("keys", {})
+	if int(keys.get(key_id, 0)) < amount:
+		return false
+	keys[key_id] = int(keys.get(key_id, 0)) - amount
+	player["keys"] = keys
+	state_changed.emit()
+	return true
+
+
+## ─── 家園網格佔格檢查與操作 ───
+
+func get_homeland_object_at(cell: Vector2i) -> Dictionary:
+	var placed: Array = homeland.get("placed_objects", [])
+	for obj_variant: Variant in placed:
+		if typeof(obj_variant) != TYPE_DICTIONARY:
+			continue
+		var obj: Dictionary = obj_variant
+		var c_arr: Array = obj.get("cell", [0, 0])
+		var origin := Vector2i(int(c_arr[0]), int(c_arr[1]))
+		var b_def: Dictionary = DataDB.get_building(str(obj.get("building_id", "")))
+		var fp: Array = b_def.get("footprint", [1, 1])
+		var fw: int = int(fp[0])
+		var fh: int = int(fp[1])
+		if cell.x >= origin.x and cell.x < origin.x + fw and cell.y >= origin.y and cell.y < origin.y + fh:
+			return obj
+	return {}
+
+
+func can_place_homeland_object(building_id: String, origin: Vector2i) -> bool:
+	var b_def: Dictionary = DataDB.get_building(building_id)
+	if b_def.is_empty():
+		return false
+	var gs: Array = homeland.get("grid_size", [16, 16])
+	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
+	var fp: Array = b_def.get("footprint", [1, 1])
+	var fw: int = int(fp[0])
+	var fh: int = int(fp[1])
+	for dy in range(fh):
+		for dx in range(fw):
+			var c := Vector2i(origin.x + dx, origin.y + dy)
+			if not IsoGrid.is_in_bounds(c, grid_size):
+				return false
+			if not get_homeland_object_at(c).is_empty():
+				return false
+	return true
+
+
+func remove_homeland_object_at(cell: Vector2i) -> bool:
+	var target: Dictionary = get_homeland_object_at(cell)
+	if target.is_empty():
+		return false
+	var target_id: String = str(target.get("instance_id", ""))
+	var placed: Array = homeland.get("placed_objects", [])
+	for i in range(placed.size()):
+		var obj: Dictionary = placed[i]
+		if str(obj.get("instance_id", "")) == target_id:
+			placed.remove_at(i)
+			homeland["placed_objects"] = placed
+			recompute_env_weights()
+			state_changed.emit()
+			return true
+	return false
+
+
+## ─── 主塔樓層狀態差異（已開門／已拿道具／已擊殺怪） ───
+
+func get_floor_delta(floor_number: int) -> Dictionary:
+	var deltas: Dictionary = tower.get("floor_deltas", {})
+	var key := str(floor_number)
+	if not deltas.has(key):
+		deltas[key] = {
+			"opened_doors": [],
+			"collected_pickups": [],
+			"defeated_enemies": []
+		}
+		tower["floor_deltas"] = deltas
+	return deltas[key] as Dictionary
+
+
+func mark_tower_flag(floor_number: int, list_key: String, entry_id: String) -> void:
+	var d: Dictionary = get_floor_delta(floor_number)
+	var arr: Array = d.get(list_key, [])
+	if not arr.has(entry_id):
+		arr.append(entry_id)
+		d[list_key] = arr
+		state_changed.emit()
+
+
+## 建構可傳入 CombatEngine 的玩家戰鬥單位（含裝備基礎加成，不含家園環境加成）。
+func build_player_combat_unit() -> Dictionary:
+	var base_stats: Dictionary = player.get("stats", {})
+	var atk_total: int = int(base_stats.get("atk", 18))
+	var def_total: int = int(base_stats.get("def", 6))
+	var max_hp_total: int = int(player.get("max_hp", 120))
+	var spd_total: int = int(base_stats.get("speed", 10))
+	var equip: Dictionary = player.get("equipment", {})
+	for slot_key: Variant in equip.keys():
+		var eq_var: Variant = equip[slot_key]
+		if typeof(eq_var) != TYPE_DICTIONARY:
+			continue
+		var eq: Dictionary = eq_var
+		var item_def: Dictionary = DataDB.get_item(str(eq.get("item_id", "")))
+		var b_stats: Dictionary = item_def.get("base_stats", {})
+		atk_total += int(b_stats.get("atk", 0))
+		def_total += int(b_stats.get("def", 0))
+		max_hp_total += int(b_stats.get("max_hp", 0))
+		spd_total += int(b_stats.get("speed", 0))
+
+	return {
+		"name_zh": "勇者",
+		"hp": min(max_hp_total, int(player.get("hp", max_hp_total))),
+		"max_hp": max_hp_total,
+		"mp": int(player.get("mp", 50)),
+		"max_mp": int(player.get("max_mp", 50)),
+		"atk": atk_total,
+		"def": def_total,
+		"speed": spd_total,
+		"element": "physical",
+		"attack_element": "physical",
+		"resistances": {},
+		"statuses": {},
+		"cooldowns": {},
+		"shield": 0,
+		"is_guarding": false
+	}
+
+
+func sync_player_after_combat(unit: Dictionary) -> void:
+	player["hp"] = clampi(int(unit.get("hp", 1)), 0, int(unit.get("max_hp", player.get("max_hp", 120))))
+	player["mp"] = clampi(int(unit.get("mp", 0)), 0, int(unit.get("max_mp", player.get("max_mp", 50))))
 	state_changed.emit()

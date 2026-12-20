@@ -6,10 +6,12 @@ signal transition_blocked(reason: String)
 const SCENE_PATHS := {
 	"homeland": "res://scenes/homeland/homeland.tscn",
 	"tower": "res://scenes/tower/tower.tscn",
-	"realm": "res://scenes/realm/realm.tscn"
+	"realm": "res://scenes/realm/realm.tscn",
+	"combat": "res://scenes/combat/combat_screen.tscn"
 }
 
 var last_realm_summary: Dictionary = {}
+var last_tower_notice: String = ""
 
 
 func go_to_initial_scene() -> void:
@@ -17,7 +19,7 @@ func go_to_initial_scene() -> void:
 		SaveManager.load_game()
 
 	var target: String = GameState.active_scene
-	if not SCENE_PATHS.has(target):
+	if not SCENE_PATHS.has(target) or target == "combat":
 		target = "homeland"
 	# 若舊存檔停在進行中的秘境但未啟用，安全退回家園
 	if target == "realm" and not bool(GameState.realm.get("active", false)):
@@ -28,7 +30,7 @@ func go_to_initial_scene() -> void:
 
 func go_to_homeland() -> bool:
 	if not GameState.can_switch_to_home():
-		var msg: String = "戰鬥中禁止切換回家園（主塔無撤退）！" if GameState.active_scene == "tower" else "隨機秘境中途不可暫存回家園，請使用「主動撤退」或尋找「通關出口」。"
+		var msg: String = "戰鬥中禁止切換回家園（主塔無撤退）！" if GameState.active_scene in ["tower", "combat"] else "隨機秘境中途不可暫存回家園，請使用「主動撤退」或尋找「通關出口」。"
 		transition_blocked.emit(msg)
 		return false
 
@@ -42,8 +44,24 @@ func go_to_tower() -> bool:
 	return _change_scene_immediate("tower")
 
 
+func enter_tower_combat(combat_context: Dictionary) -> bool:
+	GameState.is_in_combat = true
+	GameState.pending_combat = combat_context.duplicate(true)
+	return _change_scene_immediate("combat")
+
+
+func finish_tower_combat(victory: bool, notice_text: String = "") -> bool:
+	GameState.is_in_combat = false
+	GameState.pending_combat = {}
+	last_tower_notice = notice_text
+	if not victory:
+		var respawn_floor: int = GameState.handle_tower_death()
+		last_tower_notice = "戰敗！已退回當前主題區第一層（%dF）並恢復體力。" % respawn_floor
+	return _change_scene_immediate("tower")
+
+
 func enter_new_realm(custom_seed: int = 0) -> bool:
-	if GameState.active_scene == "tower" and GameState.is_in_combat:
+	if (GameState.active_scene in ["tower", "combat"]) and GameState.is_in_combat:
 		transition_blocked.emit("戰鬥中無法離開主塔進入秘境！")
 		return false
 	GameState.start_realm_run(custom_seed)
@@ -61,8 +79,9 @@ func _change_scene_immediate(scene_key: String) -> bool:
 		push_error("未知的場景鍵值：%s" % scene_key)
 		return false
 
-	GameState.active_scene = scene_key
-	SaveManager.save_game()
+	if scene_key != "combat":
+		GameState.active_scene = scene_key
+		SaveManager.save_game()
 
 	var err: Error = get_tree().change_scene_to_file(str(SCENE_PATHS[scene_key]))
 	if err != OK:

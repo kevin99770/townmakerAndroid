@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "floor": 3,
+  "theme": "forest",
+  "name_zh": "森林之層 3F — 守衛試煉（MVP 頂層）",
+  "grid_size": [9, 9],
+  "start_cell": [1, 4],
+  "stairs_up": null,
+  "stairs_down": [1, 4],
+  "walls": [
+    [0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0],[8,0],
+    [0,8],[1,8],[2,8],[3,8],[4,8],[5,8],[6,8],[7,8],[8,8],
+    [0,1],[0,2],[0,3],[0,4],[0,5],[0,6],[0,7],
+    [8,1],[8,2],[8,3],[8,4],[8,5],[8,6],[8,7],
+    [3,2],[3,6],[5,2],[5,6]
+  ],
+  "doors": [],
+  "pickups": [
+    { "id": "f3_pot_1", "cell": [2, 2], "type": "consumable", "item_id": "hp_potion_small", "amount": 2 },
+    { "id": "f3_chest_boss", "cell": [7, 4], "type": "chest", "rewards": { "gold": 120, "wood_log": 10, "stone_chunk": 10, "wood_shard": 4, "water_shard": 4, "fire_shard": 4, "earth_shard": 4 } }
+  ],
+  "enemies": [
+    { "id": "f3_e_guard_1", "cell": [4, 3], "enemy_id": "fire_imp" },
+    { "id": "f3_e_guard_2", "cell": [4, 5], "enemy_id": "wood_treant" },
+    {
+      "id": "f3_boss",
+      "cell": [6, 4],
+      "enemy_id": "earth_golem",
+      "name_override": "苔岩守護者（MVP 頭目）",
+      "stat_multiplier": { "max_hp": 1.35, "atk": 1.2, "def": 1.1 }
+    }
+  ]
+}

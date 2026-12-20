@@ -1,15 +1,20 @@
 extends Control
-## Milestone 0 固定主塔佔位畫面：驗證非戰鬥隨時回家園、戰鬥禁離／無撤退與死亡退回主題首層。
+## Milestone 1 固定主塔可玩原型：3 層手工 JSON、2.5D 等角移動、鑰匙開門、寶箱、樓梯與獨立回合戰鬥切換。
 
+var canvas: TowerCanvas
 var info_label: Label
 var status_label: Label
+var floor_data: Dictionary = {}
 
 
 func _ready() -> void:
 	_build_ui()
 	GameState.state_changed.connect(_refresh)
 	SceneRouter.transition_blocked.connect(_on_transition_blocked)
-	_refresh()
+	_load_current_floor()
+	if not SceneRouter.last_tower_notice.is_empty():
+		status_label.text = SceneRouter.last_tower_notice
+		SceneRouter.last_tower_notice = ""
 
 
 func _build_ui() -> void:
@@ -20,78 +25,291 @@ func _build_ui() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 64)
-	margin.add_theme_constant_override("margin_right", 64)
-	margin.add_theme_constant_override("margin_top", 48)
-	margin.add_theme_constant_override("margin_bottom", 48)
+	margin.add_theme_constant_override("margin_left", 32)
+	margin.add_theme_constant_override("margin_right", 32)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
 	add_child(margin)
 
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 24)
+	root.add_theme_constant_override("separation", 14)
 	margin.add_child(root)
 
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 16)
+	root.add_child(top_bar)
+
 	var title := Label.new()
-	title.text = "固定主塔（Classic Tower — Milestone 0 驗證頁）"
-	title.add_theme_font_size_override("font_size", 42)
-	root.add_child(title)
+	title.text = "固定主塔（非戰鬥可隨時免費回家園｜遇怪進入獨立回合戰鬥）"
+	title.add_theme_font_size_override("font_size", 30)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(title)
 
-	info_label = Label.new()
-	info_label.add_theme_font_size_override("font_size", 26)
-	root.add_child(info_label)
-
-	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 20)
-	root.add_child(row1)
-
-	var up_btn := Button.new()
-	up_btn.text = "模擬上樓 (+1F)"
-	up_btn.custom_minimum_size = Vector2(260, 70)
-	up_btn.pressed.connect(func() -> void:
-		GameState.set_tower_floor(int(GameState.tower.get("current_floor", 1)) + 1)
-		status_label.text = "已移動至第 %d 層" % int(GameState.tower.get("current_floor", 1))
-	)
-	row1.add_child(up_btn)
-
-	var combat_btn := Button.new()
-	combat_btn.text = "切換模擬戰鬥中狀態"
-	combat_btn.custom_minimum_size = Vector2(300, 70)
-	combat_btn.pressed.connect(func() -> void:
-		GameState.is_in_combat = not GameState.is_in_combat
-		status_label.text = "模擬狀態：%s" % ("戰鬥中（禁止回家園／無撤退）" if GameState.is_in_combat else "非戰鬥（可免費回家園）")
-		_refresh()
-	)
-	row1.add_child(combat_btn)
-
-	var death_btn := Button.new()
-	death_btn.text = "模擬主塔死亡（回主題首層）"
-	death_btn.custom_minimum_size = Vector2(340, 70)
-	death_btn.pressed.connect(func() -> void:
-		var respawn_floor: int = GameState.handle_tower_death()
-		status_label.text = "已退回主題區第一層：%dF" % respawn_floor
-	)
-	row1.add_child(death_btn)
+	var hp_btn := Button.new()
+	hp_btn.text = "喝生命藥水"
+	hp_btn.custom_minimum_size = Vector2(180, 58)
+	hp_btn.pressed.connect(func() -> void: _drink_potion("hp_potion_small"))
+	top_bar.add_child(hp_btn)
 
 	var home_btn := Button.new()
-	home_btn.text = "切換回家園（保留進度）"
-	home_btn.custom_minimum_size = Vector2(340, 76)
+	home_btn.text = "切換回家園"
+	home_btn.custom_minimum_size = Vector2(200, 58)
 	home_btn.pressed.connect(func() -> void: SceneRouter.go_to_homeland())
-	root.add_child(home_btn)
+	top_bar.add_child(home_btn)
+
+	var middle := HBoxContainer.new()
+	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle.add_theme_constant_override("separation", 20)
+	root.add_child(middle)
+
+	var frame := PanelContainer.new()
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle.add_child(frame)
+
+	canvas = TowerCanvas.new()
+	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas.tile_clicked.connect(_on_tile_clicked)
+	frame.add_child(canvas)
+
+	var side := PanelContainer.new()
+	side.custom_minimum_size = Vector2(390, 0)
+	middle.add_child(side)
+
+	info_label = Label.new()
+	info_label.add_theme_font_size_override("font_size", 22)
+	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	side.add_child(info_label)
 
 	status_label = Label.new()
-	status_label.add_theme_font_size_override("font_size", 24)
-	status_label.modulate = Color(0.95, 0.78, 0.42)
+	status_label.add_theme_font_size_override("font_size", 22)
+	status_label.modulate = Color(0.96, 0.84, 0.46)
+	status_label.text = "點擊地板移動；點擊鎖門用金鑰匙開啟；點擊怪物進入獨立回合制戰鬥。"
 	root.add_child(status_label)
+
+
+func _load_current_floor() -> void:
+	var floor_num: int = int(GameState.tower.get("current_floor", 1))
+	floor_data = DataDB.get_tower_floor(floor_num)
+	if floor_data.is_empty():
+		floor_num = 1
+		GameState.set_tower_floor(1)
+		floor_data = DataDB.get_tower_floor(1)
+
+	var pc_arr: Array = GameState.tower.get("player_cell", [])
+	if pc_arr.size() != 2 or _is_wall(Vector2i(int(pc_arr[0]), int(pc_arr[1]))):
+		var start_arr: Array = floor_data.get("start_cell", [1, 7])
+		GameState.tower["player_cell"] = [int(start_arr[0]), int(start_arr[1])]
+	_refresh()
+
+
+func _is_wall(cell: Vector2i) -> bool:
+	for w_var: Variant in floor_data.get("walls", []):
+		var w: Array = w_var
+		if int(w[0]) == cell.x and int(w[1]) == cell.y:
+			return true
+	return false
+
+
+func _get_player_cell() -> Vector2i:
+	var arr: Array = GameState.tower.get("player_cell", [1, 7])
+	return Vector2i(int(arr[0]), int(arr[1]))
+
+
+func _on_tile_clicked(cell: Vector2i) -> void:
+	if floor_data.is_empty():
+		return
+	var floor_num: int = int(GameState.tower.get("current_floor", 1))
+	var delta: Dictionary = GameState.get_floor_delta(floor_num)
+	var player_cell: Vector2i = _get_player_cell()
+
+	# 先檢查相鄰互動：怪物／門
+	var enemy_at: Dictionary = _find_enemy_at(cell, delta)
+	if not enemy_at.is_empty():
+		if IsoGrid.manhattan(player_cell, cell) == 1:
+			_start_combat(floor_num, enemy_at)
+			return
+		status_label.text = "請先移動到怪物相鄰格再發起戰鬥！"
+		return
+
+	var door_at: Dictionary = _find_door_at(cell, delta)
+	if not door_at.is_empty():
+		if IsoGrid.manhattan(player_cell, cell) == 1:
+			var key_id: String = str(door_at.get("key_id", "key_gold"))
+			if GameState.spend_key(key_id, 1):
+				GameState.mark_tower_flag(floor_num, "opened_doors", str(door_at.get("id", "")))
+				SaveManager.save_game()
+				status_label.text = "使用金鑰匙開啟了鎖門！"
+			else:
+				status_label.text = "金鑰匙不足，無法開門！"
+			return
+		status_label.text = "請先走到鎖門旁邊。"
+		return
+
+	if _is_wall(cell):
+		status_label.text = "這是牆壁。"
+		return
+
+	var gs: Array = floor_data.get("grid_size", [9, 9])
+	var path: Array[Vector2i] = IsoGrid.find_path(
+		player_cell,
+		cell,
+		Vector2i(int(gs[0]), int(gs[1])),
+		func(p: Vector2i) -> bool:
+			if _is_wall(p):
+				return false
+			if not _find_door_at(p, delta).is_empty():
+				return false
+			if not _find_enemy_at(p, delta).is_empty():
+				return false
+			return true
+	)
+	if path.is_empty():
+		status_label.text = "無法直達該位置（可能被牆壁、門或怪物阻擋）。"
+		return
+
+	# 沿路徑移動並自動拾取經過的道具
+	for step: Vector2i in path:
+		GameState.tower["player_cell"] = [step.x, step.y]
+		_collect_pickup_at(floor_num, step, delta)
+		if _check_stairs(step):
+			return
+
+	SaveManager.save_game()
+	_refresh()
+
+
+func _collect_pickup_at(floor_num: int, cell: Vector2i, delta: Dictionary) -> void:
+	var collected: Array = delta.get("collected_pickups", [])
+	for p_var: Variant in floor_data.get("pickups", []):
+		var p: Dictionary = p_var
+		var pid: String = str(p.get("id", ""))
+		if collected.has(pid):
+			continue
+		var pc: Array = p.get("cell", [-1, -1])
+		if int(pc[0]) == cell.x and int(pc[1]) == cell.y:
+			GameState.mark_tower_flag(floor_num, "collected_pickups", pid)
+			var ptype: String = str(p.get("type", ""))
+			match ptype:
+				"key":
+					GameState.add_key(str(p.get("item_id", "key_gold")), int(p.get("amount", 1)))
+					status_label.text = "獲得金鑰匙 +%d！" % int(p.get("amount", 1))
+				"consumable":
+					GameState.add_consumable(str(p.get("item_id", "hp_potion_small")), int(p.get("amount", 1)))
+					status_label.text = "獲得道具：%s ×%d" % [str(DataDB.get_item(str(p.get("item_id", ""))).get("name_zh", "")), int(p.get("amount", 1))]
+				"material":
+					GameState.add_material(str(p.get("item_id", "wood_log")), int(p.get("amount", 1)))
+					status_label.text = "獲得材料：%s ×%d" % [str(DataDB.get_item(str(p.get("item_id", ""))).get("name_zh", "")), int(p.get("amount", 1))]
+				"chest":
+					var rewards: Dictionary = p.get("rewards", {})
+					for rid: String in rewards.keys():
+						GameState.add_material(rid, int(rewards[rid]))
+					status_label.text = "開啟寶箱！獲得：%s" % JSON.stringify(rewards)
+
+
+func _check_stairs(cell: Vector2i) -> bool:
+	var floor_num: int = int(GameState.tower.get("current_floor", 1))
+	var up_var: Variant = floor_data.get("stairs_up", null)
+	if up_var != null and int(up_var[0]) == cell.x and int(up_var[1]) == cell.y:
+		var next_floor: int = floor_num + 1
+		if not DataDB.get_tower_floor(next_floor).is_empty():
+			GameState.set_tower_floor(next_floor)
+			var next_start: Array = DataDB.get_tower_floor(next_floor).get("start_cell", [1, 7])
+			GameState.tower["player_cell"] = [int(next_start[0]), int(next_start[1])]
+			SaveManager.save_game()
+			_load_current_floor()
+			status_label.text = "登上主塔 %dF！" % next_floor
+			return true
+	var down_var: Variant = floor_data.get("stairs_down", null)
+	if down_var != null and int(down_var[0]) == cell.x and int(down_var[1]) == cell.y:
+		var prev_floor: int = floor_num - 1
+		if prev_floor >= 1 and not DataDB.get_tower_floor(prev_floor).is_empty():
+			GameState.set_tower_floor(prev_floor)
+			var prev_up: Variant = DataDB.get_tower_floor(prev_floor).get("stairs_up", [1, 1])
+			GameState.tower["player_cell"] = [int(prev_up[0]), int(prev_up[1])]
+			SaveManager.save_game()
+			_load_current_floor()
+			status_label.text = "回到主塔 %dF。" % prev_floor
+			return true
+	return false
+
+
+func _find_enemy_at(cell: Vector2i, delta: Dictionary) -> Dictionary:
+	var defeated: Array = delta.get("defeated_enemies", [])
+	for e_var: Variant in floor_data.get("enemies", []):
+		var e: Dictionary = e_var
+		if defeated.has(str(e.get("id", ""))):
+			continue
+		var ec: Array = e.get("cell", [-1, -1])
+		if int(ec[0]) == cell.x and int(ec[1]) == cell.y:
+			return e
+	return {}
+
+
+func _find_door_at(cell: Vector2i, delta: Dictionary) -> Dictionary:
+	var opened: Array = delta.get("opened_doors", [])
+	for d_var: Variant in floor_data.get("doors", []):
+		var d: Dictionary = d_var
+		if opened.has(str(d.get("id", ""))):
+			continue
+		var dc: Array = d.get("cell", [-1, -1])
+		if int(dc[0]) == cell.x and int(dc[1]) == cell.y:
+			return d
+	return {}
+
+
+func _start_combat(floor_num: int, enemy_entry: Dictionary) -> void:
+	SceneRouter.enter_tower_combat({
+		"floor": floor_num,
+		"instance_id": str(enemy_entry.get("id", "")),
+		"enemy_id": str(enemy_entry.get("enemy_id", "wood_treant")),
+		"name_override": str(enemy_entry.get("name_override", "")),
+		"stat_multiplier": enemy_entry.get("stat_multiplier", {})
+	})
+
+
+func _drink_potion(item_id: String) -> void:
+	if not GameState.spend_consumable(item_id, 1):
+		status_label.text = "生命藥水不足！"
+		return
+	var eff: Dictionary = DataDB.get_item(item_id).get("effects", {})
+	GameState.player["hp"] = min(int(GameState.player.get("max_hp", 120)), int(GameState.player.get("hp", 120)) + int(eff.get("restore_hp", 60)))
+	SaveManager.save_game()
+	status_label.text = "非戰鬥飲用生命藥水，HP 回復至 %d！" % int(GameState.player["hp"])
+	_refresh()
 
 
 func _refresh() -> void:
 	var floor_num: int = int(GameState.tower.get("current_floor", 1))
+	floor_data = DataDB.get_tower_floor(floor_num)
+	var delta: Dictionary = GameState.get_floor_delta(floor_num)
+	canvas.set_state(floor_data, delta, _get_player_cell())
 	var theme: Dictionary = DataDB.get_theme_for_floor(floor_num)
-	info_label.text = "目前樓層：%dF\n主題區：%s（%s｜首層 %dF）\n是否戰鬥中：%s" % [
-		floor_num,
+	info_label.text = (
+		"【%s】\n"
+		+ "主題：%s（首層 %dF）\n\n"
+		+ "【勇者狀態】\n"
+		+ "HP：%d / %d\n"
+		+ "MP：%d / %d\n"
+		+ "EXP：%d\n"
+		+ "金鑰匙：%d\n"
+		+ "HP藥水：%d｜MP藥水：%d\n\n"
+		+ "【規則提醒】\n"
+		+ "• 非戰鬥可隨時回家園保留進度\n"
+		+ "• 戰鬥中禁止換裝、不可撤退\n"
+		+ "• 戰敗退回主題首層（%dF）"
+	) % [
+		str(floor_data.get("name_zh", "主塔 %dF" % floor_num)),
 		str(theme.get("name_zh", "")),
-		DataDB.get_element_display_name(str(theme.get("element", "physical"))),
 		int(theme.get("start_floor", 1)),
-		"是（禁離開）" if GameState.is_in_combat else "否（可隨時回家）"
+		int(GameState.player.get("hp", 120)), int(GameState.player.get("max_hp", 120)),
+		int(GameState.player.get("mp", 50)), int(GameState.player.get("max_mp", 50)),
+		int(GameState.player.get("exp", 0)),
+		int(GameState.player.get("keys", {}).get("key_gold", 0)),
+		int(GameState.player.get("consumables", {}).get("hp_potion_small", 0)),
+		int(GameState.player.get("consumables", {}).get("mp_potion_small", 0)),
+		int(theme.get("start_floor", 1))
 	]
 
 
