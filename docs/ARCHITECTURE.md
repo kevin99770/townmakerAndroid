@@ -110,6 +110,7 @@ townmakerAndroid/
     },
     "tower": {
       "current_floor": 1,
+      "theme_start_floor": 1,
       "player_cell": [0, 0],
       "unlocked_max_floor": 1,
       "floor_deltas": {}
@@ -120,7 +121,11 @@ townmakerAndroid/
       "env_snapshot": {},
       "floor_index": 1,
       "player_cell": [0, 0],
-      "floor_state": {}
+      "floor_state": {},
+      "pending_loot": {
+        "materials": {},
+        "equipment": []
+      }
     }
   }
   ```
