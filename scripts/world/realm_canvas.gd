@@ -69,29 +69,64 @@ func _update_hover_path() -> void:
 	hover_path = IsoGridRef.find_path(player_cell, hover_cell, Vector2i(int(gs[0]), int(gs[1])), walkability_checker)
 
 
+var _touch_down_pos := Vector2.ZERO
+var _touch_moved: bool = false
+var _mouse_down: bool = false
+var _mouse_down_pos := Vector2.ZERO
+var _mouse_dragged: bool = false
+
+
 func _gui_input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
 	if floor_state.is_empty():
 		return
 	var gs: Array = floor_state.get("grid_size", [11, 11])
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
 	var origin: Vector2 = _get_origin()
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touch_down_pos = event.position
+			_touch_moved = false
+		else:
+			if not _touch_moved:
+				var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+				if IsoGridRef.is_in_bounds(c, grid_size):
+					hover_path.clear()
+					tile_clicked.emit(c)
+		accept_event()
+		return
+	if event is InputEventScreenDrag:
+		if event.position.distance_to(_touch_down_pos) > 14.0:
+			_touch_moved = true
+		accept_event()
+		return
+
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+
 	if event is InputEventMouseMotion:
+		if _mouse_down and event.position.distance_to(_mouse_down_pos) > 8.0:
+			_mouse_dragged = true
 		var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
 		var next_hover: Vector2i = c if IsoGridRef.is_in_bounds(c, grid_size) else Vector2i(-1, -1)
 		if next_hover != hover_cell:
 			hover_cell = next_hover
 			_update_hover_path()
 			queue_redraw()
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGridRef.is_in_bounds(c, grid_size):
-			hover_path.clear()
-			tile_clicked.emit(c)
-	elif event is InputEventScreenTouch and event.pressed:
-		var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGridRef.is_in_bounds(c, grid_size):
-			hover_path.clear()
-			tile_clicked.emit(c)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_mouse_down = true
+			_mouse_down_pos = event.position
+			_mouse_dragged = false
+		else:
+			var was_tap: bool = _mouse_down and not _mouse_dragged
+			_mouse_down = false
+			if was_tap:
+				var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+				if IsoGridRef.is_in_bounds(c, grid_size):
+					hover_path.clear()
+					tile_clicked.emit(c)
 
 
 func _draw() -> void:

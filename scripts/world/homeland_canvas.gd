@@ -1,116 +1,431 @@
 class_name HomelandCanvas
 extends Control
-## 2.5D 等角（2:1）家園網格畫布（3+4 溫和賽璐璐奇幻色調佔位表現）。
+## 2.5D 等角（2:1）全螢幕家園畫布：溫馨晨光背景、外圈樹木圍界、雙指捏合縮放與拖曳平移。
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 signal tile_clicked(cell: Vector2i)
+signal zoom_changed(new_zoom: float)
 
-const TILE_W: float = 88.0
-const TILE_H: float = 44.0
+const TILE_W: float = 96.0
+const TILE_H: float = 48.0
+const MIN_ZOOM: float = 0.55
+const MAX_ZOOM: float = 2.2
+const DRAG_THRESHOLD_TOUCH: float = 14.0
+const DRAG_THRESHOLD_MOUSE: float = 8.0
 
 var grid_size := Vector2i(16, 16)
 var hover_cell := Vector2i(-1, -1)
 var selected_building_id: String = "env_fire_crystal"
+var build_mode: bool = false
 var remove_mode: bool = false
+
+var zoom: float = 0.92
+var pan_offset := Vector2.ZERO
+
+# 觸控與滑鼠狀態（避免 Android simulate mouse 雙重觸發）
+var _active_touches: Dictionary = {}
+var _touch_down_pos := Vector2.ZERO
+var _touch_moved: bool = false
+var _pinch_active: bool = false
+var _pinch_prev_dist: float = 0.0
+var _pinch_prev_center := Vector2.ZERO
+
+var _mouse_down: bool = false
+var _mouse_down_pos := Vector2.ZERO
+var _mouse_dragged: bool = false
+var _mouse_last_pos := Vector2.ZERO
+var _border_tree_cache: Array[Dictionary] = []
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true
+	_rebuild_border_trees()
 	GameState.state_changed.connect(queue_redraw)
 
 
+func _rebuild_border_trees() -> void:
+	_border_tree_cache.clear()
+	var gs: Array = GameState.homeland.get("grid_size", [16, 16])
+	var gw: int = int(gs[0])
+	var gh: int = int(gs[1])
+	# 外圍一圈樹木邊界（x=-1, x=gw, y=-1, y=gh），形成自然可愛的可建造圍界
+	for y in range(-1, gh + 1):
+		for x in range(-1, gw + 1):
+			if x >= 0 and x < gw and y >= 0 and y < gh:
+				continue
+			var h: int = absi((x * 73856093) ^ (y * 19349663))
+			var tint_pick: int = h % 3
+			var tint: Color = Color(0.96, 1.0, 0.92)
+			if tint_pick == 1:
+				tint = Color(1.04, 1.0, 0.86)
+			elif tint_pick == 2:
+				tint = Color(0.86, 0.96, 0.82)
+			var scale_var: float = 0.92 + float(h % 22) * 0.01
+			_border_tree_cache.append({
+				"x": x,
+				"y": y,
+				"depth": x + y,
+				"tint": tint,
+				"scale": scale_var
+			})
+
+
+func zoom_by(factor: float, pivot: Vector2 = Vector2(-1, -1)) -> void:
+	var use_pivot: Vector2 = pivot if pivot.x >= 0.0 else (size * 0.5)
+	var old_zoom: float = zoom
+	var next_zoom: float = clampf(zoom * factor, MIN_ZOOM, MAX_ZOOM)
+	if is_equal_approx(old_zoom, next_zoom):
+		return
+	var map_center_before: Vector2 = _get_base_center() + pan_offset
+	var rel: Vector2 = use_pivot - map_center_before
+	zoom = next_zoom
+	var ratio: float = zoom / old_zoom
+	pan_offset += rel * (1.0 - ratio)
+	_clamp_pan()
+	zoom_changed.emit(zoom)
+	queue_redraw()
+
+
+func reset_view() -> void:
+	zoom = 0.92
+	pan_offset = Vector2.ZERO
+	zoom_changed.emit(zoom)
+	queue_redraw()
+
+
+func _get_base_center() -> Vector2:
+	return Vector2(size.x * 0.5, size.y * 0.52)
+
+
 func _get_origin() -> Vector2:
-	return Vector2(size.x * 0.5, 92.0)
+	# 讓 16x16 網格的幾何中心精準落在畫面中央＋平移偏移處
+	var tw: float = TILE_W * zoom
+	var th: float = TILE_H * zoom
+	var half_span_y: float = float(grid_size.x + grid_size.y - 2) * 0.5 * (th * 0.5)
+	var center: Vector2 = _get_base_center() + pan_offset
+	return Vector2(center.x, center.y - half_span_y)
+
+
+func _clamp_pan() -> void:
+	var max_x: float = 680.0 * zoom
+	var max_y: float = 420.0 * zoom
+	pan_offset.x = clampf(pan_offset.x, -max_x, max_x)
+	pan_offset.y = clampf(pan_offset.y, -max_y, max_y)
+
+
+func _screen_to_cell(screen_pos: Vector2) -> Vector2i:
+	return IsoGridRef.world_to_cell(screen_pos, _get_origin(), TILE_W * zoom, TILE_H * zoom)
 
 
 func _gui_input(event: InputEvent) -> void:
-	var origin: Vector2 = _get_origin()
-	if event is InputEventMouseMotion:
-		var cell: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGridRef.is_in_bounds(cell, grid_size):
-			hover_cell = cell
+	# 同時過濾桌機模擬觸控與 Android 模擬滑鼠，徹底杜絕雙重觸發
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+
+	# Android 真實多點觸控（單指點選放開觸發 / 單指拖曳平移 / 雙指捏合縮放）
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_active_touches[event.index] = event.position
+			if _active_touches.size() == 1:
+				_touch_down_pos = event.position
+				_touch_moved = false
+				_pinch_active = false
+			elif _active_touches.size() == 2:
+				_pinch_active = true
+				_touch_moved = true
+				var pts: Array = _active_touches.values()
+				_pinch_prev_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+				_pinch_prev_center = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
 		else:
-			hover_cell = Vector2i(-1, -1)
-		queue_redraw()
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var cell: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGridRef.is_in_bounds(cell, grid_size):
-			tile_clicked.emit(cell)
-	elif event is InputEventScreenTouch and event.pressed:
-		var cell: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
-		if IsoGridRef.is_in_bounds(cell, grid_size):
-			tile_clicked.emit(cell)
+			var was_single_tap: bool = (
+				_active_touches.size() == 1
+				and not _touch_moved
+				and not _pinch_active
+			)
+			_active_touches.erase(event.index)
+			if _active_touches.is_empty():
+				_pinch_active = false
+			elif _active_touches.size() == 1:
+				_pinch_prev_dist = 0.0
+			if was_single_tap:
+				_emit_tap_if_in_bounds(event.position)
+		accept_event()
+		return
+
+	if event is InputEventScreenDrag:
+		_active_touches[event.index] = event.position
+		if _active_touches.size() >= 2:
+			_pinch_active = true
+			_touch_moved = true
+			var pts: Array = _active_touches.values()
+			var p0: Vector2 = pts[0]
+			var p1: Vector2 = pts[1]
+			var cur_dist: float = p0.distance_to(p1)
+			var cur_center: Vector2 = (p0 + p1) * 0.5
+			if _pinch_prev_dist > 10.0:
+				pan_offset += cur_center - _pinch_prev_center
+				zoom_by(cur_dist / _pinch_prev_dist, cur_center)
+			_pinch_prev_dist = cur_dist
+			_pinch_prev_center = cur_center
+		elif _active_touches.size() == 1 and not _pinch_active:
+			if event.position.distance_to(_touch_down_pos) > DRAG_THRESHOLD_TOUCH:
+				_touch_moved = true
+			if _touch_moved:
+				pan_offset += event.relative
+				_clamp_pan()
+				queue_redraw()
+		accept_event()
+		return
+
+	# 忽略由觸控模擬產生的滑鼠事件，徹底杜絕 Android 雙重觸發
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+			zoom_by(1.12, event.position)
+			accept_event()
+			return
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+			zoom_by(0.89, event.position)
+			accept_event()
+			return
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_mouse_down = true
+				_mouse_down_pos = event.position
+				_mouse_last_pos = event.position
+				_mouse_dragged = false
+			else:
+				var was_tap: bool = _mouse_down and not _mouse_dragged
+				_mouse_down = false
+				if was_tap:
+					_emit_tap_if_in_bounds(event.position)
+			accept_event()
+			return
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_mouse_down = event.pressed
+			_mouse_last_pos = event.position
+			_mouse_dragged = true
+			return
+
+	if event is InputEventMouseMotion:
+		if _mouse_down:
+			var delta: Vector2 = event.position - _mouse_last_pos
+			_mouse_last_pos = event.position
+			if event.position.distance_to(_mouse_down_pos) > DRAG_THRESHOLD_MOUSE:
+				_mouse_dragged = true
+			if _mouse_dragged:
+				pan_offset += delta
+				_clamp_pan()
+				queue_redraw()
+		var cell: Vector2i = _screen_to_cell(event.position)
+		var next_hover: Vector2i = cell if IsoGridRef.is_in_bounds(cell, grid_size) else Vector2i(-1, -1)
+		if next_hover != hover_cell:
+			hover_cell = next_hover
+			queue_redraw()
+
+
+func _emit_tap_if_in_bounds(screen_pos: Vector2) -> void:
+	var cell: Vector2i = _screen_to_cell(screen_pos)
+	if IsoGridRef.is_in_bounds(cell, grid_size):
+		tile_clicked.emit(cell)
 
 
 func _draw() -> void:
 	var gs: Array = GameState.homeland.get("grid_size", [16, 16])
-	grid_size = Vector2i(int(gs[0]), int(gs[1]))
+	var next_size := Vector2i(int(gs[0]), int(gs[1]))
+	if next_size != grid_size:
+		grid_size = next_size
+		_rebuild_border_trees()
+
+	_draw_cozy_background()
+
+	var tw: float = TILE_W * zoom
+	var th: float = TILE_H * zoom
 	var origin: Vector2 = _get_origin()
 	var font: Font = get_theme_default_font()
 	var grass_tex: Texture2D = SpriteLibraryRef.get_tile("homeland_grass")
 	var path_tex: Texture2D = SpriteLibraryRef.get_tile("homeland_path")
+	var tree_tex: Texture2D = SpriteLibraryRef.get_building("env_spirit_tree")
 
-	# 1. 畫草地與石板路等角地板（建築底下自動鋪石板路；缺圖時退回色塊）
+	# 1. 外圈森林底座草皮（略偏柔和冷綠，襯托中央溫暖可建造區）
+	for entry: Dictionary in _border_tree_cache:
+		var bx: int = int(entry["x"])
+		var by: int = int(entry["y"])
+		var bpos: Vector2 = IsoGridRef.cell_to_world(Vector2i(bx, by), origin, tw, th)
+		if grass_tex != null:
+			SpriteLibraryRef.draw_diamond_tile(self, grass_tex, bpos, tw, th, Color(0.76, 0.86, 0.72))
+		else:
+			IsoGridRef.draw_diamond(self, bpos, Color(0.40, 0.56, 0.34), Color(0.28, 0.40, 0.24, 0.35), tw, th)
+
+	# 2. 中央 16×16 可建造區地板（建築底下自動鋪暖米石板路）
 	for y in range(grid_size.y):
 		for x in range(grid_size.x):
 			var c := Vector2i(x, y)
-			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
+			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
 			var even: bool = ((x + y) % 2) == 0
 			var use_path: bool = (path_tex != null and not GameState.get_homeland_object_at(c).is_empty())
 			var active_tex: Texture2D = path_tex if use_path else grass_tex
 			if active_tex != null:
-				var tile_tint: Color = Color(1.0, 1.0, 1.0) if even else Color(0.95, 0.97, 0.93)
-				if c == hover_cell:
-					tile_tint = Color(1.0, 0.86, 0.56) if remove_mode else Color(1.08, 1.12, 0.86)
-				SpriteLibraryRef.draw_diamond_tile(self, active_tex, pos, TILE_W, TILE_H, tile_tint)
-				if c == hover_cell:
-					IsoGridRef.draw_diamond(self, pos, Color(0.98, 0.86, 0.35, 0.25) if not remove_mode else Color(0.98, 0.42, 0.32, 0.30), Color(1, 0.95, 0.65, 0.85), TILE_W, TILE_H)
+				var tile_tint: Color = Color(1.02, 1.01, 0.98) if even else Color(0.96, 0.98, 0.94)
+				if build_mode and c == hover_cell:
+					tile_tint = Color(1.06, 0.86, 0.66) if remove_mode else Color(1.08, 1.12, 0.88)
+				SpriteLibraryRef.draw_diamond_tile(self, active_tex, pos, tw, th, tile_tint)
 			else:
-				var fill: Color = Color(0.56, 0.74, 0.44) if even else Color(0.51, 0.69, 0.40)
-				if c == hover_cell:
-					fill = Color(0.95, 0.85, 0.45) if remove_mode else Color(0.84, 0.94, 0.56)
-				IsoGridRef.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), TILE_W, TILE_H)
+				var fill: Color = Color(0.60, 0.78, 0.46) if even else Color(0.55, 0.73, 0.42)
+				IsoGridRef.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), tw, th)
 
-	# 2. 依等角深度排序繪製建築與環境設施
-	var placed: Array = (GameState.homeland.get("placed_objects", []) as Array).duplicate()
-	placed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var ac: Array = a.get("cell", [0, 0])
-		var bc: Array = b.get("cell", [0, 0])
-		return (int(ac[0]) + int(ac[1])) < (int(bc[0]) + int(bc[1]))
+			# 建造模式時顯示淡格線與高亮，幫助對齊佔格
+			if build_mode:
+				IsoGridRef.draw_diamond(self, pos, Color(0, 0, 0, 0), Color(1.0, 0.98, 0.85, 0.22), tw, th)
+
+	# 建造模式滑鼠預覽框（含無法放置警示紅框）
+	if build_mode and hover_cell != Vector2i(-1, -1):
+		if remove_mode:
+			var rpos: Vector2 = IsoGridRef.cell_to_world(hover_cell, origin, tw, th)
+			IsoGridRef.draw_diamond(self, rpos, Color(0.98, 0.36, 0.30, 0.35), Color(1.0, 0.72, 0.65, 0.92), tw, th)
+		else:
+			var b_def: Dictionary = DataDB.get_building(selected_building_id)
+			var fp: Array = b_def.get("footprint", [1, 1])
+			var can_place: bool = GameState.can_place_homeland_object(selected_building_id, hover_cell)
+			var fill_col: Color = Color(0.45, 0.95, 0.55, 0.34) if can_place else Color(0.96, 0.36, 0.30, 0.36)
+			var edge_col: Color = Color(0.88, 1.0, 0.75, 0.95) if can_place else Color(1.0, 0.75, 0.68, 0.95)
+			for dy in range(int(fp[1])):
+				for dx in range(int(fp[0])):
+					var tc := Vector2i(hover_cell.x + dx, hover_cell.y + dy)
+					if IsoGridRef.is_in_bounds(tc, grid_size):
+						IsoGridRef.draw_diamond(self, IsoGridRef.cell_to_world(tc, origin, tw, th), fill_col, edge_col, tw, th)
+
+	# 3. 將外圈樹木與中央已放置建築統一依等角深度排序繪製
+	var draw_list: Array[Dictionary] = []
+	for tree: Dictionary in _border_tree_cache:
+		draw_list.append({
+			"kind": "border_tree",
+			"depth": int(tree["depth"]),
+			"data": tree
+		})
+	for obj_var: Variant in GameState.homeland.get("placed_objects", []):
+		var obj: Dictionary = obj_var
+		var c_arr: Array = obj.get("cell", [0, 0])
+		var b_def: Dictionary = DataDB.get_building(str(obj.get("building_id", "")))
+		var fp: Array = b_def.get("footprint", [1, 1])
+		# 依最前緣 (x + fw - 1) + (y + fh - 1) 排序，確保不被後方樹木蓋住
+		var front_depth: int = int(c_arr[0]) + int(fp[0]) - 1 + int(c_arr[1]) + int(fp[1]) - 1
+		draw_list.append({
+			"kind": "building",
+			"depth": front_depth,
+			"data": obj
+		})
+	draw_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["depth"]) < int(b["depth"])
 	)
 
-	for obj_var: Variant in placed:
-		var obj: Dictionary = obj_var
-		var bid: String = str(obj.get("building_id", ""))
-		var b_def: Dictionary = DataDB.get_building(bid)
-		var c_arr: Array = obj.get("cell", [0, 0])
-		var fp: Array = b_def.get("footprint", [1, 1])
-		var fw: float = float(fp[0])
-		var fh: float = float(fp[1])
-		var center_cell := Vector2(float(c_arr[0]) + (fw - 1.0) * 0.5, float(c_arr[1]) + (fh - 1.0) * 0.5)
-		var center_pos := Vector2(
-			origin.x + (center_cell.x - center_cell.y) * (TILE_W * 0.5),
-			origin.y + (center_cell.x + center_cell.y) * (TILE_H * 0.5)
-		)
-		var b_tex: Texture2D = SpriteLibraryRef.get_building(bid)
-		var short_label: String = str(b_def.get("name_zh", bid)).left(4)
-		if b_tex != null:
-			var footprint_span: float = maxf(fw, fh)
-			var anchor_pos: Vector2 = center_pos + Vector2(0.0, TILE_H * 0.5 * footprint_span)
-			var target_w: float = TILE_W * (1.02 if footprint_span <= 1.0 else footprint_span * 1.02)
-			SpriteLibraryRef.draw_bottom_aligned(self, b_tex, anchor_pos, target_w, Color(1, 1, 1, 1), 0.04)
-			if font != null:
-				draw_string(font, center_pos + Vector2(-26.0, -TILE_H * 0.9 * footprint_span - 8.0), short_label, HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(0.18, 0.12, 0.08))
+	for item: Dictionary in draw_list:
+		if str(item["kind"]) == "border_tree":
+			var tr: Dictionary = item["data"]
+			var tpos: Vector2 = IsoGridRef.cell_to_world(Vector2i(int(tr["x"]), int(tr["y"])), origin, tw, th)
+			var t_scale: float = float(tr["scale"])
+			if tree_tex != null:
+				SpriteLibraryRef.draw_bottom_aligned(self, tree_tex, tpos + Vector2(0.0, th * 0.42), tw * 1.18 * t_scale, tr["tint"] as Color, 0.06)
+			else:
+				IsoGridRef.draw_iso_box(self, tpos, tw * 0.55, th * 0.55, 36.0 * zoom, Color(0.32, 0.62, 0.34), Color(0.24, 0.48, 0.26), Color(0.18, 0.38, 0.20))
 		else:
-			var colors: Dictionary = _building_palette(bid, b_def)
-			var box_w: float = TILE_W * (0.9 * maxf(fw, fh))
-			var box_h: float = TILE_H * (0.9 * maxf(fw, fh))
-			var height: float = 54.0 if str(b_def.get("category", "")) == "functional" else 40.0
-			IsoGridRef.draw_iso_box(self, center_pos, box_w, box_h, height, colors["top"], colors["left"], colors["right"], Color(0.28, 0.20, 0.14, 0.9))
-			if font != null:
-				var text_pos: Vector2 = center_pos + Vector2(-28.0, -height - 6.0)
-				draw_string(font, text_pos, short_label, HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.16, 0.11, 0.08))
+			var obj: Dictionary = item["data"]
+			var bid: String = str(obj.get("building_id", ""))
+			var b_def: Dictionary = DataDB.get_building(bid)
+			var c_arr: Array = obj.get("cell", [0, 0])
+			var fp: Array = b_def.get("footprint", [1, 1])
+			var fw: float = float(fp[0])
+			var fh: float = float(fp[1])
+			var center_cell := Vector2(float(c_arr[0]) + (fw - 1.0) * 0.5, float(c_arr[1]) + (fh - 1.0) * 0.5)
+			var center_pos := Vector2(
+				origin.x + (center_cell.x - center_cell.y) * (tw * 0.5),
+				origin.y + (center_cell.x + center_cell.y) * (th * 0.5)
+			)
+			var b_tex: Texture2D = SpriteLibraryRef.get_building(bid)
+			var is_func: bool = str(b_def.get("category", "")) == "functional"
+			var footprint_span: float = maxf(fw, fh)
+			if b_tex != null:
+				var anchor_pos: Vector2 = center_pos + Vector2(0.0, th * 0.5 * footprint_span)
+				var target_w: float = tw * (1.06 if footprint_span <= 1.0 else footprint_span * 1.05)
+				SpriteLibraryRef.draw_bottom_aligned(self, b_tex, anchor_pos, target_w, Color(1, 1, 1, 1), 0.04)
+			else:
+				var colors: Dictionary = _building_palette(bid, b_def)
+				IsoGridRef.draw_iso_box(self, center_pos, tw * 0.9 * footprint_span, th * 0.9 * footprint_span, 50.0 * zoom, colors["top"], colors["left"], colors["right"])
+
+			# 主要功能建築上方顯示溫馨小膠囊名牌，直覺提示「可點擊進入」
+			if is_func and font != null:
+				var label_text: String = str(b_def.get("name_zh", bid)).split("／")[0]
+				var font_sz: int = clampi(int(round(17.0 * sqrt(zoom))), 13, 24)
+				var pill_w: float = maxf(76.0, float(label_text.length() * font_sz) + 22.0)
+				var pill_h: float = float(font_sz) + 12.0
+				var pill_pos := Vector2(center_pos.x - pill_w * 0.5, center_pos.y - th * 0.98 * footprint_span - pill_h)
+				var style := StyleBoxFlat.new()
+				style.bg_color = Color(0.24, 0.16, 0.11, 0.84)
+				style.border_color = Color(0.95, 0.82, 0.54, 0.88)
+				style.set_border_width_all(2)
+				style.set_corner_radius_all(12)
+				draw_style_box(style, Rect2(pill_pos, Vector2(pill_w, pill_h)))
+				draw_string(font, pill_pos + Vector2(0.0, pill_h - 8.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, pill_w, font_sz, Color(1.0, 0.96, 0.86))
+
+
+func _draw_cozy_background() -> void:
+	# 溫馨晨光漸層背景（天空柔藍 → 暖奶油 → 柔和草丘綠）
+	var strips: int = 28
+	var top_col := Color(0.76, 0.89, 0.96)
+	var mid_col := Color(0.95, 0.96, 0.86)
+	var bot_col := Color(0.68, 0.84, 0.62)
+	for i in range(strips):
+		var t0: float = float(i) / float(strips)
+		var col: Color = top_col.lerp(mid_col, t0 * 2.0) if t0 < 0.5 else mid_col.lerp(bot_col, (t0 - 0.5) * 2.0)
+		var y0: float = size.y * t0
+		var sh: float = (size.y / float(strips)) + 1.5
+		draw_rect(Rect2(0, y0, size.x, sh), col)
+
+	# 柔光暖陽暈染（左上方統一光源）
+	var sun_pos := Vector2(size.x * 0.16, size.y * 0.18)
+	draw_circle(sun_pos, 180.0, Color(1.0, 0.97, 0.82, 0.22))
+	draw_circle(sun_pos, 105.0, Color(1.0, 0.98, 0.88, 0.30))
+
+	# 幾朵柔和白雲
+	var clouds: Array = [
+		[Vector2(size.x * 0.14, size.y * 0.14), 52.0],
+		[Vector2(size.x * 0.78, size.y * 0.15), 62.0],
+		[Vector2(size.x * 0.44, size.y * 0.10), 42.0]
+	]
+	for cl: Array in clouds:
+		var cp: Vector2 = cl[0]
+		var cr: float = float(cl[1])
+		draw_circle(cp, cr, Color(1.0, 1.0, 0.98, 0.45))
+		draw_circle(cp + Vector2(-cr * 0.8, cr * 0.18), cr * 0.72, Color(1.0, 1.0, 0.98, 0.42))
+		draw_circle(cp + Vector2(cr * 0.82, cr * 0.2), cr * 0.68, Color(1.0, 1.0, 0.98, 0.42))
+
+	# 遠方柔和山丘剪影
+	var hill_pts := PackedVector2Array([
+		Vector2(0, size.y),
+		Vector2(0, size.y * 0.62),
+		Vector2(size.x * 0.18, size.y * 0.48),
+		Vector2(size.x * 0.38, size.y * 0.56),
+		Vector2(size.x * 0.62, size.y * 0.44),
+		Vector2(size.x * 0.84, size.y * 0.54),
+		Vector2(size.x, size.y * 0.46),
+		Vector2(size.x, size.y)
+	])
+	draw_colored_polygon(hill_pts, Color(0.56, 0.74, 0.54, 0.42))
+
+	var hill_front := PackedVector2Array([
+		Vector2(0, size.y),
+		Vector2(0, size.y * 0.72),
+		Vector2(size.x * 0.25, size.y * 0.62),
+		Vector2(size.x * 0.52, size.y * 0.68),
+		Vector2(size.x * 0.76, size.y * 0.58),
+		Vector2(size.x, size.y * 0.66),
+		Vector2(size.x, size.y)
+	])
+	draw_colored_polygon(hill_front, Color(0.49, 0.69, 0.45, 0.48))
 
 
 func _building_palette(bid: String, b_def: Dictionary) -> Dictionary:

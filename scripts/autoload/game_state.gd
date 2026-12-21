@@ -385,10 +385,13 @@ func get_homeland_object_at(cell: Vector2i) -> Dictionary:
 	return {}
 
 
-func can_place_homeland_object(building_id: String, origin: Vector2i) -> bool:
+func get_homeland_place_block_reason(building_id: String, origin: Vector2i) -> String:
 	var b_def: Dictionary = DataDB.get_building(building_id)
 	if b_def.is_empty():
-		return false
+		return "unknown_building"
+	var max_count: int = int(b_def.get("max_count", 0))
+	if max_count > 0 and count_homeland_building(building_id) >= max_count:
+		return "limit_reached"
 	var gs: Array = homeland.get("grid_size", [16, 16])
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
 	var fp: Array = b_def.get("footprint", [1, 1])
@@ -398,10 +401,31 @@ func can_place_homeland_object(building_id: String, origin: Vector2i) -> bool:
 		for dx in range(fw):
 			var c := Vector2i(origin.x + dx, origin.y + dy)
 			if not IsoGridRef.is_in_bounds(c, grid_size):
-				return false
+				return "out_of_bounds"
 			if not get_homeland_object_at(c).is_empty():
-				return false
-	return true
+				return "occupied"
+	return ""
+
+
+func can_place_homeland_object(building_id: String, origin: Vector2i) -> bool:
+	return get_homeland_place_block_reason(building_id, origin).is_empty()
+
+
+## 若家園尚無任何建築，於中央對稱預置 4 座主要功能建築（避免破壞空地單元測試）。
+func ensure_starter_homeland_buildings() -> void:
+	if not (homeland.get("placed_objects", []) as Array).is_empty():
+		return
+	var starters: Array = [
+		["forge", Vector2i(4, 5)],
+		["alchemy_lab", Vector2i(9, 5)],
+		["shop_stall", Vector2i(4, 9)],
+		["talent_monument", Vector2i(9, 9)]
+	]
+	for entry: Array in starters:
+		var bid: String = str(entry[0])
+		var cell: Vector2i = entry[1]
+		if can_place_homeland_object(bid, cell):
+			place_homeland_object(bid, cell)
 
 
 func remove_homeland_object_at(cell: Vector2i) -> bool:

@@ -210,6 +210,19 @@ func _run_all() -> void:
 			"icon": tex = sl.get_icon(str(pair[1]))
 		_assert_true(tex != null, "SpriteLibrary 應成功載入 %s:%s" % [str(pair[0]), str(pair[1])])
 
+	# 8. 主要功能建築上限 1 座與預置 4 座功能建築驗證
+	game_state.reset_new_game()
+	game_state.ensure_starter_homeland_buildings()
+	_assert_eq(game_state.count_homeland_building("forge"), 1, "預置後鐵匠鋪應為 1 座")
+	_assert_eq(game_state.count_homeland_building("alchemy_lab"), 1, "預置後煉金屋應為 1 座")
+	_assert_eq(game_state.count_homeland_building("shop_stall"), 1, "預置後商店應為 1 座")
+	_assert_eq(game_state.count_homeland_building("talent_monument"), 1, "預置後天賦石碑應為 1 座")
+	_assert_eq(game_state.get_homeland_place_block_reason("forge", Vector2i(0, 0)), "limit_reached", "鐵匠鋪達上限時應回傳 limit_reached")
+	_assert_true(not game_state.can_place_homeland_object("forge", Vector2i(0, 0)), "鐵匠鋪上限 1 座時不得再蓋第 2 座")
+	_assert_true(game_state.remove_homeland_object_at(Vector2i(4, 5)), "應可免費收回鐵匠鋪")
+	_assert_true(game_state.can_place_homeland_object("forge", Vector2i(0, 0)), "收回後應允許重新放置鐵匠鋪")
+	_assert_true(game_state.can_place_homeland_object("env_fire_crystal", Vector2i(0, 0)), "環境設施不受主要建築上限 1 座限制")
+
 	_finish()
 
 

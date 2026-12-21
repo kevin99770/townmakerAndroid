@@ -1,162 +1,262 @@
 extends Control
-## Milestone 1 家園可玩原型：16x16 2.5D 等角自由擺放／收回功能建築與元素環境設施。
+## 全螢幕家園介面：上方浮動資源列、點擊地圖建築進入功能、收合式建造列、縮放平移與主要建築上限 1 座。
 const HomelandCanvasRef = preload("res://scripts/world/homeland_canvas.gd")
 const HomelandModalsRef = preload("res://scripts/ui/homeland_modals.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 var canvas: HomelandCanvasRef
-var info_label: Label
-var status_label: Label
-var tool_buttons: Dictionary = {}
+var modals: HomelandModalsRef
 var icon_count_labels: Dictionary = {}
+var env_summary_label: Label
+var zoom_label: Label
+var toast_panel: PanelContainer
+var toast_label: Label
+var toast_timer: Timer
+var build_drawer: PanelContainer
+var build_toggle_btn: Button
+var tool_buttons: Dictionary = {}
+
+var build_mode: bool = false
 var selected_id: String = "env_fire_crystal"
 var remove_mode: bool = false
 
 
 func _ready() -> void:
+	GameState.ensure_starter_homeland_buildings()
 	_build_ui()
 	GameState.state_changed.connect(_refresh)
 	SceneRouter.transition_blocked.connect(_on_transition_blocked)
 	_refresh()
+	if not SceneRouter.last_realm_summary.is_empty():
+		var rs: Dictionary = SceneRouter.last_realm_summary
+		_show_toast("秘境結算（%s）：材料保留 %.0f%% %s｜裝備 +%d / 遺失 %d" % [
+			str(rs.get("exit_type", "")),
+			float(rs.get("material_ratio", 0.0)) * 100.0,
+			DataDB.format_materials(rs.get("kept_materials", {})),
+			int(rs.get("kept_equipment_count", 0)),
+			int(rs.get("lost_equipment_count", 0))
+		], 5.5)
+
+
+func _make_wood_panel_style(alpha: float = 0.86) -> StyleBoxFlat:
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.22, 0.16, 0.11, alpha)
+	st.border_color = Color(0.86, 0.72, 0.46, 0.90)
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(16)
+	st.content_margin_left = 14
+	st.content_margin_right = 14
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
+	return st
 
 
 func _build_ui() -> void:
-	var bg := ColorRect.new()
-	bg.color = Color(0.24, 0.34, 0.25, 1.0)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
-
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 32)
-	margin.add_theme_constant_override("margin_right", 32)
-	margin.add_theme_constant_override("margin_top", 24)
-	margin.add_theme_constant_override("margin_bottom", 24)
-	add_child(margin)
-
-	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 14)
-	margin.add_child(root)
-
-	# 頂部工具列
-	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 16)
-	root.add_child(top_bar)
-
-	var title := Label.new()
-	title.text = "家園村莊（點擊 2.5D 地塊擺放或收回）"
-	title.add_theme_font_size_override("font_size", 32)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_bar.add_child(title)
-
-	var tower_btn := Button.new()
-	tower_btn.text = "前往固定主塔"
-	tower_btn.custom_minimum_size = Vector2(210, 58)
-	tower_btn.pressed.connect(func() -> void: SceneRouter.go_to_tower())
-	top_bar.add_child(tower_btn)
-
-	var realm_btn := Button.new()
-	realm_btn.text = "開啟隨機秘境"
-	realm_btn.custom_minimum_size = Vector2(210, 58)
-	realm_btn.pressed.connect(func() -> void: SceneRouter.enter_new_realm())
-	top_bar.add_child(realm_btn)
-
-	var save_btn := Button.new()
-	save_btn.text = "存檔"
-	save_btn.custom_minimum_size = Vector2(110, 58)
-	save_btn.pressed.connect(func() -> void:
-		status_label.text = "已手動存檔。" if SaveManager.save_game() else "存檔失敗：%s" % SaveManager.last_error
-	)
-	top_bar.add_child(save_btn)
-
-	var load_btn := Button.new()
-	load_btn.text = "讀檔"
-	load_btn.custom_minimum_size = Vector2(110, 58)
-	load_btn.pressed.connect(func() -> void:
-		status_label.text = "已讀取存檔。" if SaveManager.load_game() else "讀檔失敗：%s" % SaveManager.last_error
-	)
-	top_bar.add_child(load_btn)
-
-	# 中央主區（左側畫布 + 右側資訊欄）
-	var middle := HBoxContainer.new()
-	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	middle.add_theme_constant_override("separation", 20)
-	root.add_child(middle)
-
-	var canvas_frame := PanelContainer.new()
-	canvas_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	canvas_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	middle.add_child(canvas_frame)
-
+	# 1. 全螢幕家園畫布（佔滿整個視窗）
 	canvas = HomelandCanvasRef.new()
-	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	canvas.tile_clicked.connect(_on_tile_clicked)
-	canvas_frame.add_child(canvas)
+	canvas.zoom_changed.connect(func(z: float) -> void:
+		if zoom_label != null:
+			zoom_label.text = "%d%%" % int(round(z * 100.0))
+	)
+	add_child(canvas)
 
-	var side_panel := PanelContainer.new()
-	side_panel.custom_minimum_size = Vector2(400, 0)
-	middle.add_child(side_panel)
+	# 2. 上方懸浮資源與快捷列
+	var top_margin := MarginContainer.new()
+	top_margin.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_margin.add_theme_constant_override("margin_left", 24)
+	top_margin.add_theme_constant_override("margin_right", 24)
+	top_margin.add_theme_constant_override("margin_top", 18)
+	top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(top_margin)
 
-	var side_vbox := VBoxContainer.new()
-	side_vbox.add_theme_constant_override("separation", 12)
-	side_panel.add_child(side_vbox)
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 12)
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_margin.add_child(top_row)
 
-	var icon_grid := GridContainer.new()
-	icon_grid.columns = 4
-	icon_grid.add_theme_constant_override("h_separation", 8)
-	icon_grid.add_theme_constant_override("v_separation", 6)
-	side_vbox.add_child(icon_grid)
-	for ikey: String in ["gold", "wood_log", "stone_chunk", "hp", "wood_shard", "water_shard", "fire_shard", "earth_shard"]:
-		var cell_box := HBoxContainer.new()
-		cell_box.add_theme_constant_override("separation", 4)
+	# 左側：金幣與材料膠囊條
+	var res_panel := PanelContainer.new()
+	res_panel.add_theme_stylebox_override("panel", _make_wood_panel_style(0.86))
+	top_row.add_child(res_panel)
+
+	var res_hbox := HBoxContainer.new()
+	res_hbox.add_theme_constant_override("separation", 16)
+	res_panel.add_child(res_hbox)
+
+	for ikey: String in ["gold", "wood_log", "stone_chunk", "wood_shard", "water_shard", "fire_shard", "earth_shard", "hp", "mp"]:
+		var item_box := HBoxContainer.new()
+		item_box.add_theme_constant_override("separation", 5)
 		var itex: Texture2D = SpriteLibraryRef.get_icon(ikey)
 		if itex != null:
 			var irec := TextureRect.new()
 			irec.texture = itex
 			irec.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			irec.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			irec.custom_minimum_size = Vector2(28, 28)
-			cell_box.add_child(irec)
-		var cnt_lbl := Label.new()
-		cnt_lbl.add_theme_font_size_override("font_size", 18)
-		cnt_lbl.text = "0"
-		cell_box.add_child(cnt_lbl)
-		icon_count_labels[ikey] = cnt_lbl
-		icon_grid.add_child(cell_box)
+			irec.custom_minimum_size = Vector2(30, 30)
+			item_box.add_child(irec)
+		var lbl := Label.new()
+		lbl.add_theme_font_size_override("font_size", 21)
+		lbl.modulate = Color(1.0, 0.96, 0.88)
+		lbl.text = "0"
+		item_box.add_child(lbl)
+		icon_count_labels[ikey] = lbl
+		res_hbox.add_child(item_box)
 
-	info_label = Label.new()
-	info_label.add_theme_font_size_override("font_size", 21)
-	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	side_vbox.add_child(info_label)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(spacer)
 
-	var modals := HomelandModalsRef.new()
-	add_child(modals)
-	modals.message_emitted.connect(func(msg: String) -> void: status_label.text = msg)
+	# 右側：主塔／秘境／存檔／讀檔按鈕
+	var nav_panel := PanelContainer.new()
+	nav_panel.add_theme_stylebox_override("panel", _make_wood_panel_style(0.86))
+	top_row.add_child(nav_panel)
 
-	var func_grid := GridContainer.new()
-	func_grid.columns = 2
-	func_grid.add_theme_constant_override("h_separation", 10)
-	func_grid.add_theme_constant_override("v_separation", 10)
-	side_vbox.add_child(func_grid)
+	var nav_row := HBoxContainer.new()
+	nav_row.add_theme_constant_override("separation", 10)
+	nav_panel.add_child(nav_row)
 
-	for pair: Array in [
-		["forge", "鐵匠鋪／工坊"],
-		["alchemy", "煉金屋／廚房"],
-		["shop", "商店／交易站"],
-		["talent_tree", "天賦樹／技能"]
-	]:
-		var tab_key: String = pair[0]
-		var fbtn := Button.new()
-		fbtn.text = pair[1]
-		fbtn.custom_minimum_size = Vector2(180, 56)
-		fbtn.pressed.connect(func() -> void: modals.open_tab(tab_key))
-		func_grid.add_child(fbtn)
+	var tower_btn := Button.new()
+	tower_btn.text = "主塔"
+	tower_btn.custom_minimum_size = Vector2(104, 46)
+	tower_btn.pressed.connect(func() -> void: SceneRouter.go_to_tower())
+	nav_row.add_child(tower_btn)
 
-	# 底部建造選擇列
+	var realm_btn := Button.new()
+	realm_btn.text = "秘境"
+	realm_btn.custom_minimum_size = Vector2(104, 46)
+	realm_btn.pressed.connect(func() -> void: SceneRouter.enter_new_realm())
+	nav_row.add_child(realm_btn)
+
+	var save_btn := Button.new()
+	save_btn.text = "存檔"
+	save_btn.custom_minimum_size = Vector2(84, 46)
+	save_btn.pressed.connect(func() -> void:
+		_show_toast("已手動存檔。" if SaveManager.save_game() else "存檔失敗：%s" % SaveManager.last_error)
+	)
+	nav_row.add_child(save_btn)
+
+	var load_btn := Button.new()
+	load_btn.text = "讀檔"
+	load_btn.custom_minimum_size = Vector2(84, 46)
+	load_btn.pressed.connect(func() -> void:
+		_show_toast("已讀取存檔。" if SaveManager.load_game() else "讀檔失敗：%s" % SaveManager.last_error)
+	)
+	nav_row.add_child(load_btn)
+
+	# 左上資源列正下方的精簡秘境環境權重小膠囊（不佔版面）
+	var env_badge := PanelContainer.new()
+	env_badge.add_theme_stylebox_override("panel", _make_wood_panel_style(0.72))
+	env_badge.position = Vector2(24, 86)
+	env_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(env_badge)
+
+	env_summary_label = Label.new()
+	env_summary_label.add_theme_font_size_override("font_size", 17)
+	env_summary_label.modulate = Color(0.95, 0.94, 0.80)
+	env_badge.add_child(env_summary_label)
+
+	# 3. 浮動提示條 Toast（3.5 秒自動淡出）
+	toast_panel = PanelContainer.new()
+	toast_panel.add_theme_stylebox_override("panel", _make_wood_panel_style(0.92))
+	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_panel.offset_top = 86
+	toast_panel.offset_left = -360
+	toast_panel.offset_right = 360
+	toast_panel.visible = false
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(toast_panel)
+
+	toast_label = Label.new()
+	toast_label.add_theme_font_size_override("font_size", 20)
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.modulate = Color(1.0, 0.92, 0.56)
+	toast_panel.add_child(toast_label)
+
+	toast_timer = Timer.new()
+	toast_timer.one_shot = true
+	toast_timer.timeout.connect(func() -> void: toast_panel.visible = false)
+	add_child(toast_timer)
+
+	# 4. 右下角浮動控制群：縮放（－ / 100% / ＋ / ◎）＋「建造」切換鈕
+	var br_anchor := MarginContainer.new()
+	br_anchor.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	br_anchor.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	br_anchor.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	br_anchor.add_theme_constant_override("margin_right", 24)
+	br_anchor.add_theme_constant_override("margin_bottom", 24)
+	br_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(br_anchor)
+
+	var br_vbox := VBoxContainer.new()
+	br_vbox.add_theme_constant_override("separation", 10)
+	br_vbox.alignment = BoxContainer.ALIGNMENT_END
+	br_anchor.add_child(br_vbox)
+
+	var zoom_panel := PanelContainer.new()
+	zoom_panel.add_theme_stylebox_override("panel", _make_wood_panel_style(0.84))
+	br_vbox.add_child(zoom_panel)
+
+	var zoom_row := HBoxContainer.new()
+	zoom_row.add_theme_constant_override("separation", 6)
+	zoom_panel.add_child(zoom_row)
+
+	var zout_btn := Button.new()
+	zout_btn.text = "－"
+	zout_btn.custom_minimum_size = Vector2(54, 48)
+	zout_btn.pressed.connect(func() -> void: canvas.zoom_by(0.82))
+	zoom_row.add_child(zout_btn)
+
+	zoom_label = Label.new()
+	zoom_label.text = "%d%%" % int(round(canvas.zoom * 100.0))
+	zoom_label.custom_minimum_size = Vector2(62, 0)
+	zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zoom_label.add_theme_font_size_override("font_size", 18)
+	zoom_row.add_child(zoom_label)
+
+	var zin_btn := Button.new()
+	zin_btn.text = "＋"
+	zin_btn.custom_minimum_size = Vector2(54, 48)
+	zin_btn.pressed.connect(func() -> void: canvas.zoom_by(1.22))
+	zoom_row.add_child(zin_btn)
+
+	var zreset_btn := Button.new()
+	zreset_btn.text = "◎"
+	zreset_btn.custom_minimum_size = Vector2(54, 48)
+	zreset_btn.pressed.connect(func() -> void: canvas.reset_view())
+	zoom_row.add_child(zreset_btn)
+
+	build_toggle_btn = Button.new()
+	build_toggle_btn.text = "建造模式"
+	build_toggle_btn.custom_minimum_size = Vector2(246, 58)
+	build_toggle_btn.pressed.connect(_toggle_build_mode)
+	br_vbox.add_child(build_toggle_btn)
+
+	# 5. 底部可收合建造列（預設隱藏，讓平常畫面只有家園）
+	var drawer_margin := MarginContainer.new()
+	drawer_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	drawer_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	drawer_margin.add_theme_constant_override("margin_left", 24)
+	drawer_margin.add_theme_constant_override("margin_right", 290)
+	drawer_margin.add_theme_constant_override("margin_bottom", 24)
+	drawer_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(drawer_margin)
+
+	build_drawer = PanelContainer.new()
+	build_drawer.add_theme_stylebox_override("panel", _make_wood_panel_style(0.92))
+	build_drawer.visible = false
+	drawer_margin.add_child(build_drawer)
+
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	build_drawer.add_child(scroll)
+
 	var palette := HBoxContainer.new()
 	palette.add_theme_constant_override("separation", 10)
-	root.add_child(palette)
+	scroll.add_child(palette)
 
 	for bid: String in [
 		"env_spirit_tree", "env_water_spring", "env_fire_crystal", "env_earth_pillar",
@@ -164,131 +264,152 @@ func _build_ui() -> void:
 	]:
 		var b_def: Dictionary = DataDB.get_building(bid)
 		var btn := Button.new()
-		btn.text = str(b_def.get("name_zh", bid)).left(5)
 		btn.icon = SpriteLibraryRef.get_building(bid)
 		btn.expand_icon = true
-		btn.custom_minimum_size = Vector2(170, 64)
+		btn.custom_minimum_size = Vector2(158, 66)
 		btn.pressed.connect(func() -> void:
 			remove_mode = false
 			selected_id = bid
 			canvas.remove_mode = false
 			canvas.selected_building_id = bid
-			status_label.text = "目前工具：放置【%s】（佔格 %s）" % [str(b_def.get("name_zh", bid)), str(b_def.get("footprint", [1, 1]))]
+			_show_toast("選擇放置：【%s】" % str(b_def.get("name_zh", bid)).split("／")[0])
 			_highlight_tools()
 		)
 		palette.add_child(btn)
 		tool_buttons[bid] = btn
 
 	var rm_btn := Button.new()
-	rm_btn.text = "收回模式（免費）"
-	rm_btn.custom_minimum_size = Vector2(200, 62)
+	rm_btn.text = "收回\n(免費)"
+	rm_btn.custom_minimum_size = Vector2(120, 66)
 	rm_btn.pressed.connect(func() -> void:
 		remove_mode = true
 		canvas.remove_mode = true
-		status_label.text = "目前工具：收回模式（點擊已放置設施即可免費收回）"
+		_show_toast("收回模式：點擊已放置建築即可免費收回")
 		_highlight_tools()
 	)
 	palette.add_child(rm_btn)
 	tool_buttons["__remove__"] = rm_btn
 
-	status_label = Label.new()
-	status_label.add_theme_font_size_override("font_size", 21)
-	status_label.modulate = Color(0.98, 0.88, 0.52)
-	if not SceneRouter.last_realm_summary.is_empty():
-		var rs: Dictionary = SceneRouter.last_realm_summary
-		status_label.text = "上次秘境結算（%s）：材料保留 %.0f%% %s｜新裝備保留 %d / 遺失 %d" % [
-			str(rs.get("exit_type", "")),
-			float(rs.get("material_ratio", 0.0)) * 100.0,
-			DataDB.format_materials(rs.get("kept_materials", {})),
-			int(rs.get("kept_equipment_count", 0)),
-			int(rs.get("lost_equipment_count", 0))
-		]
-	else:
-		status_label.text = "提示：放置環境設施只會強化「隨機秘境」怪物，並觸發逆向掉落！"
-	root.add_child(status_label)
+	# 6. 四大功能建築互動彈窗（點擊地圖上建築開啟）
+	modals = HomelandModalsRef.new()
+	add_child(modals)
+	modals.message_emitted.connect(func(msg: String) -> void: _show_toast(msg))
 	_highlight_tools()
 
 
+func _toggle_build_mode() -> void:
+	build_mode = not build_mode
+	build_drawer.visible = build_mode
+	canvas.build_mode = build_mode
+	canvas.remove_mode = remove_mode
+	build_toggle_btn.text = "完成建造" if build_mode else "建造模式"
+	build_toggle_btn.modulate = Color(1.0, 0.90, 0.52) if build_mode else Color(1, 1, 1)
+	if build_mode:
+		_show_toast("建造模式：點空地擺放、雙指縮放與拖曳；再按一次完成")
+	else:
+		_show_toast("瀏覽模式：直接點擊鐵匠鋪／煉金屋／商店／天賦碑進入功能")
+	_highlight_tools()
+	canvas.queue_redraw()
+
+
 func _on_tile_clicked(cell: Vector2i) -> void:
+	# 瀏覽模式：直接點擊功能建築進入對應面板
+	if not build_mode:
+		var obj: Dictionary = GameState.get_homeland_object_at(cell)
+		if obj.is_empty():
+			return
+		var bid: String = str(obj.get("building_id", ""))
+		var b_def: Dictionary = DataDB.get_building(bid)
+		var feature: String = str(b_def.get("unlock_feature", ""))
+		if not feature.is_empty():
+			modals.open_tab(feature)
+		elif str(b_def.get("category", "")) == "environment":
+			_show_toast("【%s】：秘境環境設施（可點「建造模式→收回」免費調整）" % str(b_def.get("name_zh", bid)))
+		return
+
+	# 建造模式：收回
 	if remove_mode:
 		if GameState.remove_homeland_object_at(cell):
 			SaveManager.save_game()
-			status_label.text = "已免費收回 (%d,%d) 的設施，環境權重已重算。" % [cell.x, cell.y]
+			_show_toast("已免費收回，環境權重已重算。")
 		else:
-			status_label.text = "該格 (%d,%d) 沒有設施。" % [cell.x, cell.y]
+			_show_toast("該格沒有設施。")
 		return
 
-	if not GameState.can_place_homeland_object(selected_id, cell):
-		status_label.text = "無法放置於 (%d,%d)：超出邊界或與既有建築重疊。" % [cell.x, cell.y]
+	# 建造模式：擺放（含主要建築上限 1 座提示）
+	var block_reason: String = GameState.get_homeland_place_block_reason(selected_id, cell)
+	if not block_reason.is_empty():
+		var b_name: String = str(DataDB.get_building(selected_id).get("name_zh", selected_id)).split("／")[0]
+		match block_reason:
+			"limit_reached":
+				_show_toast("【%s】最多只能建造 1 座（請先使用「收回」再換位置）" % b_name, 4.0)
+			"out_of_bounds":
+				_show_toast("無法放置：超出中央可建造區邊界。")
+			"occupied":
+				_show_toast("無法放置：該位置已有其他建築或設施。")
+			_:
+				_show_toast("無法放置此建築。")
 		return
 
 	GameState.place_homeland_object(selected_id, cell)
 	SaveManager.save_game()
-	var b_def: Dictionary = DataDB.get_building(selected_id)
-	status_label.text = "已放置【%s】於 (%d,%d)！新開啟的秘境將依此強化怪物。" % [str(b_def.get("name_zh", selected_id)), cell.x, cell.y]
+	var placed_name: String = str(DataDB.get_building(selected_id).get("name_zh", selected_id)).split("／")[0]
+	_show_toast("已放置【%s】！" % placed_name)
+	_highlight_tools()
 
 
 func _highlight_tools() -> void:
 	for k: String in tool_buttons.keys():
 		var btn: Button = tool_buttons[k]
-		var active: bool = (remove_mode and k == "__remove__") or (not remove_mode and k == selected_id)
+		if k == "__remove__":
+			btn.modulate = Color(1.0, 0.72, 0.62) if remove_mode else Color(1, 1, 1)
+			continue
+		var b_def: Dictionary = DataDB.get_building(k)
+		var short_name: String = str(b_def.get("name_zh", k)).split("／")[0].left(4)
+		var max_cnt: int = int(b_def.get("max_count", 0))
+		if max_cnt > 0:
+			var cur_cnt: int = GameState.count_homeland_building(k)
+			btn.text = "%s\n%d/%d" % [short_name, cur_cnt, max_cnt]
+		else:
+			btn.text = "%s\n已放%d" % [short_name, GameState.count_homeland_building(k)]
+		var active: bool = (not remove_mode and k == selected_id)
 		btn.modulate = Color(1.0, 0.92, 0.55) if active else Color(1, 1, 1)
+
+
+func _show_toast(msg: String, duration: float = 3.2) -> void:
+	if toast_label == null or toast_panel == null:
+		return
+	toast_label.text = msg
+	toast_panel.visible = true
+	toast_timer.start(duration)
 
 
 func _refresh() -> void:
 	var mats: Dictionary = GameState.player.get("materials", {})
-	var cons: Dictionary = GameState.player.get("consumables", {})
 	var weights: Dictionary = GameState.homeland.get("computed_env_weights", {})
-	var equip_count: int = (GameState.player.get("inventory_equipment", []) as Array).size()
-	var p_hp: int = int(GameState.player.get("hp", 120))
-	var p_max_hp: int = int(GameState.player.get("max_hp", 120))
-	var p_mp: int = int(GameState.player.get("mp", 50))
-	var p_max_mp: int = int(GameState.player.get("max_mp", 50))
-	var relic_ids: Array = GameState.player.get("relics", [])
-	var relic_names: PackedStringArray = []
-	for rid_var: Variant in relic_ids:
-		var r_def: Dictionary = DataDB.get_relic(str(rid_var))
-		relic_names.append(str(r_def.get("name_zh", str(rid_var))))
-	var rune_total: int = 0
-	var runes_dict: Dictionary = GameState.player.get("runes", {})
-	for rn_key: Variant in runes_dict.keys():
-		rune_total += int(runes_dict[rn_key])
-	var icon_values := {
+	var values := {
 		"gold": int(mats.get("gold", 0)),
 		"wood_log": int(mats.get("wood_log", 0)),
 		"stone_chunk": int(mats.get("stone_chunk", 0)),
-		"hp": int(cons.get("hp_potion_small", 0)),
 		"wood_shard": int(mats.get("wood_shard", 0)),
 		"water_shard": int(mats.get("water_shard", 0)),
 		"fire_shard": int(mats.get("fire_shard", 0)),
-		"earth_shard": int(mats.get("earth_shard", 0))
+		"earth_shard": int(mats.get("earth_shard", 0)),
+		"hp": int(GameState.player.get("hp", 120)),
+		"mp": int(GameState.player.get("mp", 50))
 	}
 	for ikey: String in icon_count_labels.keys():
-		(icon_count_labels[ikey] as Label).text = str(int(icon_values.get(ikey, 0)))
+		(icon_count_labels[ikey] as Label).text = str(int(values.get(ikey, 0)))
 
-	info_label.text = (
-		"【勇者狀態】\n"
-		+ "HP：%d / %d ｜ MP：%d / %d\n"
-		+ "金鑰匙：%d ｜ 裝備：%d 件 ｜ 符文：%d\n"
-		+ "藥水：HP×%d / MP×%d\n\n"
-		+ "【秘境環境權重（不加成主角）】\n"
-		+ "木：%d｜水：%d｜火：%d｜土：%d\n"
-		+ "（逆向掉落：排除怪物強化屬性）\n\n"
-		+ "【主塔進度】\n"
-		+ "目前 %dF（最高 %dF）\n"
-		+ "【遺物】%s"
-	) % [
-		p_hp, p_max_hp, p_mp, p_max_mp,
-		int(GameState.player.get("keys", {}).get("key_gold", 0)), equip_count, rune_total,
-		int(cons.get("hp_potion_small", 0)), int(cons.get("mp_potion_small", 0)),
-		int(weights.get("wood", 0)), int(weights.get("water", 0)),
-		int(weights.get("fire", 0)), int(weights.get("earth", 0)),
-		int(GameState.tower.get("current_floor", 1)),
-		int(GameState.tower.get("unlocked_max_floor", 1)),
-		"、".join(relic_names) if not relic_names.is_empty() else "尚未取得"
-	]
+	if env_summary_label != null:
+		env_summary_label.text = "主塔 %dF ｜ 秘境強度  木%d  水%d  火%d  土%d" % [
+			int(GameState.tower.get("current_floor", 1)),
+			int(weights.get("wood", 0)), int(weights.get("water", 0)),
+			int(weights.get("fire", 0)), int(weights.get("earth", 0))
+		]
+	_highlight_tools()
 	canvas.queue_redraw()
 
 
 func _on_transition_blocked(reason: String) -> void:
-	status_label.text = "切換被阻擋：%s" % reason
+	_show_toast("切換被阻擋：%s" % reason)
