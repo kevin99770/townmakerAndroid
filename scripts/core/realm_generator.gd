@@ -81,6 +81,9 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 
 	var enemy_ids: Array[String] = []
 	for eid_var: Variant in enemies_by_id.keys():
+		var e_def: Dictionary = enemies_by_id[eid_var]
+		if bool(e_def.get("is_boss", false)):
+			continue
 		enemy_ids.append(str(eid_var))
 	enemy_ids.sort()
 

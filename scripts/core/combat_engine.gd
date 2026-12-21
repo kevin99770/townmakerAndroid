@@ -140,7 +140,7 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 	match action_type:
 		"attack":
 			var atk_elem: String = str(actor.get("attack_element", actor.get("element", "physical")))
-			var is_crit: bool = _roll_crit(actor)
+			var is_crit: bool = _roll_crit(actor, target)
 			var calc: Dictionary = calculate_damage(actor, target, atk_elem, 1.0, is_crit, bool(target.get("is_guarding", false)))
 			var hit_res: Dictionary = status_system.apply_damage_with_shield(target, int(calc["final_damage"]))
 			var mp_gain: int = int(dmg_cfg.get("basic_attack_mp_recovery", 4))
@@ -186,7 +186,7 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 			else:
 				var s_elem: String = str(skill_def.get("element", "physical"))
 				var s_mult: float = float(skill_def.get("damage_multiplier", 1.0))
-				var s_crit: bool = _roll_crit(actor)
+				var s_crit: bool = _roll_crit(actor, target)
 				var s_calc: Dictionary = calculate_damage(actor, target, s_elem, s_mult, s_crit, bool(target.get("is_guarding", false)))
 				var s_hit: Dictionary = status_system.apply_damage_with_shield(target, int(s_calc["final_damage"]))
 				result["damage"] = s_calc
@@ -231,7 +231,21 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 	return result
 
 
-func _roll_crit(actor: Dictionary) -> bool:
+## 開戰時套用遺物效果（首回合護盾、開戰回魔）。
+func apply_battle_start_relics(actor: Dictionary) -> Dictionary:
+	var shield_gain: int = max(0, int(actor.get("first_turn_shield", 0)))
+	var mp_gain: int = max(0, int(actor.get("start_mp_bonus", 0)))
+	if shield_gain > 0:
+		actor["shield"] = int(actor.get("shield", 0)) + shield_gain
+	if mp_gain > 0:
+		actor["mp"] = min(int(actor.get("max_mp", 50)), int(actor.get("mp", 0)) + mp_gain)
+	return {"shield_added": shield_gain, "mp_recovered": mp_gain}
+
+
+func _roll_crit(actor: Dictionary, target: Dictionary = {}) -> bool:
 	var base_crit: float = float(combat_balance.get("damage", {}).get("base_crit_chance", 0.05))
-	var crit_chance: float = clampf(base_crit + float(actor.get("crit_chance_bonus", 0.0)), 0.0, 1.0)
+	var bonus: float = float(actor.get("crit_chance_bonus", 0.0))
+	if not target.is_empty() and status_system.has_status(target, "burn"):
+		bonus += float(actor.get("crit_vs_burn_bonus", 0.0))
+	var crit_chance: float = clampf(base_crit + bonus, 0.0, 1.0)
 	return rng.randf() < crit_chance

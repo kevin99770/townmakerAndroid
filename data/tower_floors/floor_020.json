@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "floor": 20,
+  "theme": "cavern",
+  "name_zh": "岩洞之層 20F — 領主殿堂（頭目戰）",
+  "grid_size": [
+    9,
+    9
+  ],
+  "start_cell": [
+    1,
+    4
+  ],
+  "stairs_up": null,
+  "stairs_down": [
+    1,
+    4
+  ],
+  "walls": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      5,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      7,
+      0
+    ],
+    [
+      8,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      8,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      8,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      8,
+      3
+    ],
+    [
+      0,
+      4
+    ],
+    [
+      8,
+      4
+    ],
+    [
+      0,
+      5
+    ],
+    [
+      8,
+      5
+    ],
+    [
+      0,
+      6
+    ],
+    [
+      8,
+      6
+    ],
+    [
+      0,
+      7
+    ],
+    [
+      8,
+      7
+    ],
+    [
+      0,
+      8
+    ],
+    [
+      1,
+      8
+    ],
+    [
+      2,
+      8
+    ],
+    [
+      3,
+      8
+    ],
+    [
+      4,
+      8
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      6,
+      8
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      8,
+      8
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      5,
+      2
+    ],
+    [
+      3,
+      6
+    ],
+    [
+      5,
+      6
+    ]
+  ],
+  "doors": [],
+  "pickups": [
+    {
+      "id": "f20_pot_1",
+      "cell": [
+        2,
+        2
+      ],
+      "type": "consumable",
+      "item_id": "mp_potion_small",
+      "amount": 2
+    },
+    {
+      "id": "f20_mat_1",
+      "cell": [
+        2,
+        6
+      ],
+      "type": "material",
+      "item_id": "earth_shard",
+      "amount": 5
+    },
+    {
+      "id": "f20_chest_boss",
+      "cell": [
+        7,
+        2
+      ],
+      "type": "chest",
+      "rewards": {
+        "gold": 440,
+        "wood_log": 26,
+        "stone_chunk": 28,
+        "earth_shard": 8
+      }
+    }
+  ],
+  "enemies": [
+    {
+      "id": "f20_guard_1",
+      "cell": [
+        4,
+        3
+      ],
+      "enemy_id": "basalt_sentinel"
+    },
+    {
+      "id": "f20_guard_2",
+      "cell": [
+        4,
+        5
+      ],
+      "enemy_id": "earth_golem"
+    },
+    {
+      "id": "f20_boss",
+      "cell": [
+        6,
+        4
+      ],
+      "enemy_id": "boss_cavern_monarch"
+    }
+  ]
+}

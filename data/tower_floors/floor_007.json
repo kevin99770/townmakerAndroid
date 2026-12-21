@@ -1,0 +1,258 @@
+{
+  "schema_version": 1,
+  "floor": 7,
+  "theme": "spring",
+  "name_zh": "地泉之層 7F",
+  "grid_size": [
+    9,
+    9
+  ],
+  "start_cell": [
+    1,
+    7
+  ],
+  "stairs_up": [
+    7,
+    1
+  ],
+  "stairs_down": [
+    1,
+    7
+  ],
+  "walls": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      5,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      7,
+      0
+    ],
+    [
+      8,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      8,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      8,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      8,
+      3
+    ],
+    [
+      0,
+      4
+    ],
+    [
+      8,
+      4
+    ],
+    [
+      0,
+      5
+    ],
+    [
+      8,
+      5
+    ],
+    [
+      0,
+      6
+    ],
+    [
+      8,
+      6
+    ],
+    [
+      0,
+      7
+    ],
+    [
+      8,
+      7
+    ],
+    [
+      0,
+      8
+    ],
+    [
+      1,
+      8
+    ],
+    [
+      2,
+      8
+    ],
+    [
+      3,
+      8
+    ],
+    [
+      4,
+      8
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      6,
+      8
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      8,
+      8
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      3,
+      3
+    ],
+    [
+      3,
+      5
+    ],
+    [
+      5,
+      3
+    ],
+    [
+      5,
+      5
+    ],
+    [
+      5,
+      6
+    ]
+  ],
+  "doors": [
+    {
+      "id": "f7_door_1",
+      "cell": [
+        4,
+        4
+      ],
+      "key_id": "key_gold"
+    }
+  ],
+  "pickups": [
+    {
+      "id": "f7_key_1",
+      "cell": [
+        2,
+        6
+      ],
+      "type": "key",
+      "item_id": "key_gold",
+      "amount": 1
+    },
+    {
+      "id": "f7_pot_1",
+      "cell": [
+        1,
+        2
+      ],
+      "type": "consumable",
+      "item_id": "hp_potion_small",
+      "amount": 1
+    },
+    {
+      "id": "f7_mat_1",
+      "cell": [
+        7,
+        6
+      ],
+      "type": "material",
+      "item_id": "water_shard",
+      "amount": 3
+    },
+    {
+      "id": "f7_chest_1",
+      "cell": [
+        6,
+        2
+      ],
+      "type": "chest",
+      "rewards": {
+        "gold": 103,
+        "wood_log": 7,
+        "stone_chunk": 8,
+        "water_shard": 4
+      }
+    }
+  ],
+  "enemies": [
+    {
+      "id": "f7_e_1",
+      "cell": [
+        2,
+        4
+      ],
+      "enemy_id": "wood_treant"
+    },
+    {
+      "id": "f7_e_2",
+      "cell": [
+        4,
+        2
+      ],
+      "enemy_id": "water_slime"
+    },
+    {
+      "id": "f7_e_3",
+      "cell": [
+        6,
+        4
+      ],
+      "enemy_id": "frost_wraith"
+    }
+  ]
+}

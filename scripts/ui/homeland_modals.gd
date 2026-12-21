@@ -227,6 +227,86 @@ func _build_forge() -> void:
 			)
 			row.add_child(rr_btn)
 
+	_build_rune_section()
+
+
+func _build_rune_section() -> void:
+	var r_header := Label.new()
+	r_header.text = "\n【符文製作與裝備鑲嵌（已穿戴裝備）】"
+	r_header.add_theme_font_size_override("font_size", 24)
+	body_container.add_child(r_header)
+
+	var rune_inv: Dictionary = GameState.player.get("runes", {})
+	var craft_row := HBoxContainer.new()
+	craft_row.add_theme_constant_override("separation", 10)
+	body_container.add_child(craft_row)
+
+	for rid: String in DataDB.runes_by_id.keys():
+		var r_def: Dictionary = DataDB.get_rune(rid)
+		var r_cost: Dictionary = r_def.get("craft_cost", {})
+		var cbtn := Button.new()
+		cbtn.text = "製 %s (持:%d)\n%s" % [str(r_def.get("name_zh", rid)), int(rune_inv.get(rid, 0)), _format_cost(r_cost)]
+		cbtn.custom_minimum_size = Vector2(260, 68)
+		cbtn.disabled = not GameState.has_materials(r_cost)
+		cbtn.pressed.connect(func() -> void:
+			if GameState.spend_materials(r_cost):
+				GameState.add_rune(rid, 1)
+				SaveManager.save_game()
+				feedback_label.text = "已製作符文【%s】（%s）" % [str(r_def.get("name_zh", rid)), str(r_def.get("desc", ""))]
+				_rebuild_content()
+		)
+		craft_row.add_child(cbtn)
+
+	var equip: Dictionary = GameState.player.get("equipment", {})
+	var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
+	for slot_key: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		var eq_var: Variant = equip.get(slot_key, null)
+		if typeof(eq_var) != TYPE_DICTIONARY:
+			continue
+		var eq: Dictionary = eq_var
+		var socketed: Array = eq.get("socketed_runes", [])
+		var limit: int = DataDB.get_socket_limit(str(eq.get("rarity", "common")))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		body_container.add_child(row)
+
+		var s_names: PackedStringArray = []
+		for sid_var: Variant in socketed:
+			s_names.append(str(DataDB.get_rune(str(sid_var)).get("name_zh", str(sid_var))))
+		var lbl := Label.new()
+		lbl.text = "%s：%s（插槽 %d/%d：%s）" % [slot_labels[slot_key], str(eq.get("name_zh", "")), socketed.size(), limit, "、".join(s_names) if not s_names.is_empty() else "空"]
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 20)
+		row.add_child(lbl)
+
+		if socketed.size() < limit:
+			for rid: String in rune_inv.keys():
+				if int(rune_inv[rid]) <= 0:
+					continue
+				var r_def: Dictionary = DataDB.get_rune(rid)
+				var sbtn := Button.new()
+				sbtn.text = "嵌 %s" % str(r_def.get("name_zh", rid)).left(2)
+				sbtn.custom_minimum_size = Vector2(105, 46)
+				sbtn.pressed.connect(func() -> void:
+					if GameState.socket_rune_into_equipped(slot_key, rid):
+						SaveManager.save_game()
+						feedback_label.text = "已將【%s】鑲嵌至 %s！" % [str(r_def.get("name_zh", rid)), slot_labels[slot_key]]
+						_rebuild_content()
+				)
+				row.add_child(sbtn)
+
+		if not socketed.is_empty():
+			var ubtn := Button.new()
+			ubtn.text = "拆下符文"
+			ubtn.custom_minimum_size = Vector2(115, 46)
+			ubtn.pressed.connect(func() -> void:
+				var removed: int = GameState.unsocket_runes_from_equipped(slot_key)
+				SaveManager.save_game()
+				feedback_label.text = "已免費拆下 %d 顆符文並退回背包。" % removed
+				_rebuild_content()
+			)
+			row.add_child(ubtn)
+
 
 func _build_alchemy() -> void:
 	for r_var: Variant in DataDB.recipes_data.get("alchemy", []):
@@ -370,3 +450,23 @@ func _build_talent_tree() -> void:
 			feedback_label.text = "無法配置【%s】（需相鄰已點亮節點且仍有剩餘點數）：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
 	)
 	body_container.add_child(tree_canvas)
+
+	var relic_header := Label.new()
+	relic_header.text = "\n【已解鎖全局遺物（主塔主題區 Boss 戰勝掉落）】"
+	relic_header.add_theme_font_size_override("font_size", 24)
+	body_container.add_child(relic_header)
+
+	var unlocked_relics: Array = GameState.player.get("relics", [])
+	for relic_id_var: Variant in DataDB.relics_by_id.keys():
+		var rid: String = str(relic_id_var)
+		var r_def: Dictionary = DataDB.get_relic(rid)
+		var owned: bool = unlocked_relics.has(rid)
+		var r_lbl := Label.new()
+		r_lbl.text = "%s %s — %s" % [
+			"★" if owned else "○",
+			str(r_def.get("name_zh", rid)),
+			str(r_def.get("desc", ""))
+		]
+		r_lbl.modulate = Color(1.0, 0.9, 0.45) if owned else Color(0.65, 0.65, 0.72)
+		r_lbl.add_theme_font_size_override("font_size", 20)
+		body_container.add_child(r_lbl)

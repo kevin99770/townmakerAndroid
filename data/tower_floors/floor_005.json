@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "floor": 5,
+  "theme": "forest",
+  "name_zh": "森林之層 5F — 領主殿堂（頭目戰）",
+  "grid_size": [
+    9,
+    9
+  ],
+  "start_cell": [
+    1,
+    4
+  ],
+  "stairs_up": [
+    7,
+    4
+  ],
+  "stairs_down": [
+    1,
+    4
+  ],
+  "walls": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      5,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      7,
+      0
+    ],
+    [
+      8,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      8,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      8,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      8,
+      3
+    ],
+    [
+      0,
+      4
+    ],
+    [
+      8,
+      4
+    ],
+    [
+      0,
+      5
+    ],
+    [
+      8,
+      5
+    ],
+    [
+      0,
+      6
+    ],
+    [
+      8,
+      6
+    ],
+    [
+      0,
+      7
+    ],
+    [
+      8,
+      7
+    ],
+    [
+      0,
+      8
+    ],
+    [
+      1,
+      8
+    ],
+    [
+      2,
+      8
+    ],
+    [
+      3,
+      8
+    ],
+    [
+      4,
+      8
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      6,
+      8
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      8,
+      8
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      5,
+      2
+    ],
+    [
+      3,
+      6
+    ],
+    [
+      5,
+      6
+    ]
+  ],
+  "doors": [],
+  "pickups": [
+    {
+      "id": "f5_pot_1",
+      "cell": [
+        2,
+        2
+      ],
+      "type": "consumable",
+      "item_id": "hp_potion_small",
+      "amount": 2
+    },
+    {
+      "id": "f5_mat_1",
+      "cell": [
+        2,
+        6
+      ],
+      "type": "material",
+      "item_id": "wood_shard",
+      "amount": 2
+    },
+    {
+      "id": "f5_chest_boss",
+      "cell": [
+        7,
+        2
+      ],
+      "type": "chest",
+      "rewards": {
+        "gold": 170,
+        "wood_log": 8,
+        "stone_chunk": 10,
+        "wood_shard": 5
+      }
+    }
+  ],
+  "enemies": [
+    {
+      "id": "f5_guard_1",
+      "cell": [
+        4,
+        3
+      ],
+      "enemy_id": "thorn_warden"
+    },
+    {
+      "id": "f5_guard_2",
+      "cell": [
+        4,
+        5
+      ],
+      "enemy_id": "wood_treant"
+    },
+    {
+      "id": "f5_boss",
+      "cell": [
+        6,
+        4
+      ],
+      "enemy_id": "boss_forest_guardian"
+    }
+  ]
+}

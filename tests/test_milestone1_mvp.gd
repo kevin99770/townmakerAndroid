@@ -33,8 +33,8 @@ func _run_all() -> void:
 	)
 	_assert_true(not blocked_path.is_empty() and blocked_path[-1] == Vector2i(2, 0), "BFS 尋路應能繞過障礙物到達終點")
 
-	# 2. 固定主塔 3 層手工 JSON 驗證
-	_assert_eq(data_db.tower_floors_by_number.size(), 3, "應載入 3 層手工主塔 JSON")
+	# 2. 固定主塔手工 JSON 驗證（已擴充至 20 層）
+	_assert_true(data_db.tower_floors_by_number.size() >= 20, "應載入至少 20 層主塔 JSON（目前 %d）" % data_db.tower_floors_by_number.size())
 	for floor_num in [1, 2, 3]:
 		var f: Dictionary = data_db.get_tower_floor(floor_num)
 		_assert_true(not f.is_empty(), "第 %d 層資料應存在" % floor_num)

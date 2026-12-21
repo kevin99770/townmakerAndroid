@@ -2,6 +2,7 @@ class_name TowerCanvas
 extends Control
 ## 2.5D 等角（2:1）固定主塔地城畫布（含路徑預覽、逐格平滑跳躍移動與影子）。
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
+const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 signal tile_clicked(cell: Vector2i)
 
@@ -124,6 +125,21 @@ func _draw() -> void:
 	var up_cell: Vector2i = Vector2i(int(stairs_up[0]), int(stairs_up[1])) if stairs_up != null else Vector2i(-1, -1)
 	var down_cell: Vector2i = Vector2i(int(stairs_down[0]), int(stairs_down[1])) if stairs_down != null else Vector2i(-1, -1)
 
+	var theme_palette: Dictionary = _theme_colors(str(floor_data.get("theme", "forest")))
+	var floor_even: Color = theme_palette["floor_even"]
+	var floor_odd: Color = theme_palette["floor_odd"]
+	var wall_top: Color = theme_palette["wall_top"]
+	var wall_left: Color = theme_palette["wall_left"]
+	var wall_right: Color = theme_palette["wall_right"]
+	var tile_tint: Color = theme_palette["tile_tint"]
+	var wall_tint: Color = theme_palette["wall_tint"]
+
+	var floor_tex: Texture2D = SpriteLibraryRef.get_tile("tower_stone")
+	var wall_tex: Texture2D = SpriteLibraryRef.get_tower_prop("wall_stone")
+	var door_tex: Texture2D = SpriteLibraryRef.get_tower_prop("door_gold")
+	var chest_tex: Texture2D = SpriteLibraryRef.get_tower_prop("chest_closed")
+	var stairs_tex: Texture2D = SpriteLibraryRef.get_tower_prop("stairs_up")
+
 	# 1. 先繪製全部地板與路徑預覽點
 	for s in range(grid_size.x + grid_size.y):
 		for x in range(grid_size.x):
@@ -132,22 +148,28 @@ func _draw() -> void:
 				continue
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
-			var floor_col: Color = Color(0.28, 0.29, 0.34) if ((x + y) % 2 == 0) else Color(0.24, 0.25, 0.30)
-			if c == up_cell:
-				floor_col = Color(0.84, 0.72, 0.28)
-			elif c == down_cell:
-				floor_col = Color(0.36, 0.56, 0.74)
-			elif c == hover_cell:
-				floor_col = Color(0.45, 0.52, 0.62)
-			IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.14, 0.18, 0.7), TILE_W, TILE_H)
+			if floor_tex != null:
+				var f_tint: Color = tile_tint if ((x + y) % 2 == 0) else tile_tint.darkened(0.08)
+				if c == down_cell:
+					f_tint = Color(0.68, 0.85, 1.05)
+				elif c == hover_cell:
+					f_tint = f_tint.lightened(0.24)
+				SpriteLibraryRef.draw_diamond_tile(self, floor_tex, pos, TILE_W, TILE_H, f_tint)
+			else:
+				var floor_col: Color = floor_even if ((x + y) % 2 == 0) else floor_odd
+				if c == up_cell:
+					floor_col = Color(0.84, 0.72, 0.28)
+				elif c == down_cell:
+					floor_col = Color(0.36, 0.56, 0.74)
+				elif c == hover_cell:
+					floor_col = floor_col.lightened(0.22)
+				IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.14, 0.18, 0.7), TILE_W, TILE_H)
 			if path_set.has(c):
 				IsoGridRef.draw_diamond(self, pos, Color(0.95, 0.85, 0.42, 0.28 if c != hover_cell else 0.48), Color(1, 0.92, 0.55, 0.6), TILE_W, TILE_H, 0.55)
-			elif c == up_cell and font != null:
-				draw_string(font, pos + Vector2(-20, 6), "上樓", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.12, 0.1, 0.04))
 			elif c == down_cell and font != null:
 				draw_string(font, pos + Vector2(-20, 6), "下樓", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.95, 0.98, 1.0))
 
-	# 2. 依等角深度排序繪製牆壁／門／道具／怪物與平滑移動中的勇者
+	# 2. 依等角深度排序繪製牆壁／門／樓梯／道具／怪物與平滑移動中的勇者
 	var hero_depth: int = int(floor(visual_player_cell.x + visual_player_cell.y + 0.5))
 	var hero_drawn: bool = false
 	for s in range(grid_size.x + grid_size.y):
@@ -158,29 +180,62 @@ func _draw() -> void:
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
 			if wall_set.has(c):
-				IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.96, TILE_H * 0.96, 44.0, Color(0.42, 0.43, 0.49), Color(0.31, 0.32, 0.38), Color(0.23, 0.24, 0.29))
-			elif doors_by_cell.has(c):
-				IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.78, TILE_H * 0.78, 46.0, Color(0.92, 0.74, 0.26), Color(0.75, 0.55, 0.16), Color(0.58, 0.40, 0.10))
+				if wall_tex != null:
+					SpriteLibraryRef.draw_bottom_aligned(self, wall_tex, pos + Vector2(0, TILE_H * 0.48), TILE_W * 0.88, wall_tint, 0.04)
+				else:
+					IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.96, TILE_H * 0.96, 44.0, wall_top, wall_left, wall_right)
+			elif c == up_cell:
+				if stairs_tex != null:
+					SpriteLibraryRef.draw_bottom_aligned(self, stairs_tex, pos + Vector2(0, TILE_H * 0.36), TILE_W * 0.88, Color(1, 1, 1), 0.04)
+				elif font != null:
+					draw_string(font, pos + Vector2(-20, 6), "上樓", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.12, 0.1, 0.04))
 				if font != null:
-					draw_string(font, pos + Vector2(-18, -52), "鎖門", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(1, 0.95, 0.7))
+					draw_string(font, pos + Vector2(-18, -74), "上樓", HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(0.95, 0.96, 0.72))
+			elif doors_by_cell.has(c):
+				if door_tex != null:
+					SpriteLibraryRef.draw_bottom_aligned(self, door_tex, pos + Vector2(0, TILE_H * 0.38), TILE_W * 0.86, Color(1, 1, 1), 0.04)
+				else:
+					IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.78, TILE_H * 0.78, 46.0, Color(0.92, 0.74, 0.26), Color(0.75, 0.55, 0.16), Color(0.58, 0.40, 0.10))
+				if font != null:
+					draw_string(font, pos + Vector2(-18, -68), "鎖門", HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(1, 0.95, 0.7))
 			elif pickups_by_cell.has(c):
 				var p_info: Dictionary = pickups_by_cell[c]
 				var ptype: String = str(p_info.get("type", ""))
-				var col: Color = Color(0.95, 0.78, 0.25) if ptype in ["key", "chest"] else Color(0.42, 0.85, 0.58)
-				if ptype == "consumable":
-					col = Color(0.95, 0.42, 0.48)
-				IsoGridRef.draw_iso_box(self, pos, 44.0, 22.0, 24.0, col, col.darkened(0.2), col.darkened(0.35))
+				var lbl: String = "鑰匙" if ptype == "key" else ("寶箱" if ptype == "chest" else ("藥水" if ptype == "consumable" else "材料"))
+				var p_tex: Texture2D = null
+				if ptype == "chest":
+					p_tex = chest_tex
+				elif ptype == "consumable":
+					p_tex = SpriteLibraryRef.get_icon("hp" if "hp" in str(p_info.get("item_id", "")) else "mp")
+				elif ptype == "material":
+					p_tex = SpriteLibraryRef.get_icon(str(p_info.get("item_id", "")))
+				if p_tex != null:
+					var w_scale: float = 0.56 if ptype == "chest" else 0.42
+					SpriteLibraryRef.draw_bottom_aligned(self, p_tex, pos + Vector2(0, TILE_H * 0.18), TILE_W * w_scale, Color(1, 1, 1), 0.04)
+				else:
+					var col: Color = Color(0.95, 0.78, 0.25) if ptype in ["key", "chest"] else Color(0.42, 0.85, 0.58)
+					if ptype == "consumable":
+						col = Color(0.95, 0.42, 0.48)
+					IsoGridRef.draw_iso_box(self, pos, 44.0, 22.0, 24.0, col, col.darkened(0.2), col.darkened(0.35))
 				if font != null:
-					var lbl: String = "鑰匙" if ptype == "key" else ("寶箱" if ptype == "chest" else ("藥水" if ptype == "consumable" else "材料"))
-					draw_string(font, pos + Vector2(-18, -32), lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(1, 1, 1))
+					draw_string(font, pos + Vector2(-18, -42), lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))
 			elif enemies_by_cell.has(c):
 				var e_info: Dictionary = enemies_by_cell[c]
 				var e_def: Dictionary = DataDB.get_enemy(str(e_info.get("enemy_id", "")))
-				var elem_col := Color(DataDB.get_element(str(e_def.get("element", "physical"))).get("color_hex", "#CCCCCC"))
-				IsoGridRef.draw_iso_box(self, pos, 58.0, 29.0, 40.0, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
+				var is_boss: bool = bool(e_def.get("is_boss", false))
+				var e_tex: Texture2D = SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", "")))
+				if is_boss:
+					IsoGridRef.draw_diamond(self, pos, Color(0.98, 0.78, 0.22, 0.32), Color(1.0, 0.88, 0.35, 0.9), TILE_W * 0.76, TILE_H * 0.76)
+				else:
+					IsoGridRef.draw_diamond(self, pos, Color(0, 0, 0, 0.28), Color(0, 0, 0, 0), 56.0, 28.0)
+				if e_tex != null:
+					SpriteLibraryRef.draw_bottom_aligned(self, e_tex, pos + Vector2(0, TILE_H * 0.22), TILE_W * (0.94 if is_boss else 0.72), Color(1, 1, 1), 0.04)
+				else:
+					var elem_col := Color(DataDB.get_element(str(e_def.get("element", "physical"))).get("color_hex", "#CCCCCC"))
+					IsoGridRef.draw_iso_box(self, pos, 58.0, 29.0, 40.0, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
 				if font != null:
 					var e_name: String = str(e_info.get("name_override", e_def.get("name_zh", "怪"))).left(4)
-					draw_string(font, pos + Vector2(-24, -46), e_name, HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(1, 1, 1))
+					draw_string(font, pos + Vector2(-24, -82 if is_boss else -66), e_name, HORIZONTAL_ALIGNMENT_CENTER, -1, 17, Color(1, 0.95, 0.72) if is_boss else Color(1, 1, 1))
 		if not hero_drawn and s == hero_depth:
 			_draw_hero(origin, font)
 			hero_drawn = true
@@ -194,8 +249,42 @@ func _draw_hero(origin: Vector2, font: Font) -> void:
 		origin.x + (visual_player_cell.x - visual_player_cell.y) * (TILE_W * 0.5),
 		origin.y + (visual_player_cell.x + visual_player_cell.y) * (TILE_H * 0.5)
 	)
-	IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0.30), Color(0, 0, 0, 0), 54.0, 27.0)
+	IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0.32), Color(0, 0, 0, 0), 54.0, 27.0)
 	var body_pos: Vector2 = base_pos + Vector2(0.0, -player_hop_height)
-	IsoGridRef.draw_iso_box(self, body_pos, 50.0, 25.0, 48.0, Color(0.38, 0.72, 1.0), Color(0.22, 0.52, 0.85), Color(0.16, 0.38, 0.68))
-	if font != null:
-		draw_string(font, body_pos + Vector2(-18, -56), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.9, 0.98, 1.0))
+	var hero_tex: Texture2D = SpriteLibraryRef.get_hero()
+	if hero_tex != null:
+		SpriteLibraryRef.draw_bottom_aligned(self, hero_tex, body_pos + Vector2(0, 12.0), TILE_W * 0.66, Color(1, 1, 1), 0.04)
+		if font != null:
+			draw_string(font, body_pos + Vector2(-18, -76), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 17, Color(0.95, 0.98, 1.0))
+	else:
+		IsoGridRef.draw_iso_box(self, body_pos, 50.0, 25.0, 48.0, Color(0.38, 0.72, 1.0), Color(0.22, 0.52, 0.85), Color(0.16, 0.38, 0.68))
+		if font != null:
+			draw_string(font, body_pos + Vector2(-18, -56), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.9, 0.98, 1.0))
+
+
+func _theme_colors(theme_id: String) -> Dictionary:
+	match theme_id:
+		"spring":
+			return {
+				"floor_even": Color(0.24, 0.31, 0.38), "floor_odd": Color(0.20, 0.27, 0.34),
+				"wall_top": Color(0.36, 0.48, 0.58), "wall_left": Color(0.25, 0.36, 0.46), "wall_right": Color(0.18, 0.27, 0.36),
+				"tile_tint": Color(0.74, 0.88, 1.00), "wall_tint": Color(0.78, 0.90, 1.02)
+			}
+		"magma":
+			return {
+				"floor_even": Color(0.35, 0.26, 0.24), "floor_odd": Color(0.30, 0.22, 0.20),
+				"wall_top": Color(0.50, 0.36, 0.30), "wall_left": Color(0.38, 0.25, 0.20), "wall_right": Color(0.28, 0.18, 0.14),
+				"tile_tint": Color(0.98, 0.76, 0.68), "wall_tint": Color(1.00, 0.74, 0.62)
+			}
+		"cavern":
+			return {
+				"floor_even": Color(0.34, 0.31, 0.25), "floor_odd": Color(0.29, 0.26, 0.21),
+				"wall_top": Color(0.49, 0.44, 0.35), "wall_left": Color(0.37, 0.32, 0.25), "wall_right": Color(0.27, 0.23, 0.18),
+				"tile_tint": Color(0.90, 0.84, 0.72), "wall_tint": Color(0.92, 0.85, 0.70)
+			}
+		_:
+			return {
+				"floor_even": Color(0.26, 0.32, 0.28), "floor_odd": Color(0.22, 0.28, 0.24),
+				"wall_top": Color(0.38, 0.46, 0.40), "wall_left": Color(0.28, 0.35, 0.30), "wall_right": Color(0.20, 0.26, 0.22),
+				"tile_tint": Color(0.84, 0.94, 0.82), "wall_tint": Color(0.86, 0.96, 0.84)
+			}

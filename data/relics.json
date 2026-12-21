@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "description": "全局被動遺物（主要由主塔主題區 Boss 戰勝掉落）",
+  "relics": [
+    {
+      "id": "relic_emerald_bark",
+      "name_zh": "翡翠樹心",
+      "source": "tower_boss_5f",
+      "effects": {
+        "first_turn_shield": 25,
+        "res_wood": 0.1
+      },
+      "desc": "每場戰鬥首回合獲得 25 護盾，木抗性 +10%"
+    },
+    {
+      "id": "relic_abyss_pearl",
+      "name_zh": "深泉明珠",
+      "source": "tower_boss_10f",
+      "effects": {
+        "start_mp_bonus": 15,
+        "max_mp": 20,
+        "res_water": 0.1
+      },
+      "desc": "MP上限 +20、開戰額外回復 15 MP，水抗性 +10%"
+    },
+    {
+      "id": "relic_ember_heart",
+      "name_zh": "餘燼之心",
+      "source": "tower_boss_15f",
+      "effects": {
+        "crit_vs_burn_bonus": 0.25,
+        "damage_bonus_ratio": 0.08,
+        "res_fire": 0.1
+      },
+      "desc": "對「燃燒」目標暴擊率 +25%、總傷害 +8%，火抗性 +10%"
+    },
+    {
+      "id": "relic_monolith_seal",
+      "name_zh": "穹岩聖印",
+      "source": "tower_boss_20f",
+      "effects": {
+        "first_turn_shield": 35,
+        "def": 8,
+        "damage_reduction_ratio": 0.08,
+        "res_earth": 0.1
+      },
+      "desc": "防禦 +8、減傷 +8%、首回合護盾 +35，土抗性 +10%"
+    }
+  ]
+}

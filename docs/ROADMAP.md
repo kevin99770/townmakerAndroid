@@ -45,9 +45,9 @@
 - [x] ✅ 實作 D2 式**隨機裝備詞綴生成器**（`data/affixes.json`、`LootGenerator`，支援白／藍／黃／橘稀有度、環境稀有度加成、洗鍊詞綴與非戰鬥換裝）
 - [x] ✅ 建立 GitHub Actions CI 無頭驗證（`.github/workflows/godot-ci.yml`）與 Android 匯出輔助腳本（`scripts/tools/export_android.sh`）
 - [ ] ⏳ **依試玩體感迭代**技能與天賦樹節點設計（可能多輪調整）
-- [ ] ⏳ 擴充固定主塔內容（目標 **20 層／4 主題區**：森林／地泉／熔岩／岩洞＋4 個階段 Boss）與平衡表
-- [ ] ⏳ 匯入透過 **Google Gemini** 生成的第一批正式美術資產（見 [ART_PIPELINE.md](ART_PIPELINE.md)）
-- [ ] ⏳ 實作符文鑲嵌與遺物系統
+- [x] ✅ 擴充固定主塔內容（**20 層／4 主題區**：森林／地泉／熔岩／岩洞＋4 個階段 Boss，`floor_001`～`020`、`data/enemies.json` 12 種怪物）
+- [x] ✅ 匯入透過 **Google Gemini** 生成的第一批正式美術資產（**29 / 29 張**去背 PNG 全數匯入並串接 `SpriteLibrary`；見 [ART_PIPELINE.md](ART_PIPELINE.md)）
+- [x] ✅ 實作符文鑲嵌與遺物系統（`data/runes.json`、`data/relics.json`、鐵匠鋪製作／鑲嵌／免費拆卸、Boss 遺物開戰與燃燒暴擊連動、舊存檔向下相容）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

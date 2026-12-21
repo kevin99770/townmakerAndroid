@@ -2,11 +2,13 @@ extends Control
 ## Milestone 1 家園可玩原型：16x16 2.5D 等角自由擺放／收回功能建築與元素環境設施。
 const HomelandCanvasRef = preload("res://scripts/world/homeland_canvas.gd")
 const HomelandModalsRef = preload("res://scripts/ui/homeland_modals.gd")
+const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 var canvas: HomelandCanvasRef
 var info_label: Label
 var status_label: Label
 var tool_buttons: Dictionary = {}
+var icon_count_labels: Dictionary = {}
 var selected_id: String = "env_fire_crystal"
 var remove_mode: bool = false
 
@@ -100,6 +102,29 @@ func _build_ui() -> void:
 	side_vbox.add_theme_constant_override("separation", 12)
 	side_panel.add_child(side_vbox)
 
+	var icon_grid := GridContainer.new()
+	icon_grid.columns = 4
+	icon_grid.add_theme_constant_override("h_separation", 8)
+	icon_grid.add_theme_constant_override("v_separation", 6)
+	side_vbox.add_child(icon_grid)
+	for ikey: String in ["gold", "wood_log", "stone_chunk", "hp", "wood_shard", "water_shard", "fire_shard", "earth_shard"]:
+		var cell_box := HBoxContainer.new()
+		cell_box.add_theme_constant_override("separation", 4)
+		var itex: Texture2D = SpriteLibraryRef.get_icon(ikey)
+		if itex != null:
+			var irec := TextureRect.new()
+			irec.texture = itex
+			irec.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			irec.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			irec.custom_minimum_size = Vector2(28, 28)
+			cell_box.add_child(irec)
+		var cnt_lbl := Label.new()
+		cnt_lbl.add_theme_font_size_override("font_size", 18)
+		cnt_lbl.text = "0"
+		cell_box.add_child(cnt_lbl)
+		icon_count_labels[ikey] = cnt_lbl
+		icon_grid.add_child(cell_box)
+
 	info_label = Label.new()
 	info_label.add_theme_font_size_override("font_size", 21)
 	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -140,7 +165,9 @@ func _build_ui() -> void:
 		var b_def: Dictionary = DataDB.get_building(bid)
 		var btn := Button.new()
 		btn.text = str(b_def.get("name_zh", bid)).left(5)
-		btn.custom_minimum_size = Vector2(160, 62)
+		btn.icon = SpriteLibraryRef.get_building(bid)
+		btn.expand_icon = true
+		btn.custom_minimum_size = Vector2(170, 64)
 		btn.pressed.connect(func() -> void:
 			remove_mode = false
 			selected_id = bid
@@ -217,31 +244,48 @@ func _refresh() -> void:
 	var p_max_hp: int = int(GameState.player.get("max_hp", 120))
 	var p_mp: int = int(GameState.player.get("mp", 50))
 	var p_max_mp: int = int(GameState.player.get("max_mp", 50))
+	var relic_ids: Array = GameState.player.get("relics", [])
+	var relic_names: PackedStringArray = []
+	for rid_var: Variant in relic_ids:
+		var r_def: Dictionary = DataDB.get_relic(str(rid_var))
+		relic_names.append(str(r_def.get("name_zh", str(rid_var))))
+	var rune_total: int = 0
+	var runes_dict: Dictionary = GameState.player.get("runes", {})
+	for rn_key: Variant in runes_dict.keys():
+		rune_total += int(runes_dict[rn_key])
+	var icon_values := {
+		"gold": int(mats.get("gold", 0)),
+		"wood_log": int(mats.get("wood_log", 0)),
+		"stone_chunk": int(mats.get("stone_chunk", 0)),
+		"hp": int(cons.get("hp_potion_small", 0)),
+		"wood_shard": int(mats.get("wood_shard", 0)),
+		"water_shard": int(mats.get("water_shard", 0)),
+		"fire_shard": int(mats.get("fire_shard", 0)),
+		"earth_shard": int(mats.get("earth_shard", 0))
+	}
+	for ikey: String in icon_count_labels.keys():
+		(icon_count_labels[ikey] as Label).text = str(int(icon_values.get(ikey, 0)))
+
 	info_label.text = (
 		"【勇者狀態】\n"
 		+ "HP：%d / %d ｜ MP：%d / %d\n"
-		+ "金鑰匙：%d ｜ 戰利品裝備：%d 件\n"
+		+ "金鑰匙：%d ｜ 裝備：%d 件 ｜ 符文：%d\n"
 		+ "藥水：HP×%d / MP×%d\n\n"
-		+ "【材料庫存】\n"
-		+ "金幣：%d｜木：%d｜石：%d\n"
-		+ "木靈：%d｜水靈：%d\n"
-		+ "火靈：%d｜土靈：%d\n\n"
 		+ "【秘境環境權重（不加成主角）】\n"
 		+ "木：%d｜水：%d｜火：%d｜土：%d\n"
 		+ "（逆向掉落：排除怪物強化屬性）\n\n"
 		+ "【主塔進度】\n"
-		+ "目前 %dF（最高 %dF）"
+		+ "目前 %dF（最高 %dF）\n"
+		+ "【遺物】%s"
 	) % [
 		p_hp, p_max_hp, p_mp, p_max_mp,
-		int(GameState.player.get("keys", {}).get("key_gold", 0)), equip_count,
+		int(GameState.player.get("keys", {}).get("key_gold", 0)), equip_count, rune_total,
 		int(cons.get("hp_potion_small", 0)), int(cons.get("mp_potion_small", 0)),
-		int(mats.get("gold", 0)), int(mats.get("wood_log", 0)), int(mats.get("stone_chunk", 0)),
-		int(mats.get("wood_shard", 0)), int(mats.get("water_shard", 0)),
-		int(mats.get("fire_shard", 0)), int(mats.get("earth_shard", 0)),
 		int(weights.get("wood", 0)), int(weights.get("water", 0)),
 		int(weights.get("fire", 0)), int(weights.get("earth", 0)),
 		int(GameState.tower.get("current_floor", 1)),
-		int(GameState.tower.get("unlocked_max_floor", 1))
+		int(GameState.tower.get("unlocked_max_floor", 1)),
+		"、".join(relic_names) if not relic_names.is_empty() else "尚未取得"
 	]
 	canvas.queue_redraw()
 

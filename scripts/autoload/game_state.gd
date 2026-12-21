@@ -62,7 +62,9 @@ func reset_new_game() -> void:
 			"key_gold": 1
 		},
 		"unlocked_skills": ["ember_slash", "frost_wave", "thorn_dart", "stone_guard"],
-		"allocated_talents": []
+		"allocated_talents": [],
+		"runes": {},
+		"relics": []
 	}
 
 	homeland = {
@@ -305,6 +307,10 @@ func from_save_dict(data: Dictionary) -> void:
 	is_in_combat = bool(data.get("is_in_combat", false))
 	if data.has("player") and typeof(data["player"]) == TYPE_DICTIONARY:
 		player = (data["player"] as Dictionary).duplicate(true)
+	if not player.has("runes") or typeof(player["runes"]) != TYPE_DICTIONARY:
+		player["runes"] = {}
+	if not player.has("relics") or typeof(player["relics"]) != TYPE_ARRAY:
+		player["relics"] = []
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if data.has("tower") and typeof(data["tower"]) == TYPE_DICTIONARY:
@@ -439,18 +445,26 @@ func mark_tower_flag(floor_number: int, list_key: String, entry_id: String) -> v
 		state_changed.emit()
 
 
-## 建構可傳入 CombatEngine 的玩家戰鬥單位（含裝備基礎＋隨機詞綴＋天賦加成，絕不含家園環境權重）。
+## 建構可傳入 CombatEngine 的玩家戰鬥單位（含裝備基礎＋隨機詞綴＋鑲嵌符文＋天賦＋遺物加成，絕不含家園環境權重）。
 func build_player_combat_unit() -> Dictionary:
 	var base_stats: Dictionary = player.get("stats", {})
-	var atk_total: int = int(base_stats.get("atk", 18))
-	var def_total: int = int(base_stats.get("def", 6))
-	var max_hp_total: int = int(player.get("max_hp", 120))
-	var max_mp_total: int = int(player.get("max_mp", 50))
-	var spd_total: int = int(base_stats.get("speed", 10))
-	var crit_bonus: float = 0.0
-	var dmg_bonus: float = 0.0
-	var dmg_reduction: float = 0.0
-	var resistances: Dictionary = {"wood": 0.0, "water": 0.0, "fire": 0.0, "earth": 0.0}
+	var bonus_acc: Dictionary = {
+		"atk": int(base_stats.get("atk", 18)),
+		"def": int(base_stats.get("def", 6)),
+		"max_hp": int(player.get("max_hp", 120)),
+		"max_mp": int(player.get("max_mp", 50)),
+		"speed": int(base_stats.get("speed", 10)),
+		"crit_chance_bonus": 0.0,
+		"damage_bonus_ratio": 0.0,
+		"damage_reduction_ratio": 0.0,
+		"first_turn_shield": 0,
+		"start_mp_bonus": 0,
+		"crit_vs_burn_bonus": 0.0,
+		"res_wood": 0.0,
+		"res_water": 0.0,
+		"res_fire": 0.0,
+		"res_earth": 0.0
+	}
 
 	var equip: Dictionary = player.get("equipment", {})
 	for slot_key: Variant in equip.keys():
@@ -459,44 +473,38 @@ func build_player_combat_unit() -> Dictionary:
 			continue
 		var eq: Dictionary = eq_var
 		var item_def: Dictionary = DataDB.get_item(str(eq.get("item_id", "")))
-		var b_stats: Dictionary = item_def.get("base_stats", {})
-		atk_total += int(b_stats.get("atk", 0))
-		def_total += int(b_stats.get("def", 0))
-		max_hp_total += int(b_stats.get("max_hp", 0))
-		spd_total += int(b_stats.get("speed", 0))
+		_accumulate_effect_dict(bonus_acc, item_def.get("base_stats", {}))
 		for af_var: Variant in eq.get("affixes", []):
 			if typeof(af_var) != TYPE_DICTIONARY:
 				continue
 			var af: Dictionary = af_var
 			var stat_key: String = str(af.get("stat", ""))
-			var val: float = float(af.get("value", 0.0))
-			match stat_key:
-				"atk": atk_total += int(val)
-				"def": def_total += int(val)
-				"max_hp": max_hp_total += int(val)
-				"max_mp": max_mp_total += int(val)
-				"speed": spd_total += int(val)
-				"crit_chance_bonus": crit_bonus += val
-				"damage_bonus_ratio": dmg_bonus += val
-				"damage_reduction_ratio": dmg_reduction += val
-				"res_wood": resistances["wood"] = float(resistances["wood"]) + val
-				"res_water": resistances["water"] = float(resistances["water"]) + val
-				"res_fire": resistances["fire"] = float(resistances["fire"]) + val
-				"res_earth": resistances["earth"] = float(resistances["earth"]) + val
+			if not stat_key.is_empty():
+				_accumulate_single_stat(bonus_acc, stat_key, float(af.get("value", 0.0)))
+		for rune_id_var: Variant in eq.get("socketed_runes", []):
+			var rune_def: Dictionary = DataDB.get_rune(str(rune_id_var))
+			if not rune_def.is_empty():
+				_accumulate_effect_dict(bonus_acc, rune_def.get("effects", {}))
 
 	# 彙總類 PoE 天賦樹加成
 	var talent_calc := TalentCalcRef.new(DataDB.talent_tree_data)
 	var t_bonus: Dictionary = talent_calc.compute_bonuses(player.get("allocated_talents", []))
-	atk_total += int(t_bonus.get("atk", 0))
-	def_total += int(t_bonus.get("def", 0))
-	max_hp_total += int(t_bonus.get("max_hp", 0))
-	max_mp_total += int(t_bonus.get("max_mp", 0))
-	spd_total += int(t_bonus.get("speed", 0))
-	crit_bonus += float(t_bonus.get("crit_chance_bonus", 0.0))
-	dmg_bonus += float(t_bonus.get("damage_bonus_ratio", 0.0))
-	dmg_reduction += float(t_bonus.get("damage_reduction_ratio", 0.0))
-	for elem_id: String in ["wood", "water", "fire", "earth"]:
-		resistances[elem_id] = float(resistances[elem_id]) + float(t_bonus.get("res_%s" % elem_id, 0.0))
+	_accumulate_effect_dict(bonus_acc, t_bonus)
+
+	# 彙總 Boss 遺物全局被動加成
+	for relic_id_var: Variant in player.get("relics", []):
+		var relic_def: Dictionary = DataDB.get_relic(str(relic_id_var))
+		if not relic_def.is_empty():
+			_accumulate_effect_dict(bonus_acc, relic_def.get("effects", {}))
+
+	var max_hp_total: int = max(1, int(bonus_acc["max_hp"]))
+	var max_mp_total: int = max(0, int(bonus_acc["max_mp"]))
+	var resistances: Dictionary = {
+		"wood": float(bonus_acc["res_wood"]),
+		"water": float(bonus_acc["res_water"]),
+		"fire": float(bonus_acc["res_fire"]),
+		"earth": float(bonus_acc["res_earth"])
+	}
 
 	return {
 		"name_zh": "勇者",
@@ -504,12 +512,15 @@ func build_player_combat_unit() -> Dictionary:
 		"max_hp": max_hp_total,
 		"mp": min(max_mp_total, int(player.get("mp", max_mp_total))),
 		"max_mp": max_mp_total,
-		"atk": max(1, atk_total),
-		"def": max(0, def_total),
-		"speed": max(1, spd_total),
-		"crit_chance_bonus": crit_bonus,
-		"damage_bonus_ratio": dmg_bonus,
-		"damage_reduction_ratio": dmg_reduction,
+		"atk": max(1, int(bonus_acc["atk"])),
+		"def": max(0, int(bonus_acc["def"])),
+		"speed": max(1, int(bonus_acc["speed"])),
+		"crit_chance_bonus": float(bonus_acc["crit_chance_bonus"]),
+		"crit_vs_burn_bonus": float(bonus_acc["crit_vs_burn_bonus"]),
+		"damage_bonus_ratio": float(bonus_acc["damage_bonus_ratio"]),
+		"damage_reduction_ratio": float(bonus_acc["damage_reduction_ratio"]),
+		"first_turn_shield": max(0, int(bonus_acc["first_turn_shield"])),
+		"start_mp_bonus": max(0, int(bonus_acc["start_mp_bonus"])),
 		"element": "physical",
 		"attack_element": "physical",
 		"resistances": resistances,
@@ -518,6 +529,19 @@ func build_player_combat_unit() -> Dictionary:
 		"shield": 0,
 		"is_guarding": false
 	}
+
+
+func _accumulate_effect_dict(acc: Dictionary, effects: Dictionary) -> void:
+	for key_var: Variant in effects.keys():
+		_accumulate_single_stat(acc, str(key_var), float(effects[key_var]))
+
+
+func _accumulate_single_stat(acc: Dictionary, stat_key: String, val: float) -> void:
+	match stat_key:
+		"atk", "def", "max_hp", "max_mp", "speed", "first_turn_shield", "start_mp_bonus":
+			acc[stat_key] = int(acc.get(stat_key, 0)) + int(round(val))
+		"crit_chance_bonus", "crit_vs_burn_bonus", "damage_bonus_ratio", "damage_reduction_ratio", "res_wood", "res_water", "res_fire", "res_earth":
+			acc[stat_key] = float(acc.get(stat_key, 0.0)) + val
 
 
 func sync_player_after_combat(unit: Dictionary) -> void:
@@ -587,3 +611,89 @@ func allocate_talent(node_id: String) -> bool:
 func reset_talents() -> void:
 	player["allocated_talents"] = []
 	state_changed.emit()
+
+
+## ─── 符文鑲嵌與全局遺物操作 ───
+
+func add_rune(rune_id: String, amount: int = 1) -> void:
+	if amount <= 0 or rune_id.is_empty():
+		return
+	var runes: Dictionary = player.get("runes", {})
+	runes[rune_id] = int(runes.get(rune_id, 0)) + amount
+	player["runes"] = runes
+	state_changed.emit()
+
+
+func spend_rune(rune_id: String, amount: int = 1) -> bool:
+	if amount <= 0:
+		return false
+	var runes: Dictionary = player.get("runes", {})
+	if int(runes.get(rune_id, 0)) < amount:
+		return false
+	var left: int = int(runes[rune_id]) - amount
+	if left <= 0:
+		runes.erase(rune_id)
+	else:
+		runes[rune_id] = left
+	player["runes"] = runes
+	state_changed.emit()
+	return true
+
+
+func unlock_relic(relic_id: String) -> bool:
+	if relic_id.is_empty() or DataDB.get_relic(relic_id).is_empty():
+		return false
+	var relics: Array = player.get("relics", [])
+	if relics.has(relic_id):
+		return false
+	relics.append(relic_id)
+	player["relics"] = relics
+	state_changed.emit()
+	return true
+
+
+func socket_rune_into_equipped(slot_key: String, rune_id: String) -> bool:
+	if is_in_combat:
+		return false
+	if DataDB.get_rune(rune_id).is_empty():
+		return false
+	var equip: Dictionary = player.get("equipment", {})
+	var eq_var: Variant = equip.get(slot_key, null)
+	if typeof(eq_var) != TYPE_DICTIONARY:
+		return false
+	var eq: Dictionary = eq_var
+	var limit: int = DataDB.get_socket_limit(str(eq.get("rarity", "common")))
+	var socketed: Array = eq.get("socketed_runes", [])
+	if socketed.size() >= limit:
+		return false
+	if not spend_rune(rune_id, 1):
+		return false
+	socketed.append(rune_id)
+	eq["socketed_runes"] = socketed
+	equip[slot_key] = eq
+	player["equipment"] = equip
+	state_changed.emit()
+	return true
+
+
+func unsocket_runes_from_equipped(slot_key: String) -> int:
+	if is_in_combat:
+		return 0
+	var equip: Dictionary = player.get("equipment", {})
+	var eq_var: Variant = equip.get(slot_key, null)
+	if typeof(eq_var) != TYPE_DICTIONARY:
+		return 0
+	var eq: Dictionary = eq_var
+	var socketed: Array = eq.get("socketed_runes", [])
+	if socketed.is_empty():
+		return 0
+	var removed_count: int = 0
+	for rid_var: Variant in socketed:
+		add_rune(str(rid_var), 1)
+		removed_count += 1
+	eq["socketed_runes"] = []
+	equip[slot_key] = eq
+	player["equipment"] = equip
+	state_changed.emit()
+	return removed_count
+

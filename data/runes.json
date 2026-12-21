@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "description": "裝備可鑲嵌符文定義（木／水／火／土／物理）",
+  "socket_limits_by_rarity": {
+    "common": 1,
+    "magic": 1,
+    "rare": 2,
+    "unique": 2
+  },
+  "runes": [
+    {
+      "id": "rune_wood_vigor",
+      "name_zh": "森靈符文",
+      "element": "wood",
+      "craft_cost": { "wood_shard": 3, "stone_chunk": 2, "gold": 25 },
+      "effects": { "max_hp": 25, "res_wood": 0.08 },
+      "desc": "HP上限 +25、木抗性 +8%"
+    },
+    {
+      "id": "rune_water_flow",
+      "name_zh": "湧泉符文",
+      "element": "water",
+      "craft_cost": { "water_shard": 3, "stone_chunk": 2, "gold": 25 },
+      "effects": { "max_mp": 15, "speed": 2, "res_water": 0.08 },
+      "desc": "MP上限 +15、速度 +2、水抗性 +8%"
+    },
+    {
+      "id": "rune_fire_ember",
+      "name_zh": "烈焰符文",
+      "element": "fire",
+      "craft_cost": { "fire_shard": 3, "stone_chunk": 2, "gold": 25 },
+      "effects": { "atk": 6, "crit_chance_bonus": 0.05, "res_fire": 0.08 },
+      "desc": "攻擊 +6、暴擊率 +5%、火抗性 +8%"
+    },
+    {
+      "id": "rune_earth_bastion",
+      "name_zh": "磐岩符文",
+      "element": "earth",
+      "craft_cost": { "earth_shard": 3, "stone_chunk": 2, "gold": 25 },
+      "effects": { "def": 5, "damage_reduction_ratio": 0.06, "res_earth": 0.08 },
+      "desc": "防禦 +5、減傷 +6%、土抗性 +8%"
+    },
+    {
+      "id": "rune_iron_edge",
+      "name_zh": "鋒銳符文",
+      "element": "physical",
+      "craft_cost": { "stone_chunk": 5, "gold": 30 },
+      "effects": { "atk": 5, "damage_bonus_ratio": 0.06 },
+      "desc": "攻擊 +5、總傷害 +6%"
+    }
+  ]
+}

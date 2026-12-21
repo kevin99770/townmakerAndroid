@@ -93,3 +93,125 @@ Background: Solid flat plain white background (#FFFFFF) for easy cutout, NO fram
 - **核心圖示（9 張）**：HP、MP、金幣、木頭、石頭、木／水／火／土材料碎片。
 
 *(合計約 29 張即可讓 MVP 視覺非常完整！等核心試玩確認後再擴充更多怪物、多等級建築與光／暗等未來屬性。)*
+
+---
+
+## 6. MVP 29 張 Google Gemini 即用提示詞清單（可分批貼上）
+
+> **使用方式**：
+> 1. 建議**依下方 6 批**貼進 Google Gemini（每次 1 批，避免同時生太多張導致畫風飄移）。
+> 2. 生圖後下載成 PNG，用去背工具移除純白（`#FFFFFF`）或純品紅（`#FF00FF`）背景，按表列檔名放入專案對應的 `assets/` 子資料夾。
+> 3. **家園／環境／磚塊**採 `3+4` 日系清爽賽璐璐＋溫和奇幻風；**魔塔牆壁／怪物**採適度沉穩奇幻 RPG 風（避免過度暗黑或寫實）。
+
+### 第 1 批：地面磚塊（3 張 → `assets/tiles/`，建議 `256 × 128 px`）
+
+- `tile_homeland_grass.png`
+  ```text
+  Create a single 2D isometric ground tile sprite (strict 2:1 dimetric diamond shape, thin bevelled dirt edge underneath). Crisp Japanese anime cel-shaded lineart with warm cozy fantasy RPG colors, light from top-left. Subject: lush warm sunlit grass meadow tile with tiny subtle tufts and two tiny clover leaves, seamless repeatable look. Pure flat solid white background (#FFFFFF), centered, nothing cropped, no text, no UI, no grid overlay.
+  ```
+- `tile_homeland_path.png`
+  ```text
+  Create a single 2D isometric ground tile sprite (strict 2:1 dimetric diamond shape, thin earth rim underneath). Crisp Japanese anime cel-shaded lineart with warm cozy fantasy RPG colors, light from top-left. Subject: charming fantasy village cobblestone walkway tile with rounded warm beige and sand-grey paving stones and tiny grass edges. Pure flat solid white background (#FFFFFF), centered, nothing cropped, no text, no UI.
+  ```
+- `tile_tower_stone.png`
+  ```text
+  Create a single 2D isometric ground tile sprite (strict 2:1 dimetric diamond shape, thin stone slab edge underneath). Semi-stylized fantasy RPG illustration with moderate moody shading (NOT overly dark, NOT photorealistic), light from top-left. Subject: ancient dungeon flagstone floor tile in cool slate grey with subtle carved grooves and mild wear. Pure flat solid white background (#FFFFFF), centered, nothing cropped, no text, no UI.
+  ```
+
+### 第 2 批：牆壁與互動物件（4 張 → `assets/tower/`，建議 `256 × 256 px`）
+
+- `tower_wall_stone.png`
+  ```text
+  Create a single 2D isometric dungeon wall block sprite (strict 2:1 diamond footprint, tall vertical stone block). Semi-stylized fantasy RPG illustration with moderate moody shading (NOT overly dark, NOT gritty), light from top-left. Subject: sturdy carved medieval stone dungeon wall block with layered slate bricks and subtle moss edge near the base. Grounded flat, bottom-center aligned, pure flat solid white background (#FFFFFF), no drop shadow outside base, no text, no UI.
+  ```
+- `tower_door_gold.png`
+  ```text
+  Create a single 2D isometric locked dungeon gate sprite (strict 2:1 diamond base footprint, aligned to isometric wall angle). Semi-stylized fantasy RPG illustration with moderate moody shading, crisp silhouette, high mobile readability, light from top-left. Subject: ornate locked golden-bronze metal dungeon door framed in stone with a glowing keyhole emblem in the center. Pure flat solid white background (#FFFFFF), centered, nothing cropped, no text, no UI.
+  ```
+- `tower_chest_closed.png`
+  ```text
+  Create a single 2D isometric treasure chest sprite (strict 2:1 diamond ground orientation, bottom-center footprint). Semi-stylized fantasy RPG illustration with moderate moody shading and warm golden highlights, light from top-left. Subject: classic closed fantasy wooden treasure chest reinforced with polished brass bands and a glowing lock clasp. Pure flat solid white background (#FFFFFF), centered, nothing cropped, no text, no UI.
+  ```
+- `tower_stairs_up.png`
+  ```text
+  Create a single 2D isometric dungeon portal / staircase sprite (strict 2:1 diamond base footprint). Semi-stylized fantasy RPG illustration with moderate moody shading and bright readable magic glow, light from top-left. Subject: carved stone spiral staircase ascending into a warm glowing cyan-gold magic doorway arch leading to the next floor. Pure flat solid white background (#FFFFFF), centered, nothing cropped, no text, no UI.
+  ```
+
+### 第 3 批：角色與四元素怪物（5 張 → `assets/characters/`，建議 `256 × 256 px`）
+
+- `char_hero.png`
+  ```text
+  Create a single 2D game character sprite for a mobile strategy RPG. View: 2.5D isometric three-quarter view facing bottom-right. Style: crisp Japanese anime cel-shaded lineart blended with warm fantasy RPG colors, high readability on mobile, light from top-left. Subject: a brave young adventurer knight wearing light blue-and-cream tunic, leather shoulder pads, small brown cape, holding a gleaming steel short sword and round wooden buckler. Full-body standing idle pose, centered, pure flat solid white background (#FFFFFF), no cast shadow outside feet, no text, no UI.
+  ```
+- `enemy_treant_wood.png`
+  ```text
+  Create a single 2D game monster sprite for a fantasy dungeon RPG. View: 2.5D isometric three-quarter view facing bottom-left. Style: semi-stylized fantasy RPG illustration with moderate moody shading and crisp silhouette (NOT overly dark, NOT gory), high mobile readability, light from top-left. Subject: a sturdy wood-elemental treant monster made of twisted dark-oak bark, glowing emerald leaf crown, and mossy vine arms. Full-body centered pose, pure flat solid white background (#FFFFFF), no text, no UI, no health bar.
+  ```
+- `enemy_slime_water.png`
+  ```text
+  Create a single 2D game monster sprite for a fantasy dungeon RPG. View: 2.5D isometric three-quarter view facing bottom-left. Style: semi-stylized fantasy RPG illustration with moderate moody shading and crisp translucent highlights, high mobile readability, light from top-left. Subject: a glossy sapphire-blue water-elemental slime creature with swirling aqua currents and a bright icy crystal core inside. Full-body centered pose, pure flat solid white background (#FFFFFF), no text, no UI, no health bar.
+  ```
+- `enemy_imp_fire.png`
+  ```text
+  Create a single 2D game monster sprite for a fantasy dungeon RPG. View: 2.5D isometric three-quarter view facing bottom-left. Style: semi-stylized fantasy RPG illustration with moderate moody shading and crisp silhouette (NOT overly dark, NOT gory), high mobile readability, light from top-left. Subject: a mischievous fire-elemental ember imp with charcoal-crimson skin, glowing amber horns, floating flame mane, and small fiery tail. Full-body centered pose, pure flat solid white background (#FFFFFF), no text, no UI, no health bar.
+  ```
+- `enemy_golem_earth.png`
+  ```text
+  Create a single 2D game monster sprite for a fantasy dungeon RPG. View: 2.5D isometric three-quarter view facing bottom-left. Style: semi-stylized fantasy RPG illustration with moderate moody shading and crisp silhouette, high mobile readability, light from top-left. Subject: a compact heavy earth-elemental sandstone golem with carved ochre stone blocks, floating pebble shoulders, and warm amber rune cracks glowing along its chest. Full-body centered pose, pure flat solid white background (#FFFFFF), no text, no UI, no health bar.
+  ```
+
+### 第 4 批：家園功能建築（4 張 → `assets/homeland/`，建議 `512 × 512 px`、`2×2` 底座）
+
+- `homeland_forge_lv1.png`
+  ```text
+  Create a single 2D isometric game building sprite for a mobile town builder RPG. View: strict 2:1 dimetric diamond ground footprint (2x2 tiles). Style: crisp Japanese anime cel-shaded lineart blended with warm cozy fantasy RPG colors (NOT dark, NOT gritty, NOT photorealistic), clean dark-brown outlines, soft warm daylight from top-left. Subject: a cozy medieval blacksmith forge cottage with stone chimney, open wooden awning, glowing orange hearth furnace, anvil, weapon rack, and small barrel. Centered, filling ~75% of frame, grounded flat, pure flat solid white background (#FFFFFF), no far drop shadow, no text, no UI.
+  ```
+- `homeland_alchemy_lv1.png`
+  ```text
+  Create a single 2D isometric game building sprite for a mobile town builder RPG. View: strict 2:1 dimetric diamond ground footprint (2x2 tiles). Style: crisp Japanese anime cel-shaded lineart blended with warm cozy fantasy RPG colors, clean dark-brown outlines, warm daylight from top-left. Subject: a whimsical cozy alchemy lab & herbalist cottage with curved tiled roof in soft teal-purple, round glass window, outdoor herb drying rack, small bubbling potion cauldron, and wooden crate of bottles. Centered, nothing cropped, pure flat solid white background (#FFFFFF), no text, no UI.
+  ```
+- `homeland_shop_lv1.png`
+  ```text
+  Create a single 2D isometric game building sprite for a mobile town builder RPG. View: strict 2:1 dimetric diamond ground footprint (2x2 tiles). Style: crisp Japanese anime cel-shaded lineart blended with warm cozy fantasy RPG colors, clean dark-brown outlines, warm daylight from top-left. Subject: a lively fantasy village merchant stall / general shop with striped cream-and-terracotta fabric awning, wooden display counter, hanging lantern, sacks of goods, and gold coin pouch sign (no readable letters). Centered, nothing cropped, pure flat solid white background (#FFFFFF), no text, no UI.
+  ```
+- `homeland_talent_monument.png`
+  ```text
+  Create a single 2D isometric game building sprite for a mobile town builder RPG. View: strict 2:1 dimetric diamond ground footprint (2x2 tiles). Style: crisp Japanese anime cel-shaded lineart blended with warm cozy fantasy RPG colors, clean dark-brown outlines, warm daylight from top-left. Subject: an enchanting carved white-stone talent monument obelisk on a circular stepped plaza with gentle glowing sky-blue and gold starlight runes etched into its pillars. Centered, nothing cropped, pure flat solid white background (#FFFFFF), no text, no UI.
+  ```
+
+### 第 5 批：家園環境設施（4 張 → `assets/homeland/`，建議 `256 × 256 px`、`1×1` 底座）
+
+- `env_spirit_tree_wood.png`
+  ```text
+  Create a single 2D isometric environment prop sprite for a fantasy town builder. View: strict 2:1 diamond base footprint (1x1 tile). Style: crisp Japanese anime cel-shaded lineart with warm fantasy RPG palette, clean dark-brown outlines, light from top-left. Subject: a lush glowing emerald spirit tree with graceful curving trunk, sparkling lime-green foliage canopy, and tiny golden floating pollen motes. Centered, full silhouette uncropped, pure flat solid white background (#FFFFFF), no text, no UI.
+  ```
+- `env_water_spring_water.png`
+  ```text
+  Create a single 2D isometric environment prop sprite for a fantasy town builder. View: strict 2:1 diamond base footprint (1x1 tile). Style: crisp Japanese anime cel-shaded lineart with warm fantasy RPG palette, clean dark-brown outlines, light from top-left. Subject: a serene crystal-blue water spirit spring fountain pool ringed with smooth pale stones and two small glowing frost-blue crystal shards. Centered, full silhouette uncropped, pure flat solid white background (#FFFFFF), no text, no UI.
+  ```
+- `env_fire_crystal_fire.png`
+  ```text
+  Create a single 2D isometric environment prop sprite for a fantasy town builder. View: strict 2:1 diamond base footprint (1x1 tile). Style: crisp Japanese anime cel-shaded lineart with warm fantasy RPG palette, clean dark-brown outlines, light from top-left. Subject: a vibrant glowing crimson-amber fire elemental crystal cluster mounted on a neat carved stone pedestal with subtle warm ember aura. Centered, full silhouette uncropped, pure flat solid white background (#FFFFFF), no text, no UI.
+  ```
+- `env_earth_pillar_earth.png`
+  ```text
+  Create a single 2D isometric environment prop sprite for a fantasy town builder. View: strict 2:1 diamond base footprint (1x1 tile). Style: crisp Japanese anime cel-shaded lineart with warm fantasy RPG palette, clean dark-brown outlines, light from top-left. Subject: a sturdy carved ochre sandstone pillar wrapped with glowing amber-brown earth crystal clusters and small base boulders. Centered, full silhouette uncropped, pure flat solid white background (#FFFFFF), no text, no UI.
+  ```
+
+### 第 6 批：核心 UI 圖示（9 張 → `assets/icons/`，建議 `128 × 128 px`）
+
+*(以下 9 張統一規格：Clean stylized fantasy RPG icon, crisp dark outlines, vibrant readable colors, subtle glossy highlight, matching warm wooden-and-gold mobile UI, centered with comfortable padding, pure flat solid white background `#FFFFFF`, NO border frame, NO text, NO numbers.)*
+
+| 檔名 | 直接貼入的 Subject 描述 |
+| :--- | :--- |
+| `icon_hp.png` | `a glossy ruby-red heart potion vial representing health points (HP)` |
+| `icon_mp.png` | `a luminous sapphire-blue teardrop mana gem representing mana points (MP)` |
+| `icon_gold.png` | `a small sparkling stack of shiny fantasy gold coins` |
+| `icon_wood_log.png` | `a neat bundle of warm brown tied timber wood logs` |
+| `icon_stone_chunk.png` | `a chunk of rough chiseled grey quarry stone ore` |
+| `icon_shard_wood.png` | `a vibrant emerald-green leaf-veined nature crystal shard` |
+| `icon_shard_water.png` | `a translucent sky-blue teardrop water elemental crystal shard` |
+| `icon_shard_fire.png` | `a blazing crimson-orange flame elemental crystal shard` |
+| `icon_shard_earth.png` | `a rugged golden-amber faceted earth elemental crystal shard` |
+
+> **小提示**：第 6 批可以一次請 Gemini 生一張單獨圖示，或是請他**在純白畫布上排成 3×3 九宮格無邊框、每個圖示留大間距**（單張品質通常更高，切圖也快）。

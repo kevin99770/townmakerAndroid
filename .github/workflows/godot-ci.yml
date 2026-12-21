@@ -44,6 +44,7 @@ jobs:
           timeout 30 godot --headless --path . --script res://tests/test_milestone1_core.gd
           timeout 30 godot --headless --path . --script res://tests/test_milestone1_mvp.gd
           timeout 30 godot --headless --path . --script res://tests/test_milestone2.gd
+          timeout 30 godot --headless --path . --script res://tests/test_milestone2_v1.gd
 
       - name: Smoke boot check
         run: timeout 30 godot --headless --path . --quit-after 3

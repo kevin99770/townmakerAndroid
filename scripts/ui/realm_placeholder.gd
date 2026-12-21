@@ -29,6 +29,7 @@ func _ready() -> void:
 	)
 	drop_resolver = DropResolverRef.new(DataDB.realm_rules)
 
+	var is_fresh_floor: bool = false
 	if GameState.realm.get("floor_state", {}).is_empty():
 		var gen := RealmGeneratorRef.new(DataDB.realm_rules, DataDB.enemies_by_id)
 		floor_state = gen.generate_floor(
@@ -36,15 +37,36 @@ func _ready() -> void:
 			int(GameState.realm.get("floor_index", 1)),
 			GameState.realm.get("env_snapshot", {})
 		)
+		floor_state["relics_applied"] = false
 		GameState.realm["floor_state"] = floor_state
 		var sc: Array = floor_state.get("start_cell", [1, 5])
 		GameState.realm["player_cell"] = [int(sc[0]), int(sc[1])]
-		SaveManager.save_game()
+		is_fresh_floor = true
 	else:
 		floor_state = GameState.realm["floor_state"]
 
 	hero_unit = GameState.build_player_combat_unit()
+	var relic_notice := ""
+	if not bool(floor_state.get("relics_applied", false)):
+		var relic_start: Dictionary = engine.apply_battle_start_relics(hero_unit)
+		floor_state["relics_applied"] = true
+		floor_state["cached_start_shield"] = int(hero_unit.get("shield", 0))
+		GameState.sync_player_after_combat(hero_unit)
+		var r_parts: PackedStringArray = []
+		if int(relic_start.get("shield_added", 0)) > 0:
+			r_parts.append("護盾 +%d" % int(relic_start["shield_added"]))
+		if int(relic_start.get("mp_recovered", 0)) > 0:
+			r_parts.append("MP +%d" % int(relic_start["mp_recovered"]))
+		if not r_parts.is_empty():
+			relic_notice = "｜遺物觸發：%s" % "、".join(r_parts)
+	elif int(floor_state.get("cached_start_shield", 0)) > 0:
+		hero_unit["shield"] = int(floor_state["cached_start_shield"])
+	if is_fresh_floor:
+		SaveManager.save_game()
+
 	_build_ui()
+	if not relic_notice.is_empty():
+		status_label.text += relic_notice
 	SceneRouter.transition_blocked.connect(_on_transition_blocked)
 	_refresh()
 
@@ -381,6 +403,7 @@ func _advance_enemies_turn_animated() -> void:
 		canvas.enemy_hop_height = 0.0
 		canvas.sync_enemy_visuals()
 
+	floor_state["cached_start_shield"] = int(hero_unit.get("shield", 0))
 	GameState.sync_player_after_combat(hero_unit)
 	SaveManager.save_game()
 

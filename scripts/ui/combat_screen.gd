@@ -2,6 +2,7 @@ extends Control
 ## 固定主塔專用：獨立回合制戰鬥畫面（共用 CombatEngine，強制無撤退、禁換裝、用道具耗 1 回合）。
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
 const DropResolverRef = preload("res://scripts/core/drop_resolver.gd")
+const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 var engine: CombatEngineRef
 var drop_resolver: DropResolverRef
@@ -39,6 +40,14 @@ func _ready() -> void:
 		str(enemy_unit.get("name_zh", "怪物")),
 		DataDB.get_element_display_name(str(enemy_unit.get("element", "physical")))
 	])
+	var relic_start: Dictionary = engine.apply_battle_start_relics(hero_unit)
+	if int(relic_start.get("shield_added", 0)) > 0 or int(relic_start.get("mp_recovered", 0)) > 0:
+		var r_parts: PackedStringArray = []
+		if int(relic_start.get("shield_added", 0)) > 0:
+			r_parts.append("護盾 +%d" % int(relic_start["shield_added"]))
+		if int(relic_start.get("mp_recovered", 0)) > 0:
+			r_parts.append("MP +%d" % int(relic_start["mp_recovered"]))
+		_append_log("遺物開戰觸發：%s" % "、".join(r_parts))
 	_refresh_ui()
 
 
@@ -103,18 +112,43 @@ func _build_ui() -> void:
 	var hero_card := PanelContainer.new()
 	hero_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.add_child(hero_card)
+	var hero_vbox := VBoxContainer.new()
+	hero_vbox.add_theme_constant_override("separation", 12)
+	hero_card.add_child(hero_vbox)
+	var hero_tex: Texture2D = SpriteLibraryRef.get_hero()
+	if hero_tex != null:
+		var hero_img := TextureRect.new()
+		hero_img.texture = hero_tex
+		hero_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		hero_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hero_img.custom_minimum_size = Vector2(0, 260)
+		hero_img.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		hero_vbox.add_child(hero_img)
 	hero_panel_label = Label.new()
-	hero_panel_label.add_theme_font_size_override("font_size", 26)
+	hero_panel_label.add_theme_font_size_override("font_size", 24)
 	hero_panel_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hero_card.add_child(hero_panel_label)
+	hero_vbox.add_child(hero_panel_label)
 
 	var enemy_card := PanelContainer.new()
 	enemy_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.add_child(enemy_card)
+	var enemy_vbox := VBoxContainer.new()
+	enemy_vbox.add_theme_constant_override("separation", 12)
+	enemy_card.add_child(enemy_vbox)
+	var e_def: Dictionary = enemy_unit.get("_def", {})
+	var e_tex: Texture2D = SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", "")))
+	if e_tex != null:
+		var enemy_img := TextureRect.new()
+		enemy_img.texture = e_tex
+		enemy_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		enemy_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		enemy_img.custom_minimum_size = Vector2(0, 260)
+		enemy_img.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		enemy_vbox.add_child(enemy_img)
 	enemy_panel_label = Label.new()
-	enemy_panel_label.add_theme_font_size_override("font_size", 26)
+	enemy_panel_label.add_theme_font_size_override("font_size", 24)
 	enemy_panel_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	enemy_card.add_child(enemy_panel_label)
+	enemy_vbox.add_child(enemy_panel_label)
 
 	var log_card := PanelContainer.new()
 	log_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -154,12 +188,16 @@ func _build_ui() -> void:
 	root.add_child(sub_row)
 
 	potion_hp_btn = Button.new()
-	potion_hp_btn.custom_minimum_size = Vector2(260, 68)
+	potion_hp_btn.custom_minimum_size = Vector2(280, 68)
+	potion_hp_btn.icon = SpriteLibraryRef.get_icon("hp")
+	potion_hp_btn.expand_icon = true
 	potion_hp_btn.pressed.connect(func() -> void: _use_potion("hp_potion_small"))
 	sub_row.add_child(potion_hp_btn)
 
 	potion_mp_btn = Button.new()
-	potion_mp_btn.custom_minimum_size = Vector2(260, 68)
+	potion_mp_btn.custom_minimum_size = Vector2(280, 68)
+	potion_mp_btn.icon = SpriteLibraryRef.get_icon("mp")
+	potion_mp_btn.expand_icon = true
 	potion_mp_btn.pressed.connect(func() -> void: _use_potion("mp_potion_small"))
 	sub_row.add_child(potion_mp_btn)
 
@@ -245,8 +283,24 @@ func _handle_victory() -> void:
 
 	var exp_gain: int = int(enemy_def.get("base_exp", 15))
 	GameState.player["exp"] = int(GameState.player.get("exp", 0)) + exp_gain
+
+	var bonus_notes: PackedStringArray = []
+	var boss_relic_id: String = str(enemy_def.get("boss_relic_id", ""))
+	if not boss_relic_id.is_empty():
+		if GameState.unlock_relic(boss_relic_id):
+			var r_def: Dictionary = DataDB.get_relic(boss_relic_id)
+			bonus_notes.append("遺物【%s】" % str(r_def.get("name_zh", boss_relic_id)))
+	var boss_rune_id: String = str(enemy_def.get("boss_rune_id", ""))
+	if not boss_rune_id.is_empty():
+		GameState.add_rune(boss_rune_id, 1)
+		var rn_def: Dictionary = DataDB.get_rune(boss_rune_id)
+		bonus_notes.append("符文【%s】×1" % str(rn_def.get("name_zh", boss_rune_id)))
+	if str(enemy_def.get("id", "")) == "boss_cavern_monarch":
+		bonus_notes.append("★ 恭喜通關固定主塔 20F！")
+
+	var extra_text: String = ("｜" + "、".join(bonus_notes)) if not bonus_notes.is_empty() else ""
 	_refresh_ui()
-	SceneRouter.finish_tower_combat(true, "擊敗【%s】！獲得 EXP +%d、戰利品 %s" % [str(enemy_unit.get("name_zh", "")), exp_gain, DataDB.format_materials(base_drops)])
+	SceneRouter.finish_tower_combat(true, "擊敗【%s】！獲得 EXP +%d、戰利品 %s%s" % [str(enemy_unit.get("name_zh", "")), exp_gain, DataDB.format_materials(base_drops), extra_text])
 
 
 func _handle_defeat() -> void:
