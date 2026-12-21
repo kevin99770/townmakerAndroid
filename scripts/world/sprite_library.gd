@@ -36,7 +36,13 @@ const ICON_SPRITES := {
 	"wood_shard": "res://assets/icons/icon_shard_wood.png",
 	"water_shard": "res://assets/icons/icon_shard_water.png",
 	"fire_shard": "res://assets/icons/icon_shard_fire.png",
-	"earth_shard": "res://assets/icons/icon_shard_earth.png"
+	"earth_shard": "res://assets/icons/icon_shard_earth.png",
+	"eq_flame_greatsword": "res://assets/icons/icon_eq_flame_greatsword.png",
+	"eq_frost_spear": "res://assets/icons/icon_eq_frost_spear.png",
+	"eq_sylvan_robe": "res://assets/icons/icon_eq_sylvan_robe.png",
+	"eq_obsidian_plate": "res://assets/icons/icon_eq_obsidian_plate.png",
+	"eq_emerald_pendant": "res://assets/icons/icon_eq_emerald_pendant.png",
+	"eq_ruby_signet": "res://assets/icons/icon_eq_ruby_signet.png"
 }
 
 static var _cache: Dictionary = {}
@@ -82,6 +88,14 @@ static func get_enemy(sprite_hint: String) -> Texture2D:
 
 static func get_icon(icon_key: String) -> Texture2D:
 	return get_texture(str(ICON_SPRITES.get(icon_key, "")))
+
+
+static func get_item_icon(item_def: Dictionary) -> Texture2D:
+	var icon_key: String = str(item_def.get("icon_key", ""))
+	if not icon_key.is_empty():
+		return get_icon(icon_key)
+	var item_id: String = str(item_def.get("id", ""))
+	return get_icon(item_id)
 
 
 static func clear_cache() -> void:

@@ -1,9 +1,10 @@
 extends Control
-## 固定主塔專用：獨立回合制戰鬥畫面（共用 CombatEngine，強制無撤退、禁換裝、用道具耗 1 回合）。
+## 固定主塔專用：獨立回合制戰鬥畫面（共用 CombatEngine，強制無撤退、禁換裝、用道具耗 1 回合、屬性打擊特效與死亡演出）。
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
 const DropResolverRef = preload("res://scripts/core/drop_resolver.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
+const CombatVFXRef = preload("res://scripts/ui/combat_vfx.gd")
 
 var engine: CombatEngineRef
 var drop_resolver: DropResolverRef
@@ -12,6 +13,7 @@ var enemy_unit: Dictionary = {}
 var combat_ctx: Dictionary = {}
 var turn_count: int = 1
 var battle_over: bool = false
+var is_animating_turn: bool = false
 var _pending_result_is_win: bool = false
 var _pending_result_notice: String = ""
 
@@ -30,6 +32,7 @@ var enemy_shield_label: Label
 var enemy_stats_label: Label
 var log_label: RichTextLabel
 var fx_layer: Control
+var vfx_layer: CombatVFXRef
 var skill_buttons: Dictionary = {}
 var potion_hp_btn: Button
 var potion_mp_btn: Button
@@ -74,7 +77,7 @@ func _notification(what: int) -> void:
 		if modal != null:
 			modal.queue_free()
 			return
-		if battle_over:
+		if battle_over and get_node_or_null("CombatResultOverlay") != null:
 			_confirm_leave_combat()
 		else:
 			_append_log("[color=#FFAB91]固定主塔戰鬥中無法撤退。[/color]")
@@ -130,7 +133,6 @@ func _build_ui() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	# 微妙頂部暈光增強景深
 	var glow := ColorRect.new()
 	glow.color = bg.color.lightened(0.14)
 	glow.modulate = Color(1, 1, 1, 0.35)
@@ -263,30 +265,36 @@ func _build_ui() -> void:
 	log_label.add_theme_font_size_override("normal_font_size", 20)
 	log_card.add_child(log_label)
 
-	# ── 行動按鈕列 ──
+	# ── 行動按鈕列（含已配置技能＋裝備自帶專屬技能） ──
+	var action_scroll := ScrollContainer.new()
+	action_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	action_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	root.add_child(action_scroll)
+
 	var action_row := HBoxContainer.new()
-	action_row.add_theme_constant_override("separation", 12)
-	root.add_child(action_row)
+	action_row.add_theme_constant_override("separation", 10)
+	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_scroll.add_child(action_row)
 
 	basic_btn = Button.new()
 	basic_btn.text = "普通攻擊\n[物理｜+4MP]"
-	basic_btn.custom_minimum_size = Vector2(180, 82)
+	basic_btn.custom_minimum_size = Vector2(168, 82)
 	basic_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	basic_btn.pressed.connect(func() -> void: _player_act({"type": "attack"}))
 	action_row.add_child(basic_btn)
 
-	for skill_id_var: Variant in GameState.player.get("unlocked_skills", []):
-		var skill_id: String = str(skill_id_var)
+	for skill_id: String in GameState.get_combat_skill_bar():
+		var sid: String = skill_id
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(180, 82)
+		btn.custom_minimum_size = Vector2(174, 82)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.pressed.connect(func() -> void: _player_act({"type": "skill", "skill_id": skill_id}))
+		btn.pressed.connect(func() -> void: _player_act({"type": "skill", "skill_id": sid}))
 		action_row.add_child(btn)
-		skill_buttons[skill_id] = btn
+		skill_buttons[sid] = btn
 
 	defend_btn = Button.new()
 	defend_btn.text = "防禦\n[減傷｜+8MP]"
-	defend_btn.custom_minimum_size = Vector2(160, 82)
+	defend_btn.custom_minimum_size = Vector2(148, 82)
 	defend_btn.pressed.connect(func() -> void: _player_act({"type": "defend"}))
 	action_row.add_child(defend_btn)
 
@@ -329,9 +337,13 @@ func _build_ui() -> void:
 	disabled_retreat.custom_minimum_size = Vector2(220, 62)
 	sub_row.add_child(disabled_retreat)
 
+	vfx_layer = CombatVFXRef.new()
+	add_child(vfx_layer)
+
 	fx_layer = Control.new()
 	fx_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx_layer.z_index = 45
 	add_child(fx_layer)
 
 
@@ -376,25 +388,73 @@ func _get_matchup_info(skill_elem: String, target_elem: String) -> Dictionary:
 	return {"tag": "", "mult": 1.0, "color": Color(1, 1, 1)}
 
 
-func _play_hit_fx(target_img: TextureRect, attacker_img: TextureRect, popup_text: String, popup_col: Color, is_crit: bool = false) -> void:
-	if not is_inside_tree():
+func _card_fx_center(img: TextureRect, fallback: Vector2) -> Vector2:
+	if img != null and img.is_inside_tree():
+		return img.get_global_rect().get_center() - fx_layer.get_global_rect().position
+	return fallback
+
+
+func _shake_screen(strength: float = 10.0, duration: float = 0.22) -> void:
+	if DisplayServer.get_name() == "headless" or root_margin == null or not is_inside_tree():
+		return
+	var tw := create_tween()
+	var steps: int = 5
+	var step_d: float = duration / float(steps)
+	for i in range(steps):
+		var decay: float = 1.0 - float(i) / float(steps)
+		var ox: float = (strength if (i % 2 == 0) else -strength) * decay
+		var oy: float = (strength * 0.4 if (i % 3 == 0) else -strength * 0.3) * decay
+		tw.tween_property(root_margin, "position", Vector2(ox, oy), step_d)
+	tw.tween_property(root_margin, "position", Vector2.ZERO, 0.04)
+
+
+func _play_hit_fx(target_img: TextureRect, attacker_img: TextureRect, elem_id: String, popup_text: String, popup_col: Color, is_crit: bool = false) -> void:
+	if not is_inside_tree() or DisplayServer.get_name() == "headless":
 		return
 	if attacker_img != null:
 		var dir: float = 1.0 if attacker_img == hero_img else -1.0
 		var orig_x: float = attacker_img.position.x
 		var lt := create_tween()
-		lt.tween_property(attacker_img, "position:x", orig_x + 22.0 * dir, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		lt.tween_property(attacker_img, "position:x", orig_x, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		lt.tween_property(attacker_img, "position:x", orig_x + 32.0 * dir, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		lt.tween_property(attacker_img, "position:x", orig_x, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	if target_img != null:
+		var fx_pos: Vector2 = _card_fx_center(target_img, Vector2(640, 320))
+		if vfx_layer != null:
+			vfx_layer.spawn_hit_effect(fx_pos, elem_id, is_crit, 1.18 if is_crit else 1.0)
 		var orig_tx: float = target_img.position.x
 		var ht := create_tween()
-		ht.tween_property(target_img, "modulate", Color(1.6, 0.45, 0.45), 0.06)
-		ht.parallel().tween_property(target_img, "position:x", orig_tx + (14.0 if is_crit else 8.0), 0.05)
-		ht.tween_property(target_img, "position:x", orig_tx - (12.0 if is_crit else 6.0), 0.06)
+		# 先亮白閃打擊幀（Hit Flash）再轉紅震動
+		ht.tween_property(target_img, "modulate", Color(2.4, 2.3, 2.0), 0.05)
+		ht.parallel().tween_property(target_img, "position:x", orig_tx + (18.0 if is_crit else 11.0), 0.05)
+		ht.tween_property(target_img, "modulate", Color(1.75, 0.40, 0.36), 0.06)
+		ht.parallel().tween_property(target_img, "position:x", orig_tx - (15.0 if is_crit else 9.0), 0.06)
+		ht.tween_property(target_img, "position:x", orig_tx + 5.0, 0.05)
 		ht.tween_property(target_img, "position:x", orig_tx, 0.06)
-		ht.parallel().tween_property(target_img, "modulate", Color(1, 1, 1), 0.14)
-		var pos: Vector2 = target_img.get_global_rect().get_center() - fx_layer.get_global_rect().position + Vector2(0, -40)
-		UIThemeHelperRef.spawn_floating_text(fx_layer, pos, popup_text, popup_col, 32 if is_crit else 26, 62.0, 0.90)
+		ht.parallel().tween_property(target_img, "modulate", Color(1, 1, 1), 0.16)
+		UIThemeHelperRef.spawn_floating_text(fx_layer, fx_pos + Vector2(0, -48), popup_text, popup_col, 34 if is_crit else 27, 68.0, 0.96)
+	_shake_screen(14.0 if is_crit else 7.5, 0.24 if is_crit else 0.16)
+
+
+func _play_defeat_animation(target_img: TextureRect) -> void:
+	if not is_inside_tree() or DisplayServer.get_name() == "headless" or target_img == null:
+		return
+	var fx_pos: Vector2 = _card_fx_center(target_img, Vector2(640, 320))
+	var elem_id: String = str(enemy_unit.get("element", "physical")) if target_img == enemy_img else "fire"
+	if vfx_layer != null:
+		vfx_layer.spawn_hit_effect(fx_pos, elem_id, true, 1.38)
+	var orig_pos: Vector2 = target_img.position
+	target_img.pivot_offset = target_img.size * 0.5
+	var dt := create_tween()
+	for i in range(4):
+		var side: float = 16.0 if (i % 2 == 0) else -16.0
+		dt.tween_property(target_img, "modulate", Color(2.5, 2.5, 2.2), 0.06)
+		dt.parallel().tween_property(target_img, "position:x", orig_pos.x + side, 0.06)
+		dt.tween_property(target_img, "modulate", Color(1.5, 0.35, 0.30), 0.06)
+		dt.parallel().tween_property(target_img, "position:x", orig_pos.x - side * 0.7, 0.06)
+	dt.tween_property(target_img, "position:y", orig_pos.y + 42.0, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	dt.parallel().tween_property(target_img, "scale", Vector2(0.84, 0.84), 0.30)
+	dt.parallel().tween_property(target_img, "modulate:a", 0.0, 0.30)
+	await dt.finished
 
 
 func _open_storage_modal() -> void:
@@ -462,7 +522,6 @@ func _open_storage_modal() -> void:
 	body.add_theme_constant_override("separation", 10)
 	scroll.add_child(body)
 
-	# 1. 藥水與消耗品（支援小／大生命與魔力藥水）
 	var p_hdr := Label.new()
 	p_hdr.text = "【藥水與消耗品】"
 	p_hdr.add_theme_font_size_override("font_size", 23)
@@ -482,14 +541,13 @@ func _open_storage_modal() -> void:
 		var use_btn := Button.new()
 		use_btn.text = "使用（耗1回合）"
 		use_btn.custom_minimum_size = Vector2(190, 46)
-		use_btn.disabled = battle_over or cnt <= 0
+		use_btn.disabled = battle_over or is_animating_turn or cnt <= 0
 		use_btn.pressed.connect(func() -> void:
 			layer.queue_free()
 			_use_potion(potion_id)
 		)
 		crow.add_child(use_btn)
 
-	# 2. 目前穿戴裝備
 	var eq_hdr := Label.new()
 	eq_hdr.text = "\n【目前穿戴裝備（戰鬥中鎖定）】"
 	eq_hdr.add_theme_font_size_override("font_size", 23)
@@ -498,21 +556,37 @@ func _open_storage_modal() -> void:
 	var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
 	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
 		var ev: Variant = equip.get(sk, null)
-		var elbl := Label.new()
-		elbl.add_theme_font_size_override("font_size", 20)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		body.add_child(row)
 		if typeof(ev) == TYPE_DICTIONARY:
 			var ed: Dictionary = ev
+			var idef: Dictionary = DataDB.get_item(str(ed.get("item_id", "")))
+			var itex: Texture2D = SpriteLibraryRef.get_item_icon(idef)
+			if itex != null:
+				var ir := TextureRect.new()
+				ir.texture = itex
+				ir.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				ir.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				ir.custom_minimum_size = Vector2(36, 36)
+				row.add_child(ir)
+			var elbl := Label.new()
+			elbl.add_theme_font_size_override("font_size", 20)
 			var rid: String = str(ed.get("rarity", "common"))
 			elbl.modulate = DataDB.get_rarity_color(rid).lightened(0.15)
-			elbl.text = "• %s：[%s] %s（詞綴 %d／符文 %d）" % [
+			var gsid: String = str(idef.get("granted_skill_id", ""))
+			var sk_note: String = ("｜技能:%s" % str(DataDB.get_skill(gsid).get("name_zh", ""))) if not gsid.is_empty() else ""
+			elbl.text = "%s：[%s] %s（詞綴 %d／符文 %d%s）" % [
 				slot_labels[sk], DataDB.get_rarity_display_name(rid), str(ed.get("name_zh", "")),
-				(ed.get("affixes", []) as Array).size(), (ed.get("socketed_runes", []) as Array).size()
+				(ed.get("affixes", []) as Array).size(), (ed.get("socketed_runes", []) as Array).size(), sk_note
 			]
+			row.add_child(elbl)
 		else:
-			elbl.text = "• %s：（空）" % slot_labels[sk]
-		body.add_child(elbl)
+			var elbl_e := Label.new()
+			elbl_e.add_theme_font_size_override("font_size", 20)
+			elbl_e.text = "• %s：（空）" % slot_labels[sk]
+			row.add_child(elbl_e)
 
-	# 3. 背包已收集裝備
 	var inv: Array = GameState.player.get("inventory_equipment", [])
 	var inv_hdr := Label.new()
 	inv_hdr.text = "\n【背包收集裝備（共 %d 件｜戰鬥中不可更換）】" % inv.size()
@@ -536,7 +610,6 @@ func _open_storage_modal() -> void:
 			]
 			body.add_child(ql)
 
-	# 4. 鑰匙、符文與材料
 	var mat_hdr := Label.new()
 	mat_hdr.text = "\n【鑰匙・符文・材料】"
 	mat_hdr.add_theme_font_size_override("font_size", 23)
@@ -562,7 +635,7 @@ func _count_total_runes() -> int:
 
 
 func _use_potion(item_id: String) -> void:
-	if battle_over:
+	if battle_over or is_animating_turn:
 		return
 	if not GameState.spend_consumable(item_id, 1):
 		AudioManager.play("error")
@@ -572,7 +645,7 @@ func _use_potion(item_id: String) -> void:
 
 
 func _player_act(action: Dictionary) -> void:
-	if battle_over:
+	if battle_over or is_animating_turn:
 		return
 	var res: Dictionary = engine.execute_action(hero_unit, enemy_unit, action, "tower")
 	if not bool(res.get("ok", false)):
@@ -580,33 +653,83 @@ func _player_act(action: Dictionary) -> void:
 		_append_log("[color=#FFAB91]無法執行：%s[/color]" % str(res.get("error", "")))
 		return
 
+	is_animating_turn = true
+	_refresh_ui()
+
 	_play_action_feedback(true, action, res)
 	_log_action_result("勇者", action, res, true)
+	_refresh_ui()
+
+	var is_crit_hit: bool = bool(res.get("damage", {}).get("is_crit", false))
+	var wait_hero_fx: float = 0.48 if is_crit_hit else 0.36
+	if DisplayServer.get_name() != "headless":
+		await get_tree().create_timer(wait_hero_fx).timeout
+		if not is_inside_tree():
+			return
 
 	if int(enemy_unit.get("hp", 0)) <= 0:
+		battle_over = true
 		_refresh_ui()
+		if DisplayServer.get_name() != "headless":
+			await _play_defeat_animation(enemy_img)
+			if not is_inside_tree():
+				return
+			await get_tree().create_timer(0.18).timeout
+			if not is_inside_tree():
+				return
+		is_animating_turn = false
 		_handle_victory()
 		return
 	if int(hero_unit.get("hp", 0)) <= 0:
+		battle_over = true
 		_refresh_ui()
+		if DisplayServer.get_name() != "headless":
+			await _play_defeat_animation(hero_img)
+			if not is_inside_tree():
+				return
+		is_animating_turn = false
 		_handle_defeat()
 		return
 
-	# 敵人回合
+	# 短暫喘息後進入怪物反擊回合
+	if DisplayServer.get_name() != "headless":
+		await get_tree().create_timer(0.24).timeout
+		if not is_inside_tree():
+			return
+
 	var e_res: Dictionary = engine.execute_action(enemy_unit, hero_unit, {"type": "attack"}, "tower")
 	_play_action_feedback(false, {"type": "attack"}, e_res)
 	_log_action_result(str(enemy_unit.get("name_zh", "敵人")), {"type": "attack"}, e_res, false)
+	_refresh_ui()
+
+	if DisplayServer.get_name() != "headless":
+		await get_tree().create_timer(0.36).timeout
+		if not is_inside_tree():
+			return
 
 	if int(enemy_unit.get("hp", 0)) <= 0:
+		battle_over = true
 		_refresh_ui()
+		if DisplayServer.get_name() != "headless":
+			await _play_defeat_animation(enemy_img)
+			if not is_inside_tree():
+				return
+		is_animating_turn = false
 		_handle_victory()
 		return
 	if int(hero_unit.get("hp", 0)) <= 0:
+		battle_over = true
 		_refresh_ui()
+		if DisplayServer.get_name() != "headless":
+			await _play_defeat_animation(hero_img)
+			if not is_inside_tree():
+				return
+		is_animating_turn = false
 		_handle_defeat()
 		return
 
 	turn_count += 1
+	is_animating_turn = false
 	GameState.sync_player_after_combat(hero_unit)
 	_refresh_ui()
 
@@ -614,42 +737,63 @@ func _player_act(action: Dictionary) -> void:
 func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -> void:
 	if bool(res.get("skipped_by_freeze", false)):
 		AudioManager.play("error")
+		var frozen_target: TextureRect = hero_img if is_hero else enemy_img
+		if DisplayServer.get_name() != "headless" and frozen_target != null:
+			var fpos: Vector2 = _card_fx_center(frozen_target, Vector2(500, 300))
+			if vfx_layer != null:
+				vfx_layer.spawn_hit_effect(fpos, "water", false, 0.9)
+			UIThemeHelperRef.spawn_floating_text(fx_layer, fpos + Vector2(0, -40), "冰凍跳過!", Color(0.60, 0.90, 1.0), 25)
 		return
 	var atype: String = str(action.get("type", ""))
 	if atype == "attack":
 		var dmg_info: Dictionary = res.get("damage", {})
 		var dmg: int = int(dmg_info.get("final_damage", 0))
 		var is_crit: bool = bool(dmg_info.get("is_crit", false))
+		var atk_elem: String = "physical" if is_hero else str(enemy_unit.get("element", "physical"))
 		AudioManager.play("crit" if is_crit else "hit")
 		var label_txt: String = ("暴擊 -%d!" % dmg) if is_crit else ("-%d" % dmg)
 		var col: Color = Color(1.0, 0.88, 0.30) if is_crit else (Color(1.0, 0.96, 0.85) if is_hero else Color(1.0, 0.45, 0.42))
-		_play_hit_fx(enemy_img if is_hero else hero_img, hero_img if is_hero else enemy_img, label_txt, col, is_crit)
+		_play_hit_fx(enemy_img if is_hero else hero_img, hero_img if is_hero else enemy_img, atk_elem, label_txt, col, is_crit)
 	elif atype == "skill":
-		if res.has("shield_added"):
-			AudioManager.play("skill")
-			var pos: Vector2 = hero_img.get_global_rect().get_center() - fx_layer.get_global_rect().position + Vector2(0, -36) if hero_img != null else Vector2(400, 300)
-			UIThemeHelperRef.spawn_floating_text(fx_layer, pos, "護盾 +%d" % int(res["shield_added"]), Color(0.55, 0.88, 1.0), 26)
+		var sk_elem: String = str(res.get("skill_element", DataDB.get_skill(str(action.get("skill_id", ""))).get("element", "physical")))
+		var restored_hp: int = int(res.get("restored_hp", 0))
+		if restored_hp > 0 or res.has("shield_added"):
+			AudioManager.play("heal" if restored_hp > 0 else "skill")
+			if DisplayServer.get_name() != "headless":
+				var pos: Vector2 = _card_fx_center(hero_img, Vector2(400, 300))
+				if vfx_layer != null:
+					vfx_layer.spawn_hit_effect(pos, "heal" if restored_hp > 0 else "shield", false, 1.05)
+				if restored_hp > 0:
+					UIThemeHelperRef.spawn_floating_text(fx_layer, pos + Vector2(0, -48), "+%d HP" % restored_hp, Color(0.45, 0.98, 0.65), 28)
+				if int(res.get("shield_added", 0)) > 0:
+					UIThemeHelperRef.spawn_floating_text(fx_layer, pos + Vector2(0, -14 if restored_hp > 0 else -42), "護盾 +%d" % int(res["shield_added"]), Color(0.55, 0.88, 1.0), 25)
 		else:
 			var sd: Dictionary = res.get("damage", {})
 			var sdmg: int = int(sd.get("final_damage", 0))
 			var s_crit: bool = bool(sd.get("is_crit", false))
 			AudioManager.play("crit" if s_crit else "skill")
 			var mult: float = float(sd.get("matchup_multiplier", 1.0))
-			var txt: String = ("暴擊 -%d!" % sdmg) if s_crit else (("克制 -%d" % sdmg) if mult > 1.05 else ("-%d" % sdmg))
-			_play_hit_fx(enemy_img, hero_img, txt, Color(1.0, 0.88, 0.30) if s_crit else Color(0.68, 1.0, 0.62) if mult > 1.05 else Color(1.0, 0.82, 0.48), s_crit)
+			var bonus_tag: String = " 追擊!" if res.has("bonus_vs_status_triggered") else ""
+			var txt: String = ("暴擊 -%d!%s" % [sdmg, bonus_tag]) if s_crit else (("克制 -%d%s" % [sdmg, bonus_tag]) if mult > 1.05 else ("-%d%s" % [sdmg, bonus_tag]))
+			var pcol: Color = Color(1.0, 0.88, 0.30) if s_crit else (Color(0.68, 1.0, 0.62) if mult > 1.05 else Color(1.0, 0.82, 0.48))
+			_play_hit_fx(enemy_img, hero_img, sk_elem, txt, pcol, s_crit)
 	elif atype == "defend":
 		AudioManager.play("tap")
-		if hero_img != null:
-			var dpos: Vector2 = hero_img.get_global_rect().get_center() - fx_layer.get_global_rect().position + Vector2(0, -32)
-			UIThemeHelperRef.spawn_floating_text(fx_layer, dpos, "防禦 +%dMP" % int(res.get("mp_recovered", 0)), Color(0.75, 0.88, 1.0), 22)
+		if DisplayServer.get_name() != "headless" and hero_img != null:
+			var dpos: Vector2 = _card_fx_center(hero_img, Vector2(400, 300))
+			if vfx_layer != null:
+				vfx_layer.spawn_hit_effect(dpos, "shield", false, 0.72)
+			UIThemeHelperRef.spawn_floating_text(fx_layer, dpos + Vector2(0, -32), "防禦 +%dMP" % int(res.get("mp_recovered", 0)), Color(0.75, 0.88, 1.0), 23)
 	elif atype == "item":
 		AudioManager.play("heal")
-		if hero_img != null:
-			var hpos: Vector2 = hero_img.get_global_rect().get_center() - fx_layer.get_global_rect().position + Vector2(0, -36)
+		if DisplayServer.get_name() != "headless" and hero_img != null:
+			var hpos: Vector2 = _card_fx_center(hero_img, Vector2(400, 300))
 			var hp_r: int = int(res.get("restored_hp", 0))
 			var mp_r: int = int(res.get("restored_mp", 0))
+			if vfx_layer != null:
+				vfx_layer.spawn_hit_effect(hpos, "heal" if hp_r > 0 else "water", false, 0.90)
 			var htxt: String = ("+%d HP" % hp_r) if hp_r > 0 else ("+%d MP" % mp_r)
-			UIThemeHelperRef.spawn_floating_text(fx_layer, hpos, htxt, Color(0.45, 0.98, 0.65) if hp_r > 0 else Color(0.45, 0.80, 1.0), 26)
+			UIThemeHelperRef.spawn_floating_text(fx_layer, hpos + Vector2(0, -42), htxt, Color(0.45, 0.98, 0.65) if hp_r > 0 else Color(0.45, 0.80, 1.0), 27)
 
 
 func _handle_victory() -> void:
@@ -670,7 +814,6 @@ func _handle_victory() -> void:
 			GameState.add_material(iid, amt)
 			base_drops[iid] = amt
 
-	# 主塔給予對應元素 1 個保底碎片，避免初期卡關
 	var elem_map: Dictionary = DataDB.realm_rules.get("reverse_drop", {}).get("element_material_map", {})
 	var elem_mat: String = str(elem_map.get(str(enemy_unit.get("element", "")), ""))
 	if not elem_mat.is_empty():
@@ -829,14 +972,21 @@ func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary,
 			])
 		"skill":
 			var sk: Dictionary = DataDB.get_skill(str(action.get("skill_id", "")))
-			if res.has("shield_added"):
-				_append_log("[color=#80DEEA]%s 施放【%s】，獲得護盾 +%d[/color]" % [actor_name, str(sk.get("name_zh", "")), int(res["shield_added"])])
+			var restored_hp: int = int(res.get("restored_hp", 0))
+			if restored_hp > 0 or res.has("shield_added"):
+				var parts: PackedStringArray = []
+				if restored_hp > 0:
+					parts.append("回復 %d HP" % restored_hp)
+				if int(res.get("shield_added", 0)) > 0:
+					parts.append("獲得護盾 +%d" % int(res["shield_added"]))
+				_append_log("[color=#80DEEA]%s 施放【%s】，%s[/color]" % [actor_name, str(sk.get("name_zh", "")), "並".join(parts)])
 			else:
 				var sd: Dictionary = res.get("damage", {})
 				var mult: float = float(sd.get("matchup_multiplier", 1.0))
 				var s_hex: String = "#FFD54F" if bool(sd.get("is_crit", false)) else ("#A5D6A7" if mult > 1.05 else "#FFCC80")
-				_append_log("[color=%s]%s 施放【%s】造成 %d 傷（克制 ×%.2f）[/color]" % [
-					s_hex, actor_name, str(sk.get("name_zh", "")), int(sd.get("final_damage", 0)), mult
+				var bonus_txt: String = "（狀態追擊!）" if res.has("bonus_vs_status_triggered") else ""
+				_append_log("[color=%s]%s 施放【%s】%s造成 %d 傷（克制 ×%.2f）[/color]" % [
+					s_hex, actor_name, str(sk.get("name_zh", "")), bonus_txt, int(sd.get("final_damage", 0)), mult
 				])
 		"defend":
 			_append_log("[color=#B0BEC5]%s 進入防禦架勢（本回合減傷、MP +%d）[/color]" % [actor_name, int(res.get("mp_recovered", 0))])
@@ -900,6 +1050,7 @@ func _refresh_ui() -> void:
 	]
 
 	var cds: Dictionary = hero_unit.get("cooldowns", {})
+	var locked: bool = battle_over or is_animating_turn
 	for skill_id: String in skill_buttons.keys():
 		var sk: Dictionary = DataDB.get_skill(skill_id)
 		var btn: Button = skill_buttons[skill_id]
@@ -907,17 +1058,19 @@ func _refresh_ui() -> void:
 		var mp_cost: int = int(sk.get("mp_cost", 0))
 		var sk_elem: String = str(sk.get("element", "physical"))
 		var el_name: String = DataDB.get_element_display_name(sk_elem)
+		var is_eq_sk: bool = str(sk.get("source_type", "base")) == "equipment"
+		var prefix: String = "★" if is_eq_sk else ""
 		var is_self: bool = str(sk.get("target", "enemy")) == "self"
-		var matchup: Dictionary = {"tag": "", "color": Color(1, 1, 1)} if is_self else _get_matchup_info(sk_elem, elem_id)
+		var matchup: Dictionary = {"tag": "", "color": Color(1.0, 0.90, 0.55) if is_eq_sk else Color(1, 1, 1)} if is_self else _get_matchup_info(sk_elem, elem_id)
 		var tag_str: String = (" " + str(matchup["tag"])) if not str(matchup["tag"]).is_empty() else ""
 		if cd_left > 0:
-			btn.text = "%s\n[%s｜CD:%d]" % [str(sk.get("name_zh", "")), el_name, cd_left]
+			btn.text = "%s%s\n[%s｜CD:%d]" % [prefix, str(sk.get("name_zh", "")), el_name, cd_left]
 			btn.disabled = true
 			btn.modulate = Color(0.76, 0.76, 0.80)
 		else:
-			btn.text = "%s\n[%s｜MP:%d]%s" % [str(sk.get("name_zh", "")), el_name, mp_cost, tag_str]
-			btn.disabled = battle_over or int(hero_unit["mp"]) < mp_cost
-			btn.modulate = matchup["color"] if not btn.disabled else Color(0.76, 0.76, 0.80)
+			btn.text = "%s%s\n[%s｜MP:%d]%s" % [prefix, str(sk.get("name_zh", "")), el_name, mp_cost, tag_str]
+			btn.disabled = locked or int(hero_unit["mp"]) < mp_cost
+			btn.modulate = (matchup["color"] if not is_eq_sk or str(matchup["tag"]).contains("克") else Color(1.0, 0.92, 0.58)) if not btn.disabled else Color(0.76, 0.76, 0.80)
 
 	var cons: Dictionary = GameState.player.get("consumables", {})
 	var hp_cnt: int = int(cons.get("hp_potion_small", 0))
@@ -925,8 +1078,8 @@ func _refresh_ui() -> void:
 	var hp_l_cnt: int = int(cons.get("hp_potion_large", 0))
 	var mp_l_cnt: int = int(cons.get("mp_potion_large", 0))
 	potion_hp_btn.text = "生命藥水(%d)%s" % [hp_cnt, (" 大×%d" % hp_l_cnt) if hp_l_cnt > 0 else ""]
-	potion_hp_btn.disabled = battle_over or hp_cnt <= 0
+	potion_hp_btn.disabled = locked or hp_cnt <= 0
 	potion_mp_btn.text = "魔力藥水(%d)%s" % [mp_cnt, (" 大×%d" % mp_l_cnt) if mp_l_cnt > 0 else ""]
-	potion_mp_btn.disabled = battle_over or mp_cnt <= 0
-	basic_btn.disabled = battle_over
-	defend_btn.disabled = battle_over
+	potion_mp_btn.disabled = locked or mp_cnt <= 0
+	basic_btn.disabled = locked
+	defend_btn.disabled = locked

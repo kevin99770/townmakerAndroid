@@ -175,7 +175,14 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 
 			var target_mode: String = str(skill_def.get("target", "enemy"))
 			var status_info: Variant = skill_def.get("apply_status", null)
+			result["skill_element"] = str(skill_def.get("element", "physical"))
 			if target_mode == "self":
+				var heal_amt: int = int(skill_def.get("heal_hp", 0))
+				if heal_amt > 0:
+					var hp_before: int = int(actor.get("hp", 0))
+					var max_hp_v: int = int(actor.get("max_hp", 120))
+					actor["hp"] = min(max_hp_v, hp_before + heal_amt)
+					result["restored_hp"] = int(actor["hp"]) - hp_before
 				var shield_amt: int = int(skill_def.get("shield_amount", 0))
 				if typeof(status_info) == TYPE_DICTIONARY:
 					var st: Dictionary = status_info
@@ -186,6 +193,13 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 			else:
 				var s_elem: String = str(skill_def.get("element", "physical"))
 				var s_mult: float = float(skill_def.get("damage_multiplier", 1.0))
+				var bonus_vs: Variant = skill_def.get("bonus_vs_status", null)
+				if typeof(bonus_vs) == TYPE_DICTIONARY:
+					var bv_dict: Dictionary = bonus_vs
+					var req_st: String = str(bv_dict.get("id", ""))
+					if not req_st.is_empty() and status_system.has_status(target, req_st):
+						s_mult += float(bv_dict.get("extra_multiplier", 0.0))
+						result["bonus_vs_status_triggered"] = req_st
 				var s_crit: bool = _roll_crit(actor, target)
 				var s_calc: Dictionary = calculate_damage(actor, target, s_elem, s_mult, s_crit, bool(target.get("is_guarding", false)))
 				var s_hit: Dictionary = status_system.apply_damage_with_shield(target, int(s_calc["final_damage"]))

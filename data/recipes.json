@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "家園鐵匠鋪、煉金屋與商店交易配方範本",
+  "description": "家園鐵匠鋪、煉金屋與商店交易配方範本（含 6 件進階與技能裝備鍛造）",
   "forge": {
     "craft_recipes": [
       {
@@ -20,6 +20,42 @@
         "name_zh": "鍛造古銅戒（隨機詞綴）",
         "base_item_id": "copper_ring",
         "cost": { "fire_shard": 1, "water_shard": 1, "gold": 35 }
+      },
+      {
+        "id": "craft_flame_gs",
+        "name_zh": "鍛造熾焰大劍（附技能：烈陽爆裂）",
+        "base_item_id": "flame_greatsword",
+        "cost": { "stone_chunk": 10, "fire_shard": 4, "gold": 75 }
+      },
+      {
+        "id": "craft_frost_spear",
+        "name_zh": "鍛造霜潮長槍（附技能：冰晶貫刺）",
+        "base_item_id": "frost_spear",
+        "cost": { "wood_log": 8, "water_shard": 4, "gold": 75 }
+      },
+      {
+        "id": "craft_sylvan_robe",
+        "name_zh": "縫製森語法袍（附技能：翡翠生機）",
+        "base_item_id": "sylvan_robe",
+        "cost": { "wood_log": 10, "wood_shard": 4, "gold": 70 }
+      },
+      {
+        "id": "craft_obsidian_plate",
+        "name_zh": "鍛造黑曜重甲（附技能：震嶽重砸）",
+        "base_item_id": "obsidian_plate",
+        "cost": { "stone_chunk": 12, "earth_shard": 4, "gold": 80 }
+      },
+      {
+        "id": "craft_emerald_pendant",
+        "name_zh": "雕琢翡翠護符（HP/MP 飾品）",
+        "base_item_id": "emerald_pendant",
+        "cost": { "wood_shard": 2, "water_shard": 2, "gold": 55 }
+      },
+      {
+        "id": "craft_ruby_signet",
+        "name_zh": "鑄造紅玉徽戒（攻速飾品）",
+        "base_item_id": "ruby_signet",
+        "cost": { "fire_shard": 2, "earth_shard": 2, "gold": 55 }
       }
     ],
     "reroll_cost": { "gold": 30, "stone_chunk": 3 }

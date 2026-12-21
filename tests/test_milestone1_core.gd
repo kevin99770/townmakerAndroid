@@ -12,7 +12,7 @@ func _init() -> void:
 func _run_all() -> void:
 	var data_db: Node = root.get_node_or_null("DataDB")
 	_assert_true(data_db != null and data_db.is_loaded, "DataDB 應成功載入全部 8 份 JSON（含 skills.json）")
-	_assert_eq(data_db.skills_by_id.size(), 5, "技能範本數量應為 5")
+	_assert_true(data_db.skills_by_id.size() >= 5, "技能範本數量應至少為 5（目前 %d）" % data_db.skills_by_id.size())
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261220

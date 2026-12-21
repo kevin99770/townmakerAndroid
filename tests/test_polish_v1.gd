@@ -127,6 +127,55 @@ func _run_all() -> void:
 	var icon_tex: Texture2D = load("res://assets/icons/app_icon.png")
 	_assert_true(icon_tex != null, "自製應用程式圖示 app_icon.png 應可成功匯入與載入")
 
+	# 8. v0.6.0 怪物／裝備／傳說／技能／圖示與裝備專屬技能驗證
+	_assert_eq(data_db.enemies_by_id.size(), 16, "怪物總數應為 16 種")
+	for eid_k: Variant in data_db.enemies_by_id.keys():
+		var e_def: Dictionary = data_db.enemies_by_id[eid_k]
+		var hint: String = str(e_def.get("sprite_hint", ""))
+		var e_tex: Texture2D = load("res://assets/characters/%s.png" % hint)
+		_assert_true(e_tex != null, "怪物 %s 的立繪 %s.png 應可載入" % [str(eid_k), hint])
+
+	_assert_eq((data_db.affixes_data.get("equipment_bases", []) as Array).size(), 11, "裝備底材應為 11 件")
+	_assert_eq((data_db.affixes_data.get("uniques", []) as Array).size(), 6, "傳說裝備應為 6 件")
+	_assert_eq((data_db.affixes_data.get("affixes", []) as Array).size(), 14, "裝備詞綴池應為 14 種")
+	_assert_eq(data_db.skills_by_id.size(), 9, "技能總數應為 9 招（5 基礎＋4 裝備專屬）")
+
+	for eq_icon_name: String in [
+		"icon_eq_flame_greatsword", "icon_eq_frost_spear", "icon_eq_sylvan_robe",
+		"icon_eq_obsidian_plate", "icon_eq_emerald_pendant", "icon_eq_ruby_signet"
+	]:
+		var eq_tex: Texture2D = load("res://assets/icons/%s.png" % eq_icon_name)
+		_assert_true(eq_tex != null, "裝備圖示 %s.png 應可載入" % eq_icon_name)
+
+	# 裝備專屬技能解鎖與戰鬥技能列測試
+	game_state.reset_new_game()
+	_assert_true(not game_state.is_skill_unlocked("solar_burst"), "未穿戴熾焰大劍時不應解鎖烈陽爆裂")
+	game_state.player["equipment"]["weapon"] = {"item_id": "flame_greatsword", "name_zh": "熾焰大劍", "rarity": "rare", "affixes": []}
+	game_state.player["equipment"]["armor"] = {"item_id": "sylvan_robe", "name_zh": "森語法袍", "rarity": "rare", "affixes": []}
+	_assert_true(game_state.is_skill_unlocked("solar_burst"), "穿戴熾焰大劍應解鎖烈陽爆裂")
+	_assert_true(game_state.is_skill_unlocked("emerald_bloom"), "穿戴森語法袍應解鎖翡翠生機")
+	var bar: Array[String] = game_state.get_combat_skill_bar()
+	_assert_true(bar.has("solar_burst") and bar.has("emerald_bloom"), "戰鬥技能列應自動納入穿戴裝備賦予的專屬技能")
+
+	# CombatEngine 狀態追擊增傷 (solar_burst) 與治療護盾技 (emerald_bloom) 測試
+	var CombatEngineRef: GDScript = load("res://scripts/core/combat_engine.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var eng: RefCounted = CombatEngineRef.new(data_db.elements_raw, data_db.statuses_by_id, data_db.combat_balance, data_db.skills_by_id, data_db.items_by_id, rng)
+	var hero_t: Dictionary = {"hp": 60, "max_hp": 120, "mp": 60, "max_mp": 60, "atk": 30, "def": 6, "speed": 12, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var bloom_res: Dictionary = eng.execute_action(hero_t, {}, {"type": "skill", "skill_id": "emerald_bloom"}, "tower")
+	_assert_true(bool(bloom_res.get("ok", false)), "翡翠生機應可成功施放")
+	_assert_eq(int(bloom_res.get("restored_hp", 0)), 48, "翡翠生機應回復 48 HP")
+	_assert_eq(int(hero_t["shield"]), 18, "翡翠生機應賦予 18 護盾")
+
+	var burning_enemy: Dictionary = {"hp": 200, "max_hp": 200, "atk": 10, "def": 5, "element": "wood", "resistances": {}, "statuses": {"burn": {"stacks": 1, "duration": 2, "tick_damage": 5}}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var solar_res: Dictionary = eng.execute_action(hero_t, burning_enemy, {"type": "skill", "skill_id": "solar_burst"}, "tower")
+	_assert_true(bool(solar_res.get("ok", false)), "烈陽爆裂應可成功施放")
+	_assert_eq(str(solar_res.get("bonus_vs_status_triggered", "")), "burn", "烈陽爆裂對燃燒敵人應觸發 burn 狀態追擊")
+
+	var vfx_scr: Script = load("res://scripts/ui/combat_vfx.gd")
+	_assert_true(vfx_scr != null, "CombatVFX 腳本應可正確載入")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "基礎材料、元素碎片、消耗品與裝備基底範本",
+  "description": "基礎材料、元素碎片、消耗品與裝備基底範本（含 6 件進階與專屬技能裝備）",
   "items": [
     {
       "id": "gold",
@@ -132,6 +132,70 @@
       "slot": "accessory",
       "element": "physical",
       "base_stats": { "max_hp": 12 },
+      "stackable": false
+    },
+    {
+      "id": "flame_greatsword",
+      "name_zh": "熾焰大劍",
+      "category": "equipment",
+      "slot": "weapon",
+      "element": "fire",
+      "base_stats": { "atk": 20, "crit_chance_bonus": 0.05 },
+      "granted_skill_id": "solar_burst",
+      "icon_key": "eq_flame_greatsword",
+      "stackable": false
+    },
+    {
+      "id": "frost_spear",
+      "name_zh": "霜潮長槍",
+      "category": "equipment",
+      "slot": "weapon",
+      "element": "water",
+      "base_stats": { "atk": 17, "speed": 3 },
+      "granted_skill_id": "glacier_lance",
+      "icon_key": "eq_frost_spear",
+      "stackable": false
+    },
+    {
+      "id": "sylvan_robe",
+      "name_zh": "森語法袍",
+      "category": "equipment",
+      "slot": "armor",
+      "element": "wood",
+      "base_stats": { "def": 6, "max_hp": 35, "max_mp": 30 },
+      "granted_skill_id": "emerald_bloom",
+      "icon_key": "eq_sylvan_robe",
+      "stackable": false
+    },
+    {
+      "id": "obsidian_plate",
+      "name_zh": "黑曜重甲",
+      "category": "equipment",
+      "slot": "armor",
+      "element": "earth",
+      "base_stats": { "def": 13, "max_hp": 65 },
+      "granted_skill_id": "quake_slam",
+      "icon_key": "eq_obsidian_plate",
+      "stackable": false
+    },
+    {
+      "id": "emerald_pendant",
+      "name_zh": "翡翠護符",
+      "category": "equipment",
+      "slot": "accessory",
+      "element": "wood",
+      "base_stats": { "max_hp": 24, "max_mp": 18 },
+      "icon_key": "eq_emerald_pendant",
+      "stackable": false
+    },
+    {
+      "id": "ruby_signet",
+      "name_zh": "紅玉徽戒",
+      "category": "equipment",
+      "slot": "accessory",
+      "element": "fire",
+      "base_stats": { "atk": 6, "speed": 2 },
+      "icon_key": "eq_ruby_signet",
       "stackable": false
     }
   ]

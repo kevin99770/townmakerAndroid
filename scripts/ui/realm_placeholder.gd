@@ -7,6 +7,7 @@ const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
 const RealmGeneratorRef = preload("res://scripts/core/realm_generator.gd")
 const RealmCanvasRef = preload("res://scripts/world/realm_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
+const CombatVFXRef = preload("res://scripts/ui/combat_vfx.gd")
 
 const STEP_DURATION: float = 0.15
 const ENEMY_STEP_DURATION: float = 0.13
@@ -14,6 +15,7 @@ const ENEMY_STEP_DURATION: float = 0.13
 var root_margin: MarginContainer
 var canvas: RealmCanvasRef
 var fx_layer: Control
+var vfx_layer: CombatVFXRef
 var info_label: Label
 var status_label: Label
 var hp_bar: ProgressBar
@@ -176,41 +178,50 @@ func _build_ui() -> void:
 	info_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side_vbox.add_child(info_label)
 
+	var action_scroll := ScrollContainer.new()
+	action_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	action_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	root.add_child(action_scroll)
+
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 10)
-	root.add_child(action_row)
+	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_scroll.add_child(action_row)
 
-	for skill_id_var: Variant in GameState.player.get("unlocked_skills", []):
-		var skill_id: String = str(skill_id_var)
-		var sk: Dictionary = DataDB.get_skill(skill_id)
+	for skill_id: String in GameState.get_combat_skill_bar():
+		var sid: String = skill_id
+		var sk: Dictionary = DataDB.get_skill(sid)
+		var is_eq: bool = str(sk.get("source_type", "base")) == "equipment"
 		var btn := Button.new()
-		btn.text = "%s (MP:%d)" % [str(sk.get("name_zh", skill_id)), int(sk.get("mp_cost", 0))]
-		btn.custom_minimum_size = Vector2(180, 58)
+		btn.text = "%s%s (MP:%d)" % ["★" if is_eq else "", str(sk.get("name_zh", sid)), int(sk.get("mp_cost", 0))]
+		btn.custom_minimum_size = Vector2(174, 58)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.pressed.connect(func() -> void: _cast_quick_skill(skill_id))
+		if is_eq:
+			btn.modulate = Color(1.0, 0.92, 0.58)
+		btn.pressed.connect(func() -> void: _cast_quick_skill(sid))
 		action_row.add_child(btn)
 
 	var def_btn := Button.new()
 	def_btn.text = "防禦 (+8MP)"
-	def_btn.custom_minimum_size = Vector2(150, 58)
+	def_btn.custom_minimum_size = Vector2(146, 58)
 	def_btn.pressed.connect(func() -> void: _perform_turn_action({"type": "defend"}, null))
 	action_row.add_child(def_btn)
 
 	var hp_btn := Button.new()
 	hp_btn.text = "HP藥(耗1T)"
-	hp_btn.custom_minimum_size = Vector2(142, 58)
+	hp_btn.custom_minimum_size = Vector2(138, 58)
 	hp_btn.pressed.connect(func() -> void: _drink_potion("hp_potion_small"))
 	action_row.add_child(hp_btn)
 
 	var mp_btn := Button.new()
 	mp_btn.text = "MP藥(耗1T)"
-	mp_btn.custom_minimum_size = Vector2(142, 58)
+	mp_btn.custom_minimum_size = Vector2(138, 58)
 	mp_btn.pressed.connect(func() -> void: _drink_potion("mp_potion_small"))
 	action_row.add_child(mp_btn)
 
 	var storage_btn := Button.new()
 	storage_btn.text = "儲物空間"
-	storage_btn.custom_minimum_size = Vector2(138, 58)
+	storage_btn.custom_minimum_size = Vector2(132, 58)
 	storage_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		_open_storage_modal()
@@ -223,9 +234,13 @@ func _build_ui() -> void:
 	status_label.text = "點擊地板移動；點遠處怪物檢視逆向掉落情資；相鄰點擊開打！抵達「出口」帶出 100% 戰利品。"
 	root.add_child(status_label)
 
+	vfx_layer = CombatVFXRef.new()
+	add_child(vfx_layer)
+
 	fx_layer = Control.new()
 	fx_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx_layer.z_index = 45
 	add_child(fx_layer)
 
 
@@ -728,10 +743,22 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		var dmg_info: Dictionary = res.get("damage", {})
 		var dmg_amt: int = int(dmg_info.get("final_damage", 0))
 		var is_crit: bool = bool(dmg_info.get("is_crit", false))
+		var fx_elem: String = str(res.get("skill_element", "physical")) if str(action.get("type", "")) == "skill" else "physical"
 		AudioManager.play("crit" if is_crit else ("skill" if str(action.get("type", "")) == "skill" else "hit"))
-		_spawn_cell_popup(ec, ("暴擊 -%d!" % dmg_amt) if is_crit else ("-%d" % dmg_amt), Color(1.0, 0.88, 0.30) if is_crit else Color(1.0, 0.95, 0.82), 27 if is_crit else 23)
-		msg = "對[%s]%s 造成 %d 傷害！" % [DataDB.get_element_display_name(str(e.get("empowered_element", "physical"))), str(e.get("name_zh", "")), dmg_amt]
+		if DisplayServer.get_name() != "headless" and vfx_layer != null:
+			var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+			vfx_layer.spawn_hit_effect(e_px, fx_elem, is_crit, 0.92 if is_crit else 0.72)
+		var bonus_tag: String = " 追擊!" if res.has("bonus_vs_status_triggered") else ""
+		_spawn_cell_popup(ec, ("暴擊 -%d!%s" % [dmg_amt, bonus_tag]) if is_crit else ("-%d%s" % [dmg_amt, bonus_tag]), Color(1.0, 0.88, 0.30) if is_crit else Color(1.0, 0.95, 0.82), 27 if is_crit else 23)
+		msg = "對[%s]%s%s 造成 %d 傷害！" % [DataDB.get_element_display_name(str(e.get("empowered_element", "physical"))), str(e.get("name_zh", "")), bonus_tag, dmg_amt]
 		if int(e.get("hp", 0)) <= 0:
+			if DisplayServer.get_name() != "headless":
+				if vfx_layer != null:
+					var ko_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+					vfx_layer.spawn_hit_effect(ko_px, str(e.get("empowered_element", "fire")), true, 1.05)
+				await get_tree().create_timer(0.32).timeout
+				if not is_inside_tree():
+					return
 			e["alive"] = false
 			var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
 			var emp_elem: String = str(e.get("empowered_element", e.get("element", "wood")))
@@ -756,14 +783,25 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				_spawn_cell_popup(_get_player_cell(), "升級 Lv.%d!" % int(lv_res["new_level"]), Color(1.0, 0.90, 0.32), 28)
 				lv_note = " ★升級 Lv.%d(全回復!)" % int(lv_res["new_level"])
 			msg += " 擊殺！EXP+%d、逆向掉落 %s %s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, lv_note]
-	elif res.has("shield_added"):
-		AudioManager.play("skill")
-		_spawn_cell_popup(_get_player_cell(), "護盾 +%d" % int(res["shield_added"]), Color(0.55, 0.88, 1.0))
-		msg = "獲得護盾 +%d！" % int(res["shield_added"])
+	elif int(res.get("restored_hp", 0)) > 0 or res.has("shield_added"):
+		var hp_s: int = int(res.get("restored_hp", 0))
+		var sh_s: int = int(res.get("shield_added", 0))
+		AudioManager.play("heal" if hp_s > 0 else "skill")
+		if DisplayServer.get_name() != "headless" and vfx_layer != null:
+			var h_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(_get_player_cell().x), float(_get_player_cell().y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+			vfx_layer.spawn_hit_effect(h_px, "heal" if hp_s > 0 else "shield", false, 0.85)
+		if hp_s > 0:
+			_spawn_cell_popup(_get_player_cell(), "+%d HP" % hp_s, Color(0.45, 0.98, 0.65))
+		if sh_s > 0:
+			_spawn_cell_popup(_get_player_cell(), "護盾 +%d" % sh_s, Color(0.55, 0.88, 1.0))
+		msg = "施放技能：%s%s" % [("HP +%d " % hp_s) if hp_s > 0 else "", ("護盾 +%d" % sh_s) if sh_s > 0 else ""]
 	elif str(action.get("type", "")) == "item":
 		AudioManager.play("heal")
 		var hp_r: int = int(res.get("restored_hp", 0))
 		var mp_r: int = int(res.get("restored_mp", 0))
+		if DisplayServer.get_name() != "headless" and vfx_layer != null:
+			var p_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(_get_player_cell().x), float(_get_player_cell().y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+			vfx_layer.spawn_hit_effect(p_px, "heal" if hp_r > 0 else "water", false, 0.72)
 		_spawn_cell_popup(_get_player_cell(), ("+%d HP" % hp_r) if hp_r > 0 else ("+%d MP" % mp_r), Color(0.45, 0.98, 0.65) if hp_r > 0 else Color(0.45, 0.80, 1.0))
 		msg = "使用道具（耗1回合）HP +%d / MP +%d" % [hp_r, mp_r]
 	else:
@@ -772,7 +810,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		msg = "進入防禦架勢（MP +%d）" % int(res.get("mp_recovered", 0))
 
 	status_label.text = msg
-	await get_tree().create_timer(0.05).timeout
+	await get_tree().create_timer(0.18 if DisplayServer.get_name() != "headless" else 0.01).timeout
 	if not is_inside_tree():
 		return
 	await _advance_enemies_turn_animated()

@@ -1,27 +1,36 @@
 {
   "schema_version": 1,
-  "description": "D2 式隨機詞綴裝備稀有度、詞綴池與傳說範本",
+  "description": "D2 式隨機詞綴裝備稀有度、詞綴池與傳說範本（共 11 底材、14 詞綴、6 傳說）",
   "rarities": [
-    { "id": "common", "name_zh": "普通", "color_hex": "#ECEFF1", "min_affixes": 0, "max_affixes": 0, "base_weight": 50, "sell_value": 12 },
+    { "id": "common", "name_zh": "普通", "color_hex": "#ECEFF1", "min_affixes": 0, "max_affixes": 0, "base_weight": 48, "sell_value": 12 },
     { "id": "magic", "name_zh": "魔法", "color_hex": "#64B5F6", "min_affixes": 1, "max_affixes": 2, "base_weight": 34, "sell_value": 30 },
-    { "id": "rare", "name_zh": "稀有", "color_hex": "#FFD54F", "min_affixes": 3, "max_affixes": 4, "base_weight": 13, "sell_value": 65 },
-    { "id": "unique", "name_zh": "傳說", "color_hex": "#FF8A65", "min_affixes": 3, "max_affixes": 4, "base_weight": 3, "sell_value": 140 }
+    { "id": "rare", "name_zh": "稀有", "color_hex": "#FFD54F", "min_affixes": 3, "max_affixes": 4, "base_weight": 14, "sell_value": 65 },
+    { "id": "unique", "name_zh": "傳說", "color_hex": "#FF8A65", "min_affixes": 3, "max_affixes": 4, "base_weight": 4, "sell_value": 140 }
   ],
   "equipment_bases": [
     { "id": "starter_sword", "name_zh": "鐵製短劍", "slot": "weapon", "base_stats": { "atk": 10 } },
     { "id": "element_blade", "name_zh": "符文長劍", "slot": "weapon", "base_stats": { "atk": 14 } },
+    { "id": "flame_greatsword", "name_zh": "熾焰大劍", "slot": "weapon", "base_stats": { "atk": 20, "crit_chance_bonus": 0.05 } },
+    { "id": "frost_spear", "name_zh": "霜潮長槍", "slot": "weapon", "base_stats": { "atk": 17, "speed": 3 } },
     { "id": "starter_armor", "name_zh": "旅人皮甲", "slot": "armor", "base_stats": { "def": 5, "max_hp": 25 } },
     { "id": "ward_mail", "name_zh": "守護鎖甲", "slot": "armor", "base_stats": { "def": 8, "max_hp": 40 } },
-    { "id": "copper_ring", "name_zh": "古銅戒", "slot": "accessory", "base_stats": { "max_hp": 12 } }
+    { "id": "sylvan_robe", "name_zh": "森語法袍", "slot": "armor", "base_stats": { "def": 6, "max_hp": 35, "max_mp": 30 } },
+    { "id": "obsidian_plate", "name_zh": "黑曜重甲", "slot": "armor", "base_stats": { "def": 13, "max_hp": 65 } },
+    { "id": "copper_ring", "name_zh": "古銅戒", "slot": "accessory", "base_stats": { "max_hp": 12 } },
+    { "id": "emerald_pendant", "name_zh": "翡翠護符", "slot": "accessory", "base_stats": { "max_hp": 24, "max_mp": 18 } },
+    { "id": "ruby_signet", "name_zh": "紅玉徽戒", "slot": "accessory", "base_stats": { "atk": 6, "speed": 2 } }
   ],
   "affixes": [
     { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "min": 3, "max": 8, "slots": ["weapon", "accessory"], "is_ratio": false },
     { "id": "def_flat", "name_zh": "堅韌", "stat": "def", "min": 2, "max": 6, "slots": ["armor", "accessory"], "is_ratio": false },
     { "id": "hp_flat", "name_zh": "生機", "stat": "max_hp", "min": 15, "max": 40, "slots": ["armor", "accessory"], "is_ratio": false },
+    { "id": "mp_flat", "name_zh": "靈湧", "stat": "max_mp", "min": 10, "max": 25, "slots": ["armor", "accessory"], "is_ratio": false },
     { "id": "speed_flat", "name_zh": "迅捷", "stat": "speed", "min": 1, "max": 4, "slots": ["weapon", "armor", "accessory"], "is_ratio": false },
     { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "min": 0.04, "max": 0.12, "slots": ["weapon", "accessory"], "is_ratio": true },
+    { "id": "burn_slayer", "name_zh": "燼獵", "stat": "crit_vs_burn_bonus", "min": 0.08, "max": 0.18, "slots": ["weapon"], "is_ratio": true },
     { "id": "damage_bonus", "name_zh": "狂暴", "stat": "damage_bonus_ratio", "min": 0.05, "max": 0.16, "slots": ["weapon"], "is_ratio": true },
     { "id": "damage_reduction", "name_zh": "守護", "stat": "damage_reduction_ratio", "min": 0.04, "max": 0.12, "slots": ["armor"], "is_ratio": true },
+    { "id": "first_shield", "name_zh": "堅壁", "stat": "first_turn_shield", "min": 12, "max": 28, "slots": ["armor"], "is_ratio": false },
     { "id": "res_wood", "name_zh": "抗木", "stat": "res_wood", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
     { "id": "res_water", "name_zh": "抗水", "stat": "res_water", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
     { "id": "res_fire", "name_zh": "抗火", "stat": "res_fire", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
@@ -48,6 +57,50 @@
         { "id": "def_flat", "name_zh": "堅韌", "stat": "def", "value": 7, "is_ratio": false },
         { "id": "hp_flat", "name_zh": "生機", "stat": "max_hp", "value": 55, "is_ratio": false },
         { "id": "damage_reduction", "name_zh": "守護", "stat": "damage_reduction_ratio", "value": 0.1, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "tidal_trident",
+      "item_id": "frost_spear",
+      "name_zh": "怒濤三叉戟",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 8, "is_ratio": false },
+        { "id": "speed_flat", "name_zh": "迅捷", "stat": "speed", "value": 4, "is_ratio": false },
+        { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "value": 0.12, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "verdant_vestment",
+      "item_id": "sylvan_robe",
+      "name_zh": "翠靈聖袍",
+      "slot": "armor",
+      "fixed_affixes": [
+        { "id": "mp_flat", "name_zh": "靈湧", "stat": "max_mp", "value": 30, "is_ratio": false },
+        { "id": "hp_flat", "name_zh": "生機", "stat": "max_hp", "value": 45, "is_ratio": false },
+        { "id": "res_wood", "name_zh": "抗木", "stat": "res_wood", "value": 0.2, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "titan_aegis",
+      "item_id": "obsidian_plate",
+      "name_zh": "泰坦岩鎧",
+      "slot": "armor",
+      "fixed_affixes": [
+        { "id": "def_flat", "name_zh": "堅韌", "stat": "def", "value": 9, "is_ratio": false },
+        { "id": "first_shield", "name_zh": "堅壁", "stat": "first_turn_shield", "value": 35, "is_ratio": false },
+        { "id": "damage_reduction", "name_zh": "守護", "stat": "damage_reduction_ratio", "value": 0.12, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "sunfire_signet",
+      "item_id": "ruby_signet",
+      "name_zh": "烈陽王戒",
+      "slot": "accessory",
+      "fixed_affixes": [
+        { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 8, "is_ratio": false },
+        { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "value": 0.1, "is_ratio": true },
+        { "id": "res_fire", "name_zh": "抗火", "stat": "res_fire", "value": 0.2, "is_ratio": true }
       ]
     }
   ]

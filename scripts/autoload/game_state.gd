@@ -874,13 +874,50 @@ func add_exp(amount: int) -> Dictionary:
 	}
 
 
+func get_granted_equipment_skills() -> Array[String]:
+	var result: Array[String] = []
+	var equip: Dictionary = player.get("equipment", {})
+	for slot_key: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		var eq_var: Variant = equip.get(slot_key, null)
+		if typeof(eq_var) != TYPE_DICTIONARY:
+			continue
+		var item_id: String = str((eq_var as Dictionary).get("item_id", ""))
+		var item_def: Dictionary = DataDB.get_item(item_id)
+		var gsid: String = str(item_def.get("granted_skill_id", ""))
+		if not gsid.is_empty() and not DataDB.get_skill(gsid).is_empty() and not result.has(gsid):
+			result.append(gsid)
+	return result
+
+
+func is_skill_unlocked(skill_id: String) -> bool:
+	var sk: Dictionary = DataDB.get_skill(skill_id)
+	if sk.is_empty():
+		return false
+	if str(sk.get("source_type", "base")) != "equipment":
+		return true
+	return get_granted_equipment_skills().has(skill_id)
+
+
 func get_all_owned_skills() -> Array[String]:
 	var result: Array[String] = []
 	for s_var: Variant in DataDB.get_all_skills():
 		if typeof(s_var) == TYPE_DICTIONARY:
 			var sid: String = str((s_var as Dictionary).get("id", ""))
-			if not sid.is_empty():
+			if not sid.is_empty() and is_skill_unlocked(sid):
 				result.append(sid)
+	return result
+
+
+## 回傳戰鬥行動列要呈現的技能清單：4 個已配置基礎／裝備槽位＋尚未排入槽位的穿戴裝備附帶技能。
+func get_combat_skill_bar() -> Array[String]:
+	var result: Array[String] = []
+	for s_var: Variant in player.get("unlocked_skills", []):
+		var sid: String = str(s_var)
+		if not sid.is_empty() and is_skill_unlocked(sid) and not result.has(sid):
+			result.append(sid)
+	for eq_sid: String in get_granted_equipment_skills():
+		if not result.has(eq_sid):
+			result.append(eq_sid)
 	return result
 
 
@@ -891,7 +928,7 @@ func set_active_skill_slot(slot_idx: int, skill_id: String) -> bool:
 	var max_slots: int = int(DataDB.combat_balance.get("turn_rules", {}).get("active_skill_slots", 4))
 	if slot_idx < 0 or slot_idx >= max_slots:
 		return false
-	if DataDB.get_skill(skill_id).is_empty():
+	if not is_skill_unlocked(skill_id):
 		return false
 	var active: Array = player.get("unlocked_skills", [])
 	while active.size() < max_slots:

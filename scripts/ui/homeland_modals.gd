@@ -6,8 +6,9 @@ const EnvCalcRef = preload("res://scripts/core/environment_calc.gd")
 const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
 const TalentTreeCanvasRef = preload("res://scripts/world/talent_tree_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
+const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
-const APP_VERSION_TEXT := "v0.5.0-test"
+const APP_VERSION_TEXT := "v0.6.0-test"
 
 signal message_emitted(text: String)
 
@@ -287,9 +288,19 @@ func _build_forge() -> void:
 	for r_var: Variant in forge_cfg.get("craft_recipes", []):
 		var r: Dictionary = r_var
 		var cost: Dictionary = r.get("cost", {})
+		var base_def: Dictionary = DataDB.get_item(str(r.get("base_item_id", "element_blade")))
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
+		row.add_theme_constant_override("separation", 10)
 		left_col.add_child(row)
+
+		var r_tex: Texture2D = SpriteLibraryRef.get_item_icon(base_def)
+		if r_tex != null:
+			var ir := TextureRect.new()
+			ir.texture = r_tex
+			ir.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ir.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ir.custom_minimum_size = Vector2(40, 40)
+			row.add_child(ir)
 
 		var lbl := Label.new()
 		lbl.text = "%s（%s）" % [str(r.get("name_zh", "")), _format_cost(cost)]
@@ -338,10 +349,13 @@ func _build_forge() -> void:
 		for i in range(inv.size()):
 			var idx: int = i
 			var eq: Dictionary = inv[idx]
+			var eq_item_def: Dictionary = DataDB.get_item(str(eq.get("item_id", "")))
 			var rid: String = str(eq.get("rarity", "common"))
 			var r_zh: String = DataDB.get_rarity_display_name(rid)
 			var r_col: Color = DataDB.get_rarity_color(rid)
 			var sell_val: int = DataDB.get_equipment_sell_value(eq)
+			var gsid: String = str(eq_item_def.get("granted_skill_id", ""))
+			var sk_note: String = ("\n★ 附帶技能：【%s】" % str(DataDB.get_skill(gsid).get("name_zh", gsid))) if not gsid.is_empty() else ""
 
 			var card := PanelContainer.new()
 			card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(r_col.r, r_col.g, r_col.b, 0.55), 0.55, 12, 8))
@@ -351,8 +365,17 @@ func _build_forge() -> void:
 			row.add_theme_constant_override("separation", 8)
 			card.add_child(row)
 
+			var eq_tex: Texture2D = SpriteLibraryRef.get_item_icon(eq_item_def)
+			if eq_tex != null:
+				var eir := TextureRect.new()
+				eir.texture = eq_tex
+				eir.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				eir.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				eir.custom_minimum_size = Vector2(40, 40)
+				row.add_child(eir)
+
 			var lbl := Label.new()
-			lbl.text = "[%s] %s（%s）\n%s" % [r_zh, str(eq.get("name_zh", "")), _format_affixes(eq), _format_equip_delta(eq)]
+			lbl.text = "[%s] %s（%s）\n%s%s" % [r_zh, str(eq.get("name_zh", "")), _format_affixes(eq), _format_equip_delta(eq), sk_note]
 			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			lbl.add_theme_font_size_override("font_size", 17)
 			lbl.modulate = r_col.lightened(0.15)
@@ -473,20 +496,41 @@ func _build_forge() -> void:
 		for sid_var: Variant in socketed:
 			r_names.append(str(DataDB.get_rune(str(sid_var)).get("name_zh", str(sid_var))))
 
+		var sel_item_def: Dictionary = DataDB.get_item(str(sel_eq.get("item_id", "")))
+		var sel_gsid: String = str(sel_item_def.get("granted_skill_id", ""))
+		var d_hdr := HBoxContainer.new()
+		d_hdr.add_theme_constant_override("separation", 10)
+		dbox.add_child(d_hdr)
+		var sel_tex: Texture2D = SpriteLibraryRef.get_item_icon(sel_item_def)
+		if sel_tex != null:
+			var sir := TextureRect.new()
+			sir.texture = sel_tex
+			sir.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			sir.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			sir.custom_minimum_size = Vector2(48, 48)
+			d_hdr.add_child(sir)
 		var d_title := Label.new()
 		d_title.text = "【%s】[%s] %s" % [str(slot_labels[selected_equip_slot]), DataDB.get_rarity_display_name(sel_rid), str(sel_eq.get("name_zh", ""))]
 		d_title.add_theme_font_size_override("font_size", 20)
 		d_title.modulate = sel_col.lightened(0.2)
-		dbox.add_child(d_title)
+		d_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		d_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d_hdr.add_child(d_title)
+
+		var skill_line: String = ""
+		if not sel_gsid.is_empty():
+			var sdef: Dictionary = DataDB.get_skill(sel_gsid)
+			skill_line = "\n★ 裝備技能：【%s】— %s" % [str(sdef.get("name_zh", sel_gsid)), str(sdef.get("desc", ""))]
 
 		var d_stats := Label.new()
 		d_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		d_stats.add_theme_font_size_override("font_size", 17)
-		d_stats.text = "基礎：%s\n詞綴：%s\n符文（%d/%d）：%s\n估價：約 %d 金幣（需先換下才能出售）" % [
+		d_stats.text = "基礎：%s\n詞綴：%s\n符文（%d/%d）：%s%s\n估價：約 %d 金幣（需先換下才能出售）" % [
 			_format_base_stats(sel_eq),
 			_format_affixes(sel_eq),
 			socketed.size(), limit,
 			"、".join(r_names) if not r_names.is_empty() else "空",
+			skill_line,
 			DataDB.get_equipment_sell_value(sel_eq)
 		]
 		dbox.add_child(d_stats)
@@ -858,17 +902,27 @@ func _build_talent_tree() -> void:
 		var sk: Dictionary = sk_var
 		var sid: String = str(sk.get("id", ""))
 		var el_name: String = DataDB.get_element_display_name(str(sk.get("element", "physical")))
+		var is_eq_sk: bool = str(sk.get("source_type", "base")) == "equipment"
+		var unlocked: bool = GameState.is_skill_unlocked(sid)
 		var equip_pos: int = active_skills.find(sid)
 		var sk_btn := Button.new()
-		sk_btn.custom_minimum_size = Vector2(236, 62)
-		sk_btn.text = "%s [%s｜MP %d]\n%s" % [
+		sk_btn.custom_minimum_size = Vector2(246, 66)
+		var status_line: String = ("已裝在槽 %d" % (equip_pos + 1)) if equip_pos >= 0 else ("點擊裝入槽 %d" % (selected_skill_slot + 1))
+		if is_eq_sk and not unlocked:
+			var req_item: String = str(DataDB.get_item(str(sk.get("granted_by_item", ""))).get("name_zh", "對應裝備"))
+			status_line = "需穿戴：%s" % req_item
+		sk_btn.text = "%s%s [%s｜MP %d]\n%s" % [
+			"★" if is_eq_sk else "",
 			str(sk.get("name_zh", sid)),
 			el_name,
 			int(sk.get("mp_cost", 0)),
-			("已裝在槽 %d" % (equip_pos + 1)) if equip_pos >= 0 else "點擊裝入槽 %d" % (selected_skill_slot + 1)
+			status_line
 		]
-		if equip_pos >= 0:
+		sk_btn.disabled = not unlocked
+		if equip_pos >= 0 and unlocked:
 			sk_btn.modulate = Color(0.84, 0.98, 0.84)
+		elif is_eq_sk and unlocked:
+			sk_btn.modulate = Color(1.0, 0.92, 0.58)
 		sk_btn.pressed.connect(func() -> void:
 			if GameState.set_active_skill_slot(selected_skill_slot, sid):
 				SaveManager.save_game()

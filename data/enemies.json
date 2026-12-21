@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "MVP 四元素基礎怪物範本",
+  "description": "四元素基礎、進階、菁英與頭目怪物定義（共 16 種，支援獨立立繪）",
   "enemies": [
     {
       "id": "wood_treant",
@@ -120,7 +120,7 @@
         { "item_id": "wood_log", "min": 2, "max": 3, "chance": 0.8 }
       ],
       "element_drop_rolls": { "min": 1, "max": 2, "chance": 0.9 },
-      "sprite_hint": "enemy_treant_wood"
+      "sprite_hint": "enemy_thorn_warden"
     },
     {
       "id": "frost_wraith",
@@ -136,7 +136,7 @@
         { "item_id": "stone_chunk", "min": 2, "max": 3, "chance": 0.7 }
       ],
       "element_drop_rolls": { "min": 2, "max": 2, "chance": 0.9 },
-      "sprite_hint": "enemy_slime_water"
+      "sprite_hint": "enemy_frost_wraith"
     },
     {
       "id": "cinder_knight",
@@ -152,7 +152,7 @@
         { "item_id": "stone_chunk", "min": 2, "max": 4, "chance": 0.8 }
       ],
       "element_drop_rolls": { "min": 2, "max": 3, "chance": 0.95 },
-      "sprite_hint": "enemy_imp_fire"
+      "sprite_hint": "enemy_cinder_knight"
     },
     {
       "id": "basalt_sentinel",
@@ -168,7 +168,71 @@
         { "item_id": "stone_chunk", "min": 3, "max": 5, "chance": 0.9 }
       ],
       "element_drop_rolls": { "min": 2, "max": 3, "chance": 0.95 },
-      "sprite_hint": "enemy_golem_earth"
+      "sprite_hint": "enemy_basalt_sentinel"
+    },
+    {
+      "id": "vine_stalker",
+      "name_zh": "毒藤潛行者",
+      "element": "wood",
+      "tier": 3,
+      "stats": { "max_hp": 128, "atk": 26, "def": 8, "speed": 15 },
+      "resistances": { "wood": 0.35, "water": 0.1, "fire": -0.2, "earth": 0.05 },
+      "on_hit_status": { "id": "poison", "chance": 0.4 },
+      "base_exp": 56,
+      "neutral_drops": [
+        { "item_id": "gold", "min": 28, "max": 40, "chance": 1.0 },
+        { "item_id": "wood_log", "min": 3, "max": 4, "chance": 0.85 }
+      ],
+      "element_drop_rolls": { "min": 2, "max": 3, "chance": 0.95 },
+      "sprite_hint": "enemy_thorn_warden"
+    },
+    {
+      "id": "tide_serpent",
+      "name_zh": "寒淵水靈",
+      "element": "water",
+      "tier": 3,
+      "stats": { "max_hp": 148, "atk": 29, "def": 10, "speed": 14 },
+      "resistances": { "wood": 0.05, "water": 0.4, "fire": 0.15, "earth": -0.2 },
+      "on_hit_status": { "id": "wet", "chance": 0.4 },
+      "base_exp": 62,
+      "neutral_drops": [
+        { "item_id": "gold", "min": 30, "max": 44, "chance": 1.0 },
+        { "item_id": "stone_chunk", "min": 2, "max": 4, "chance": 0.75 }
+      ],
+      "element_drop_rolls": { "min": 2, "max": 3, "chance": 0.95 },
+      "sprite_hint": "enemy_frost_wraith"
+    },
+    {
+      "id": "ash_hound",
+      "name_zh": "灰燼焰衛",
+      "element": "fire",
+      "tier": 2,
+      "stats": { "max_hp": 88, "atk": 22, "def": 5, "speed": 15 },
+      "resistances": { "wood": 0.15, "water": -0.2, "fire": 0.3, "earth": 0.0 },
+      "on_hit_status": { "id": "burn", "chance": 0.38 },
+      "base_exp": 38,
+      "neutral_drops": [
+        { "item_id": "gold", "min": 18, "max": 28, "chance": 1.0 },
+        { "item_id": "stone_chunk", "min": 2, "max": 3, "chance": 0.65 }
+      ],
+      "element_drop_rolls": { "min": 1, "max": 2, "chance": 0.92 },
+      "sprite_hint": "enemy_cinder_knight"
+    },
+    {
+      "id": "crystal_beetle",
+      "name_zh": "晶岩重甲蟲",
+      "element": "earth",
+      "tier": 2,
+      "stats": { "max_hp": 118, "atk": 19, "def": 12, "speed": 8 },
+      "resistances": { "wood": -0.2, "water": 0.1, "fire": 0.05, "earth": 0.35 },
+      "on_hit_status": { "id": "armor_break", "chance": 0.3 },
+      "base_exp": 42,
+      "neutral_drops": [
+        { "item_id": "gold", "min": 20, "max": 30, "chance": 1.0 },
+        { "item_id": "stone_chunk", "min": 2, "max": 4, "chance": 0.9 }
+      ],
+      "element_drop_rolls": { "min": 1, "max": 2, "chance": 0.92 },
+      "sprite_hint": "enemy_basalt_sentinel"
     },
     {
       "id": "boss_forest_guardian",
@@ -187,7 +251,7 @@
       "element_drop_rolls": { "min": 3, "max": 4, "chance": 1.0 },
       "boss_relic_id": "relic_emerald_bark",
       "boss_rune_id": "rune_wood_vigor",
-      "sprite_hint": "enemy_treant_wood"
+      "sprite_hint": "enemy_boss_forest"
     },
     {
       "id": "boss_spring_leviathan",
@@ -206,7 +270,7 @@
       "element_drop_rolls": { "min": 3, "max": 4, "chance": 1.0 },
       "boss_relic_id": "relic_abyss_pearl",
       "boss_rune_id": "rune_water_flow",
-      "sprite_hint": "enemy_slime_water"
+      "sprite_hint": "enemy_boss_spring"
     },
     {
       "id": "boss_magma_colossus",
@@ -225,7 +289,7 @@
       "element_drop_rolls": { "min": 4, "max": 5, "chance": 1.0 },
       "boss_relic_id": "relic_ember_heart",
       "boss_rune_id": "rune_fire_ember",
-      "sprite_hint": "enemy_imp_fire"
+      "sprite_hint": "enemy_boss_magma"
     },
     {
       "id": "boss_cavern_monarch",
@@ -244,7 +308,7 @@
       "element_drop_rolls": { "min": 5, "max": 6, "chance": 1.0 },
       "boss_relic_id": "relic_monolith_seal",
       "boss_rune_id": "rune_earth_bastion",
-      "sprite_hint": "enemy_golem_earth"
+      "sprite_hint": "enemy_boss_cavern"
     }
   ]
 }
