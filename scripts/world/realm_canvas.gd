@@ -2,6 +2,7 @@ class_name RealmCanvas
 extends Control
 ## 2.5D 等角（2:1）隨機秘境畫布（含路徑預覽、角色／敵人平滑跳躍與攻擊前傾）。
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
+const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 signal tile_clicked(cell: Vector2i)
 
@@ -116,6 +117,11 @@ func _draw() -> void:
 	for p_cell: Vector2i in hover_path:
 		path_set[p_cell] = true
 
+	var floor_tex: Texture2D = SpriteLibraryRef.get_tile("tower_stone")
+	var wall_tex: Texture2D = SpriteLibraryRef.get_tower_prop("wall_stone")
+	var chest_tex: Texture2D = SpriteLibraryRef.get_tower_prop("chest_closed")
+	var stairs_tex: Texture2D = SpriteLibraryRef.get_tower_prop("stairs_up")
+
 	# 1. 地板與路徑預覽
 	for s in range(grid_size.x + grid_size.y):
 		for x in range(grid_size.x):
@@ -124,19 +130,27 @@ func _draw() -> void:
 				continue
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
-			var floor_col: Color = Color(0.32, 0.26, 0.30) if ((x + y) % 2 == 0) else Color(0.27, 0.22, 0.26)
-			if c == exit_cell:
-				floor_col = Color(0.34, 0.80, 0.62)
-			elif c == hover_cell:
-				floor_col = Color(0.55, 0.45, 0.52)
-			IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.10, 0.14, 0.65), TILE_W, TILE_H)
+			if floor_tex != null:
+				var f_tint: Color = Color(0.84, 0.72, 0.80) if ((x + y) % 2 == 0) else Color(0.76, 0.65, 0.72)
+				if c == exit_cell:
+					f_tint = Color(0.60, 1.05, 0.85)
+				elif c == hover_cell:
+					f_tint = f_tint.lightened(0.24)
+				SpriteLibraryRef.draw_diamond_tile(self, floor_tex, pos, TILE_W, TILE_H, f_tint)
+			else:
+				var floor_col: Color = Color(0.32, 0.26, 0.30) if ((x + y) % 2 == 0) else Color(0.27, 0.22, 0.26)
+				if c == exit_cell:
+					floor_col = Color(0.34, 0.80, 0.62)
+				elif c == hover_cell:
+					floor_col = Color(0.55, 0.45, 0.52)
+				IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.10, 0.14, 0.65), TILE_W, TILE_H)
 			if path_set.has(c):
 				var is_next_step: bool = (not hover_path.is_empty() and c == hover_path[0])
 				IsoGridRef.draw_diamond(self, pos, Color(0.95, 0.85, 0.42, 0.45 if is_next_step else 0.22), Color(1, 0.92, 0.55, 0.55), TILE_W, TILE_H, 0.55)
-			elif c == exit_cell and font != null:
+			elif c == exit_cell and stairs_tex == null and font != null:
 				draw_string(font, pos + Vector2(-18, 6), "出口", HORIZONTAL_ALIGNMENT_CENTER, -1, 17, Color(0.08, 0.16, 0.12))
 
-	# 2. 靜態牆壁／寶箱與動態實體（怪物／勇者）依深度統一排序
+	# 2. 靜態牆壁／寶箱／出口與動態實體（怪物／勇者）依深度統一排序
 	var actors: Array[Dictionary] = []
 	for e_var: Variant in floor_state.get("enemies", []):
 		var e: Dictionary = e_var
@@ -159,11 +173,21 @@ func _draw() -> void:
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
 			var is_wall: bool = str(tiles.get("%d,%d" % [x, y], "wall")) == "wall"
 			if is_wall:
-				IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.96, TILE_H * 0.96, 36.0, Color(0.46, 0.38, 0.42), Color(0.34, 0.27, 0.31), Color(0.25, 0.20, 0.24))
-			elif chests_by_cell.has(c):
-				IsoGridRef.draw_iso_box(self, pos, 44.0, 22.0, 24.0, Color(0.95, 0.78, 0.25), Color(0.75, 0.58, 0.16), Color(0.58, 0.42, 0.10))
+				if wall_tex != null:
+					SpriteLibraryRef.draw_bottom_aligned(self, wall_tex, pos + Vector2(0, TILE_H * 0.48), TILE_W * 0.88, Color(0.86, 0.72, 0.80), 0.04)
+				else:
+					IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.96, TILE_H * 0.96, 36.0, Color(0.46, 0.38, 0.42), Color(0.34, 0.27, 0.31), Color(0.25, 0.20, 0.24))
+			elif c == exit_cell and stairs_tex != null:
+				SpriteLibraryRef.draw_bottom_aligned(self, stairs_tex, pos + Vector2(0, TILE_H * 0.34), TILE_W * 0.86, Color(0.86, 1.08, 0.96), 0.04)
 				if font != null:
-					draw_string(font, pos + Vector2(-16, -30), "寶箱", HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))
+					draw_string(font, pos + Vector2(-18, -68), "出口", HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(0.75, 1.0, 0.88))
+			elif chests_by_cell.has(c):
+				if chest_tex != null:
+					SpriteLibraryRef.draw_bottom_aligned(self, chest_tex, pos + Vector2(0, TILE_H * 0.18), TILE_W * 0.56, Color(1, 1, 1), 0.04)
+				else:
+					IsoGridRef.draw_iso_box(self, pos, 44.0, 22.0, 24.0, Color(0.95, 0.78, 0.25), Color(0.75, 0.58, 0.16), Color(0.58, 0.42, 0.10))
+				if font != null:
+					draw_string(font, pos + Vector2(-16, -40), "寶箱", HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))
 		while actor_idx < actors.size() and int(floor(float(actors[actor_idx]["depth"]) + 0.5)) <= s:
 			_draw_actor(actors[actor_idx], origin, font)
 			actor_idx += 1
@@ -182,16 +206,31 @@ func _draw_actor(entry: Dictionary, origin: Vector2, font: Font) -> void:
 	if str(entry["kind"]) == "hero":
 		IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0.32), Color(0, 0, 0, 0), 50.0, 25.0)
 		var body_pos: Vector2 = base_pos + Vector2(0.0, -player_hop_height) + player_lunge_offset
-		IsoGridRef.draw_iso_box(self, body_pos, 46.0, 23.0, 44.0, Color(0.38, 0.72, 1.0), Color(0.22, 0.52, 0.85), Color(0.16, 0.38, 0.68))
-		if font != null:
-			draw_string(font, body_pos + Vector2(-18, -50), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(0.92, 0.98, 1.0))
+		var hero_tex: Texture2D = SpriteLibraryRef.get_hero()
+		if hero_tex != null:
+			SpriteLibraryRef.draw_bottom_aligned(self, hero_tex, body_pos + Vector2(0, 10.0), TILE_W * 0.68, Color(1, 1, 1), 0.04)
+			if font != null:
+				draw_string(font, body_pos + Vector2(-18, -70), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(0.92, 0.98, 1.0))
+		else:
+			IsoGridRef.draw_iso_box(self, body_pos, 46.0, 23.0, 44.0, Color(0.38, 0.72, 1.0), Color(0.22, 0.52, 0.85), Color(0.16, 0.38, 0.68))
+			if font != null:
+				draw_string(font, body_pos + Vector2(-18, -50), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(0.92, 0.98, 1.0))
 	else:
 		var e: Dictionary = entry["data"]
 		var emp_elem: String = str(e.get("empowered_element", e.get("element", "physical")))
 		var elem_col := Color(DataDB.get_element(emp_elem).get("color_hex", "#CCCCCC"))
-		IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0.28), Color(0, 0, 0, 0), 52.0, 26.0)
+		IsoGridRef.draw_diamond(self, base_pos, Color(elem_col.r, elem_col.g, elem_col.b, 0.28), Color(elem_col.r, elem_col.g, elem_col.b, 0.82), 58.0, 29.0)
 		var e_pos: Vector2 = base_pos + Vector2(0.0, -enemy_hop_height)
-		IsoGridRef.draw_iso_box(self, e_pos, 54.0, 27.0, 38.0, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
-		if font != null:
-			var el_zh: String = DataDB.get_element_display_name(emp_elem)
-			draw_string(font, e_pos + Vector2(-28, -44), "[%s]%d" % [el_zh, int(e.get("hp", 0))], HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))
+		var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
+		var e_tex: Texture2D = SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", "")))
+		if e_tex != null:
+			var e_tint: Color = Color(1, 1, 1).lerp(elem_col, 0.18)
+			SpriteLibraryRef.draw_bottom_aligned(self, e_tex, e_pos + Vector2(0, 10.0), TILE_W * 0.72, e_tint, 0.04)
+			if font != null:
+				var el_zh: String = DataDB.get_element_display_name(emp_elem)
+				draw_string(font, e_pos + Vector2(-28, -68), "[%s]%d" % [el_zh, int(e.get("hp", 0))], HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))
+		else:
+			IsoGridRef.draw_iso_box(self, e_pos, 54.0, 27.0, 38.0, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
+			if font != null:
+				var el_zh_fb: String = DataDB.get_element_display_name(emp_elem)
+				draw_string(font, e_pos + Vector2(-28, -44), "[%s]%d" % [el_zh_fb, int(e.get("hp", 0))], HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))

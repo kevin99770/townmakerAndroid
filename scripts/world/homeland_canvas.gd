@@ -2,6 +2,7 @@ class_name HomelandCanvas
 extends Control
 ## 2.5D 等角（2:1）家園網格畫布（3+4 溫和賽璐璐奇幻色調佔位表現）。
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
+const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 signal tile_clicked(cell: Vector2i)
 
@@ -47,17 +48,29 @@ func _draw() -> void:
 	grid_size = Vector2i(int(gs[0]), int(gs[1]))
 	var origin: Vector2 = _get_origin()
 	var font: Font = get_theme_default_font()
+	var grass_tex: Texture2D = SpriteLibraryRef.get_tile("homeland_grass")
+	var path_tex: Texture2D = SpriteLibraryRef.get_tile("homeland_path")
 
-	# 1. 畫草地等角地板（清爽溫暖的 3+4 村莊色調）
+	# 1. 畫草地與石板路等角地板（建築底下自動鋪石板路；缺圖時退回色塊）
 	for y in range(grid_size.y):
 		for x in range(grid_size.x):
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
 			var even: bool = ((x + y) % 2) == 0
-			var fill: Color = Color(0.56, 0.74, 0.44) if even else Color(0.51, 0.69, 0.40)
-			if c == hover_cell:
-				fill = Color(0.95, 0.85, 0.45) if remove_mode else Color(0.84, 0.94, 0.56)
-			IsoGridRef.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), TILE_W, TILE_H)
+			var use_path: bool = (path_tex != null and not GameState.get_homeland_object_at(c).is_empty())
+			var active_tex: Texture2D = path_tex if use_path else grass_tex
+			if active_tex != null:
+				var tile_tint: Color = Color(1.0, 1.0, 1.0) if even else Color(0.95, 0.97, 0.93)
+				if c == hover_cell:
+					tile_tint = Color(1.0, 0.86, 0.56) if remove_mode else Color(1.08, 1.12, 0.86)
+				SpriteLibraryRef.draw_diamond_tile(self, active_tex, pos, TILE_W, TILE_H, tile_tint)
+				if c == hover_cell:
+					IsoGridRef.draw_diamond(self, pos, Color(0.98, 0.86, 0.35, 0.25) if not remove_mode else Color(0.98, 0.42, 0.32, 0.30), Color(1, 0.95, 0.65, 0.85), TILE_W, TILE_H)
+			else:
+				var fill: Color = Color(0.56, 0.74, 0.44) if even else Color(0.51, 0.69, 0.40)
+				if c == hover_cell:
+					fill = Color(0.95, 0.85, 0.45) if remove_mode else Color(0.84, 0.94, 0.56)
+				IsoGridRef.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), TILE_W, TILE_H)
 
 	# 2. 依等角深度排序繪製建築與環境設施
 	var placed: Array = (GameState.homeland.get("placed_objects", []) as Array).duplicate()
@@ -80,16 +93,24 @@ func _draw() -> void:
 			origin.x + (center_cell.x - center_cell.y) * (TILE_W * 0.5),
 			origin.y + (center_cell.x + center_cell.y) * (TILE_H * 0.5)
 		)
-		var colors: Dictionary = _building_palette(bid, b_def)
-		var box_w: float = TILE_W * (0.9 * maxf(fw, fh))
-		var box_h: float = TILE_H * (0.9 * maxf(fw, fh))
-		var height: float = 54.0 if str(b_def.get("category", "")) == "functional" else 40.0
-		IsoGridRef.draw_iso_box(self, center_pos, box_w, box_h, height, colors["top"], colors["left"], colors["right"], Color(0.28, 0.20, 0.14, 0.9))
-
+		var b_tex: Texture2D = SpriteLibraryRef.get_building(bid)
 		var short_label: String = str(b_def.get("name_zh", bid)).left(4)
-		if font != null:
-			var text_pos: Vector2 = center_pos + Vector2(-28.0, -height - 6.0)
-			draw_string(font, text_pos, short_label, HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.16, 0.11, 0.08))
+		if b_tex != null:
+			var footprint_span: float = maxf(fw, fh)
+			var anchor_pos: Vector2 = center_pos + Vector2(0.0, TILE_H * 0.5 * footprint_span)
+			var target_w: float = TILE_W * (1.02 if footprint_span <= 1.0 else footprint_span * 1.02)
+			SpriteLibraryRef.draw_bottom_aligned(self, b_tex, anchor_pos, target_w, Color(1, 1, 1, 1), 0.04)
+			if font != null:
+				draw_string(font, center_pos + Vector2(-26.0, -TILE_H * 0.9 * footprint_span - 8.0), short_label, HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(0.18, 0.12, 0.08))
+		else:
+			var colors: Dictionary = _building_palette(bid, b_def)
+			var box_w: float = TILE_W * (0.9 * maxf(fw, fh))
+			var box_h: float = TILE_H * (0.9 * maxf(fw, fh))
+			var height: float = 54.0 if str(b_def.get("category", "")) == "functional" else 40.0
+			IsoGridRef.draw_iso_box(self, center_pos, box_w, box_h, height, colors["top"], colors["left"], colors["right"], Color(0.28, 0.20, 0.14, 0.9))
+			if font != null:
+				var text_pos: Vector2 = center_pos + Vector2(-28.0, -height - 6.0)
+				draw_string(font, text_pos, short_label, HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.16, 0.11, 0.08))
 
 
 func _building_palette(bid: String, b_def: Dictionary) -> Dictionary:
