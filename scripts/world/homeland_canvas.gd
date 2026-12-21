@@ -5,6 +5,7 @@ const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 signal tile_clicked(cell: Vector2i)
+signal road_painted(cell: Vector2i)
 signal zoom_changed(new_zoom: float)
 
 const TILE_W: float = 96.0
@@ -19,6 +20,8 @@ var hover_cell := Vector2i(-1, -1)
 var selected_building_id: String = "env_fire_crystal"
 var build_mode: bool = false
 var remove_mode: bool = false
+var road_mode: String = "" # "", "paint", "erase"
+var _last_painted_cell := Vector2i(-1, -1)
 
 var zoom: float = 0.92
 var pan_offset := Vector2.ZERO
@@ -132,6 +135,9 @@ func _gui_input(event: InputEvent) -> void:
 				_touch_down_pos = event.position
 				_touch_moved = false
 				_pinch_active = false
+				_last_painted_cell = Vector2i(-1, -1)
+				if build_mode and not road_mode.is_empty():
+					_try_paint_road(event.position)
 			elif _active_touches.size() == 2:
 				_pinch_active = true
 				_touch_moved = true
@@ -147,9 +153,10 @@ func _gui_input(event: InputEvent) -> void:
 			_active_touches.erase(event.index)
 			if _active_touches.is_empty():
 				_pinch_active = false
+				_last_painted_cell = Vector2i(-1, -1)
 			elif _active_touches.size() == 1:
 				_pinch_prev_dist = 0.0
-			if was_single_tap:
+			if was_single_tap and (not build_mode or road_mode.is_empty()):
 				_emit_tap_if_in_bounds(event.position)
 		accept_event()
 		return
@@ -170,17 +177,17 @@ func _gui_input(event: InputEvent) -> void:
 			_pinch_prev_dist = cur_dist
 			_pinch_prev_center = cur_center
 		elif _active_touches.size() == 1 and not _pinch_active:
-			if event.position.distance_to(_touch_down_pos) > DRAG_THRESHOLD_TOUCH:
+			if build_mode and not road_mode.is_empty():
 				_touch_moved = true
-			if _touch_moved:
-				pan_offset += event.relative
-				_clamp_pan()
-				queue_redraw()
+				_try_paint_road(event.position)
+			else:
+				if event.position.distance_to(_touch_down_pos) > DRAG_THRESHOLD_TOUCH:
+					_touch_moved = true
+				if _touch_moved:
+					pan_offset += event.relative
+					_clamp_pan()
+					queue_redraw()
 		accept_event()
-		return
-
-	# 忽略由觸控模擬產生的滑鼠事件，徹底杜絕 Android 雙重觸發
-	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 
 	if event is InputEventMouseButton:
@@ -198,10 +205,14 @@ func _gui_input(event: InputEvent) -> void:
 				_mouse_down_pos = event.position
 				_mouse_last_pos = event.position
 				_mouse_dragged = false
+				_last_painted_cell = Vector2i(-1, -1)
+				if build_mode and not road_mode.is_empty():
+					_try_paint_road(event.position)
 			else:
 				var was_tap: bool = _mouse_down and not _mouse_dragged
 				_mouse_down = false
-				if was_tap:
+				_last_painted_cell = Vector2i(-1, -1)
+				if was_tap and (not build_mode or road_mode.is_empty()):
 					_emit_tap_if_in_bounds(event.position)
 			accept_event()
 			return
@@ -213,14 +224,18 @@ func _gui_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseMotion:
 		if _mouse_down:
-			var delta: Vector2 = event.position - _mouse_last_pos
-			_mouse_last_pos = event.position
-			if event.position.distance_to(_mouse_down_pos) > DRAG_THRESHOLD_MOUSE:
+			if build_mode and not road_mode.is_empty():
 				_mouse_dragged = true
-			if _mouse_dragged:
-				pan_offset += delta
-				_clamp_pan()
-				queue_redraw()
+				_try_paint_road(event.position)
+			else:
+				var delta: Vector2 = event.position - _mouse_last_pos
+				_mouse_last_pos = event.position
+				if event.position.distance_to(_mouse_down_pos) > DRAG_THRESHOLD_MOUSE:
+					_mouse_dragged = true
+				if _mouse_dragged:
+					pan_offset += delta
+					_clamp_pan()
+					queue_redraw()
 		var cell: Vector2i = _screen_to_cell(event.position)
 		var next_hover: Vector2i = cell if IsoGridRef.is_in_bounds(cell, grid_size) else Vector2i(-1, -1)
 		if next_hover != hover_cell:
@@ -232,6 +247,16 @@ func _emit_tap_if_in_bounds(screen_pos: Vector2) -> void:
 	var cell: Vector2i = _screen_to_cell(screen_pos)
 	if IsoGridRef.is_in_bounds(cell, grid_size):
 		tile_clicked.emit(cell)
+
+
+func _try_paint_road(screen_pos: Vector2) -> void:
+	var cell: Vector2i = _screen_to_cell(screen_pos)
+	if not IsoGridRef.is_in_bounds(cell, grid_size):
+		return
+	if cell == _last_painted_cell:
+		return
+	_last_painted_cell = cell
+	road_painted.emit(cell)
 
 
 func _draw() -> void:
@@ -261,30 +286,35 @@ func _draw() -> void:
 		else:
 			IsoGridRef.draw_diamond(self, bpos, Color(0.40, 0.56, 0.34), Color(0.28, 0.40, 0.24, 0.35), tw, th)
 
-	# 2. 中央 16×16 可建造區地板（建築底下自動鋪暖米石板路）
+	# 2. 中央 16×16 可建造區地板（手動道路與建築底下皆鋪暖米石板路）
 	for y in range(grid_size.y):
 		for x in range(grid_size.x):
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
 			var even: bool = ((x + y) % 2) == 0
-			var use_path: bool = (path_tex != null and not GameState.get_homeland_object_at(c).is_empty())
+			var use_path: bool = (path_tex != null and (GameState.has_road(c) or not GameState.get_homeland_object_at(c).is_empty()))
 			var active_tex: Texture2D = path_tex if use_path else grass_tex
 			if active_tex != null:
 				var tile_tint: Color = Color(1.02, 1.01, 0.98) if even else Color(0.96, 0.98, 0.94)
 				if build_mode and c == hover_cell:
-					tile_tint = Color(1.06, 0.86, 0.66) if remove_mode else Color(1.08, 1.12, 0.88)
+					tile_tint = Color(1.06, 0.86, 0.66) if (remove_mode or road_mode == "erase") else Color(1.08, 1.12, 0.88)
 				SpriteLibraryRef.draw_diamond_tile(self, active_tex, pos, tw, th, tile_tint)
 			else:
 				var fill: Color = Color(0.60, 0.78, 0.46) if even else Color(0.55, 0.73, 0.42)
+				if GameState.has_road(c):
+					fill = Color(0.84, 0.76, 0.60)
 				IsoGridRef.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), tw, th)
 
 			# 建造模式時顯示淡格線與高亮，幫助對齊佔格
 			if build_mode:
 				IsoGridRef.draw_diamond(self, pos, Color(0, 0, 0, 0), Color(1.0, 0.98, 0.85, 0.22), tw, th)
 
-	# 建造模式滑鼠預覽框（含無法放置警示紅框）
+	# 建造模式滑鼠預覽框（含道路模式與無法放置警示紅框）
 	if build_mode and hover_cell != Vector2i(-1, -1):
-		if remove_mode:
+		if road_mode == "paint":
+			var ppos: Vector2 = IsoGridRef.cell_to_world(hover_cell, origin, tw, th)
+			IsoGridRef.draw_diamond(self, ppos, Color(0.95, 0.84, 0.50, 0.35), Color(1.0, 0.94, 0.72, 0.95), tw, th)
+		elif road_mode == "erase" or remove_mode:
 			var rpos: Vector2 = IsoGridRef.cell_to_world(hover_cell, origin, tw, th)
 			IsoGridRef.draw_diamond(self, rpos, Color(0.98, 0.36, 0.30, 0.35), Color(1.0, 0.72, 0.65, 0.92), tw, th)
 		else:
@@ -351,7 +381,8 @@ func _draw() -> void:
 			if b_tex != null:
 				var anchor_pos: Vector2 = center_pos + Vector2(0.0, th * 0.5 * footprint_span)
 				var target_w: float = tw * (1.06 if footprint_span <= 1.0 else footprint_span * 1.05)
-				SpriteLibraryRef.draw_bottom_aligned(self, b_tex, anchor_pos, target_w, Color(1, 1, 1, 1), 0.04)
+				var b_tint: Color = Color(1.06, 0.94, 0.84, 1.0) if bid == "citizen_house" else Color(1, 1, 1, 1)
+				SpriteLibraryRef.draw_bottom_aligned(self, b_tex, anchor_pos, target_w, b_tint, 0.04)
 			else:
 				var colors: Dictionary = _building_palette(bid, b_def)
 				IsoGridRef.draw_iso_box(self, center_pos, tw * 0.9 * footprint_span, th * 0.9 * footprint_span, 50.0 * zoom, colors["top"], colors["left"], colors["right"])

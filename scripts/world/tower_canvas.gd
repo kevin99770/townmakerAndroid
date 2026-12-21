@@ -55,9 +55,11 @@ func _update_hover_path() -> void:
 
 var _touch_down_pos := Vector2.ZERO
 var _touch_moved: bool = false
+var _touch_ignored: bool = false
 var _mouse_down: bool = false
 var _mouse_down_pos := Vector2.ZERO
 var _mouse_dragged: bool = false
+var input_locked: bool = false
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -72,12 +74,14 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed:
 			_touch_down_pos = event.position
 			_touch_moved = false
+			_touch_ignored = input_locked
 		else:
-			if not _touch_moved:
+			if not _touch_moved and not _touch_ignored and not input_locked:
 				var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
 				if IsoGridRef.is_in_bounds(c, grid_size):
 					hover_path.clear()
 					tile_clicked.emit(c)
+			_touch_ignored = false
 		accept_event()
 		return
 	if event is InputEventScreenDrag:

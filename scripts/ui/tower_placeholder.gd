@@ -184,8 +184,14 @@ func _is_cell_walkable(p: Vector2i, delta: Dictionary) -> bool:
 
 func _walk_path_animated(floor_num: int, path: Array[Vector2i]) -> void:
 	is_moving = true
+	canvas.input_locked = true
 	for step: Vector2i in path:
+		var actual_cell: Vector2i = _get_player_cell()
 		var start_vec: Vector2 = canvas.visual_player_cell
+		# 防呆：若視覺座標與實際座標偏離超過 1.5 格（例如換層未同步），強制先貼齊
+		if start_vec.distance_to(Vector2(float(actual_cell.x), float(actual_cell.y))) > 1.5:
+			start_vec = Vector2(float(actual_cell.x), float(actual_cell.y))
+			canvas.set_visual_player(start_vec, 0.0)
 		var end_vec := Vector2(float(step.x), float(step.y))
 		var tw := create_tween()
 		tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
@@ -198,18 +204,24 @@ func _walk_path_animated(floor_num: int, path: Array[Vector2i]) -> void:
 		if not is_inside_tree():
 			return
 
+		# 若中途樓層已切換，立即中止舊路徑
+		if int(GameState.tower.get("current_floor", 1)) != floor_num:
+			is_moving = false
+			canvas.input_locked = false
+			return
+
 		GameState.tower["player_cell"] = [step.x, step.y]
 		var delta: Dictionary = GameState.get_floor_delta(floor_num)
 		canvas.set_state(floor_data, delta, step, true)
 		_collect_pickup_at(floor_num, step, delta)
 		if _check_stairs(step):
-			is_moving = false
 			return
 		await get_tree().create_timer(0.03).timeout
 		if not is_inside_tree():
 			return
 
 	is_moving = false
+	canvas.input_locked = false
 	SaveManager.save_game()
 	_refresh()
 
@@ -247,23 +259,37 @@ func _check_stairs(cell: Vector2i) -> bool:
 	var up_var: Variant = floor_data.get("stairs_up", null)
 	if up_var != null and int(up_var[0]) == cell.x and int(up_var[1]) == cell.y:
 		var next_floor: int = floor_num + 1
-		if not DataDB.get_tower_floor(next_floor).is_empty():
-			GameState.set_tower_floor(next_floor)
-			var next_start: Array = DataDB.get_tower_floor(next_floor).get("start_cell", [1, 7])
-			GameState.tower["player_cell"] = [int(next_start[0]), int(next_start[1])]
+		var next_data: Dictionary = DataDB.get_tower_floor(next_floor)
+		if not next_data.is_empty():
+			var next_start: Array = next_data.get("start_cell", [1, 7])
+			is_moving = false
+			canvas.input_locked = false
+			GameState.set_tower_floor(next_floor, next_start)
+			var newly_joined: Array[Dictionary] = GameState.check_and_unlock_residents(next_floor)
 			SaveManager.save_game()
 			_load_current_floor()
-			status_label.text = "登上主塔 %dF！" % next_floor
+			canvas.set_state(floor_data, GameState.get_floor_delta(next_floor), _get_player_cell(), true)
+			var msg: String = "登上主塔 %dF！" % next_floor
+			if not newly_joined.is_empty():
+				var r_names: PackedStringArray = []
+				for rd: Dictionary in newly_joined:
+					r_names.append(str(rd.get("name_zh", "")))
+				msg += "  🎉 新居民加入家園：%s！" % "、".join(r_names)
+			status_label.text = msg
 			return true
 	var down_var: Variant = floor_data.get("stairs_down", null)
 	if down_var != null and int(down_var[0]) == cell.x and int(down_var[1]) == cell.y:
 		var prev_floor: int = floor_num - 1
-		if prev_floor >= 1 and not DataDB.get_tower_floor(prev_floor).is_empty():
-			GameState.set_tower_floor(prev_floor)
-			var prev_up: Variant = DataDB.get_tower_floor(prev_floor).get("stairs_up", [1, 1])
-			GameState.tower["player_cell"] = [int(prev_up[0]), int(prev_up[1])]
+		var prev_data: Dictionary = DataDB.get_tower_floor(prev_floor)
+		if prev_floor >= 1 and not prev_data.is_empty():
+			var prev_up: Variant = prev_data.get("stairs_up", [1, 1])
+			var target_cell: Array = prev_up if typeof(prev_up) == TYPE_ARRAY else [1, 1]
+			is_moving = false
+			canvas.input_locked = false
+			GameState.set_tower_floor(prev_floor, target_cell)
 			SaveManager.save_game()
 			_load_current_floor()
+			canvas.set_state(floor_data, GameState.get_floor_delta(prev_floor), _get_player_cell(), true)
 			status_label.text = "回到主塔 %dF。" % prev_floor
 			return true
 	return false

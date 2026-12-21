@@ -188,30 +188,189 @@ func _build_ui() -> void:
 	root.add_child(sub_row)
 
 	potion_hp_btn = Button.new()
-	potion_hp_btn.custom_minimum_size = Vector2(280, 68)
+	potion_hp_btn.custom_minimum_size = Vector2(240, 68)
 	potion_hp_btn.icon = SpriteLibraryRef.get_icon("hp")
 	potion_hp_btn.expand_icon = true
 	potion_hp_btn.pressed.connect(func() -> void: _use_potion("hp_potion_small"))
 	sub_row.add_child(potion_hp_btn)
 
 	potion_mp_btn = Button.new()
-	potion_mp_btn.custom_minimum_size = Vector2(280, 68)
+	potion_mp_btn.custom_minimum_size = Vector2(240, 68)
 	potion_mp_btn.icon = SpriteLibraryRef.get_icon("mp")
 	potion_mp_btn.expand_icon = true
 	potion_mp_btn.pressed.connect(func() -> void: _use_potion("mp_potion_small"))
 	sub_row.add_child(potion_mp_btn)
 
+	var storage_btn := Button.new()
+	storage_btn.text = "儲物空間（查看道具／裝備）"
+	storage_btn.custom_minimum_size = Vector2(280, 68)
+	storage_btn.pressed.connect(_open_storage_modal)
+	sub_row.add_child(storage_btn)
+
 	var disabled_swap := Button.new()
 	disabled_swap.text = "切換裝備（戰鬥中禁用）"
 	disabled_swap.disabled = true
-	disabled_swap.custom_minimum_size = Vector2(280, 68)
+	disabled_swap.custom_minimum_size = Vector2(250, 68)
 	sub_row.add_child(disabled_swap)
 
 	var disabled_retreat := Button.new()
 	disabled_retreat.text = "撤退／回家（主塔禁用）"
 	disabled_retreat.disabled = true
-	disabled_retreat.custom_minimum_size = Vector2(280, 68)
+	disabled_retreat.custom_minimum_size = Vector2(250, 68)
 	sub_row.add_child(disabled_retreat)
+
+
+func _open_storage_modal() -> void:
+	var old_modal: Node = get_node_or_null("CombatStorageModal")
+	if old_modal != null:
+		old_modal.queue_free()
+
+	var layer := CanvasLayer.new()
+	layer.name = "CombatStorageModal"
+	layer.layer = 20
+	add_child(layer)
+
+	var dimmer := ColorRect.new()
+	dimmer.color = Color(0.04, 0.04, 0.07, 0.78)
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dimmer)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 180)
+	margin.add_theme_constant_override("margin_right", 180)
+	margin.add_theme_constant_override("margin_top", 90)
+	margin.add_theme_constant_override("margin_bottom", 90)
+	layer.add_child(margin)
+
+	var frame := PanelContainer.new()
+	margin.add_child(frame)
+
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 28)
+	pad.add_theme_constant_override("margin_right", 28)
+	pad.add_theme_constant_override("margin_top", 22)
+	pad.add_theme_constant_override("margin_bottom", 22)
+	frame.add_child(pad)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	pad.add_child(vbox)
+
+	var hdr := HBoxContainer.new()
+	vbox.add_child(hdr)
+	var title := Label.new()
+	title.text = "人物儲物空間（戰鬥中禁換裝｜使用藥水耗 1 回合）"
+	title.add_theme_font_size_override("font_size", 30)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "關閉"
+	close_btn.custom_minimum_size = Vector2(120, 48)
+	close_btn.pressed.connect(func() -> void: layer.queue_free())
+	hdr.add_child(close_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
+
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	scroll.add_child(body)
+
+	# 1. 藥水與消耗品（可直接點用，耗 1 回合）
+	var p_hdr := Label.new()
+	p_hdr.text = "【藥水與消耗品】"
+	p_hdr.add_theme_font_size_override("font_size", 24)
+	body.add_child(p_hdr)
+	var cons: Dictionary = GameState.player.get("consumables", {})
+	for cid: String in ["hp_potion_small", "mp_potion_small"]:
+		var cnt: int = int(cons.get(cid, 0))
+		var idef: Dictionary = DataDB.get_item(cid)
+		var crow := HBoxContainer.new()
+		body.add_child(crow)
+		var clbl := Label.new()
+		clbl.text = "%s ×%d" % [str(idef.get("name_zh", cid)), cnt]
+		clbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		clbl.add_theme_font_size_override("font_size", 21)
+		crow.add_child(clbl)
+		var use_btn := Button.new()
+		use_btn.text = "使用（耗1回合）"
+		use_btn.custom_minimum_size = Vector2(200, 46)
+		use_btn.disabled = battle_over or cnt <= 0
+		use_btn.pressed.connect(func() -> void:
+			layer.queue_free()
+			_use_potion(cid)
+		)
+		crow.add_child(use_btn)
+
+	# 2. 目前穿戴裝備
+	var eq_hdr := Label.new()
+	eq_hdr.text = "\n【目前穿戴裝備（戰鬥中鎖定）】"
+	eq_hdr.add_theme_font_size_override("font_size", 24)
+	body.add_child(eq_hdr)
+	var equip: Dictionary = GameState.player.get("equipment", {})
+	var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
+	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		var ev: Variant = equip.get(sk, null)
+		var elbl := Label.new()
+		elbl.add_theme_font_size_override("font_size", 20)
+		if typeof(ev) == TYPE_DICTIONARY:
+			var ed: Dictionary = ev
+			elbl.text = "• %s：[%s] %s（詞綴 %d／符文 %d）" % [
+				slot_labels[sk], str(ed.get("rarity", "common")), str(ed.get("name_zh", "")),
+				(ed.get("affixes", []) as Array).size(), (ed.get("socketed_runes", []) as Array).size()
+			]
+		else:
+			elbl.text = "• %s：（空）" % slot_labels[sk]
+		body.add_child(elbl)
+
+	# 3. 背包已收集裝備
+	var inv: Array = GameState.player.get("inventory_equipment", [])
+	var inv_hdr := Label.new()
+	inv_hdr.text = "\n【背包收集裝備（共 %d 件｜戰鬥中不可更換）】" % inv.size()
+	inv_hdr.add_theme_font_size_override("font_size", 24)
+	body.add_child(inv_hdr)
+	if inv.is_empty():
+		var empty_l := Label.new()
+		empty_l.text = "目前背包尚未存放額外裝備。"
+		empty_l.add_theme_font_size_override("font_size", 20)
+		body.add_child(empty_l)
+	else:
+		for eq_var: Variant in inv:
+			var eq: Dictionary = eq_var
+			var ql := Label.new()
+			ql.add_theme_font_size_override("font_size", 20)
+			ql.text = "• [%s] %s（詞綴 %d｜符文 %d）" % [
+				str(eq.get("rarity", "common")), str(eq.get("name_zh", "")),
+				(eq.get("affixes", []) as Array).size(), (eq.get("socketed_runes", []) as Array).size()
+			]
+			body.add_child(ql)
+
+	# 4. 鑰匙、符文與材料
+	var mat_hdr := Label.new()
+	mat_hdr.text = "\n【鑰匙・符文・材料】"
+	mat_hdr.add_theme_font_size_override("font_size", 24)
+	body.add_child(mat_hdr)
+	var key_cnt: int = int(GameState.player.get("keys", {}).get("key_gold", 0))
+	var mat_lbl := Label.new()
+	mat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mat_lbl.add_theme_font_size_override("font_size", 20)
+	mat_lbl.text = "金鑰匙 ×%d\n材料：%s\n符文總數：%d" % [
+		key_cnt,
+		DataDB.format_materials(GameState.player.get("materials", {})),
+		_count_total_runes()
+	]
+	body.add_child(mat_lbl)
+
+
+func _count_total_runes() -> int:
+	var total: int = 0
+	var rd: Dictionary = GameState.player.get("runes", {})
+	for k: Variant in rd.keys():
+		total += int(rd[k])
+	return total
 
 
 func _use_potion(item_id: String) -> void:
@@ -296,7 +455,14 @@ func _handle_victory() -> void:
 		var rn_def: Dictionary = DataDB.get_rune(boss_rune_id)
 		bonus_notes.append("符文【%s】×1" % str(rn_def.get("name_zh", boss_rune_id)))
 	if str(enemy_def.get("id", "")) == "boss_cavern_monarch":
+		var joined_20: Array[Dictionary] = GameState.check_and_unlock_residents(floor_num)
+		for rd: Dictionary in joined_20:
+			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
 		bonus_notes.append("★ 恭喜通關固定主塔 20F！")
+	elif bool(enemy_def.get("is_boss", false)):
+		var joined_b: Array[Dictionary] = GameState.check_and_unlock_residents(floor_num)
+		for rd: Dictionary in joined_b:
+			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
 
 	var extra_text: String = ("｜" + "、".join(bonus_notes)) if not bonus_notes.is_empty() else ""
 	_refresh_ui()

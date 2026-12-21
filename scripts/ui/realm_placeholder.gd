@@ -160,21 +160,171 @@ func _build_ui() -> void:
 
 	var hp_btn := Button.new()
 	hp_btn.text = "HP藥水(耗1T)"
-	hp_btn.custom_minimum_size = Vector2(180, 62)
+	hp_btn.custom_minimum_size = Vector2(165, 62)
 	hp_btn.pressed.connect(func() -> void: _drink_potion("hp_potion_small"))
 	action_row.add_child(hp_btn)
 
 	var mp_btn := Button.new()
 	mp_btn.text = "MP藥水(耗1T)"
-	mp_btn.custom_minimum_size = Vector2(180, 62)
+	mp_btn.custom_minimum_size = Vector2(165, 62)
 	mp_btn.pressed.connect(func() -> void: _drink_potion("mp_potion_small"))
 	action_row.add_child(mp_btn)
+
+	var storage_btn := Button.new()
+	storage_btn.text = "儲物空間"
+	storage_btn.custom_minimum_size = Vector2(150, 62)
+	storage_btn.pressed.connect(_open_storage_modal)
+	action_row.add_child(storage_btn)
 
 	status_label = Label.new()
 	status_label.add_theme_font_size_override("font_size", 21)
 	status_label.modulate = Color(0.98, 0.80, 0.50)
 	status_label.text = "點擊地板移動；點擊相鄰怪物直接攻擊（原格回合）；到達綠色「出口」帶出 100% 戰利品！"
 	root.add_child(status_label)
+
+
+func _open_storage_modal() -> void:
+	var old_modal: Node = get_node_or_null("RealmStorageModal")
+	if old_modal != null:
+		old_modal.queue_free()
+
+	var layer := CanvasLayer.new()
+	layer.name = "RealmStorageModal"
+	layer.layer = 20
+	add_child(layer)
+
+	var dimmer := ColorRect.new()
+	dimmer.color = Color(0.04, 0.04, 0.07, 0.78)
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dimmer)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 180)
+	margin.add_theme_constant_override("margin_right", 180)
+	margin.add_theme_constant_override("margin_top", 90)
+	margin.add_theme_constant_override("margin_bottom", 90)
+	layer.add_child(margin)
+
+	var frame := PanelContainer.new()
+	margin.add_child(frame)
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 28)
+	pad.add_theme_constant_override("margin_right", 28)
+	pad.add_theme_constant_override("margin_top", 22)
+	pad.add_theme_constant_override("margin_bottom", 22)
+	frame.add_child(pad)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	pad.add_child(vbox)
+
+	var hdr := HBoxContainer.new()
+	vbox.add_child(hdr)
+	var title := Label.new()
+	title.text = "秘境儲物空間（藥水／臨時戰利品／已穿戴裝備）"
+	title.add_theme_font_size_override("font_size", 30)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "關閉"
+	close_btn.custom_minimum_size = Vector2(120, 48)
+	close_btn.pressed.connect(func() -> void: layer.queue_free())
+	hdr.add_child(close_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	scroll.add_child(body)
+
+	var p_hdr := Label.new()
+	p_hdr.text = "【藥水與消耗品】"
+	p_hdr.add_theme_font_size_override("font_size", 24)
+	body.add_child(p_hdr)
+	var cons: Dictionary = GameState.player.get("consumables", {})
+	for cid: String in ["hp_potion_small", "mp_potion_small"]:
+		var cnt: int = int(cons.get(cid, 0))
+		var idef: Dictionary = DataDB.get_item(cid)
+		var crow := HBoxContainer.new()
+		body.add_child(crow)
+		var clbl := Label.new()
+		clbl.text = "%s ×%d" % [str(idef.get("name_zh", cid)), cnt]
+		clbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		clbl.add_theme_font_size_override("font_size", 21)
+		crow.add_child(clbl)
+		var use_btn := Button.new()
+		use_btn.text = "使用（耗1回合）"
+		use_btn.custom_minimum_size = Vector2(200, 46)
+		use_btn.disabled = is_animating or cnt <= 0
+		use_btn.pressed.connect(func() -> void:
+			layer.queue_free()
+			_drink_potion(cid)
+		)
+		crow.add_child(use_btn)
+
+	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": []})
+	var p_mats: Dictionary = pending.get("materials", {})
+	var p_eqs: Array = pending.get("equipment", [])
+	var pend_hdr := Label.new()
+	pend_hdr.text = "\n【本次秘境臨時背包（出口100% / 撤退70%+新裝 / 死20%失新裝）】"
+	pend_hdr.add_theme_font_size_override("font_size", 23)
+	pend_hdr.modulate = Color(1.0, 0.88, 0.48)
+	body.add_child(pend_hdr)
+	var pend_mat_lbl := Label.new()
+	pend_mat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pend_mat_lbl.add_theme_font_size_override("font_size", 20)
+	pend_mat_lbl.text = "待結算材料：%s" % DataDB.format_materials(p_mats)
+	body.add_child(pend_mat_lbl)
+	if p_eqs.is_empty():
+		var none_p := Label.new()
+		none_p.text = "待結算新裝備：尚無"
+		none_p.add_theme_font_size_override("font_size", 20)
+		body.add_child(none_p)
+	else:
+		for pe_var: Variant in p_eqs:
+			var pe: Dictionary = pe_var
+			var pel := Label.new()
+			pel.add_theme_font_size_override("font_size", 20)
+			pel.text = "• [新][%s] %s（詞綴 %d）" % [str(pe.get("rarity", "common")), str(pe.get("name_zh", "")), (pe.get("affixes", []) as Array).size()]
+			body.add_child(pel)
+
+	var eq_hdr := Label.new()
+	eq_hdr.text = "\n【目前穿戴裝備（秘境中鎖定）】"
+	eq_hdr.add_theme_font_size_override("font_size", 23)
+	body.add_child(eq_hdr)
+	var equip: Dictionary = GameState.player.get("equipment", {})
+	var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
+	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		var ev: Variant = equip.get(sk, null)
+		var elbl := Label.new()
+		elbl.add_theme_font_size_override("font_size", 20)
+		if typeof(ev) == TYPE_DICTIONARY:
+			var ed: Dictionary = ev
+			elbl.text = "• %s：[%s] %s（符文 %d）" % [slot_labels[sk], str(ed.get("rarity", "common")), str(ed.get("name_zh", "")), (ed.get("socketed_runes", []) as Array).size()]
+		else:
+			elbl.text = "• %s：（空）" % slot_labels[sk]
+		body.add_child(elbl)
+
+	var inv: Array = GameState.player.get("inventory_equipment", [])
+	var inv_hdr := Label.new()
+	inv_hdr.text = "\n【既有背包裝備（受保護，共 %d 件）】" % inv.size()
+	inv_hdr.add_theme_font_size_override("font_size", 23)
+	body.add_child(inv_hdr)
+	if inv.is_empty():
+		var ei := Label.new()
+		ei.text = "目前背包尚未存放額外裝備。"
+		ei.add_theme_font_size_override("font_size", 20)
+		body.add_child(ei)
+	else:
+		for eq_var: Variant in inv:
+			var eq: Dictionary = eq_var
+			var ql := Label.new()
+			ql.add_theme_font_size_override("font_size", 20)
+			ql.text = "• [%s] %s（詞綴 %d）" % [str(eq.get("rarity", "common")), str(eq.get("name_zh", "")), (eq.get("affixes", []) as Array).size()]
+			body.add_child(ql)
 
 
 func _get_player_cell() -> Vector2i:
@@ -226,7 +376,12 @@ func _is_realm_cell_walkable(p: Vector2i) -> bool:
 
 func _step_player_to(cell: Vector2i) -> void:
 	is_animating = true
+	canvas.input_locked = true
+	var actual_cell: Vector2i = _get_player_cell()
 	var start_vec: Vector2 = canvas.visual_player_cell
+	if start_vec.distance_to(Vector2(float(actual_cell.x), float(actual_cell.y))) > 1.5:
+		start_vec = Vector2(float(actual_cell.x), float(actual_cell.y))
+		canvas.visual_player_cell = start_vec
 	var end_vec := Vector2(float(cell.x), float(cell.y))
 	var tw := create_tween()
 	tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
@@ -258,6 +413,7 @@ func _step_player_to(cell: Vector2i) -> void:
 	var exit_arr: Array = floor_state.get("exit_cell", [-1, -1])
 	if int(exit_arr[0]) == cell.x and int(exit_arr[1]) == cell.y:
 		is_animating = false
+		canvas.input_locked = false
 		GameState.sync_player_after_combat(hero_unit)
 		SceneRouter.exit_realm("clear")
 		return
@@ -267,6 +423,7 @@ func _step_player_to(cell: Vector2i) -> void:
 		return
 	await _advance_enemies_turn_animated()
 	is_animating = false
+	canvas.input_locked = false
 	_refresh()
 
 
@@ -299,6 +456,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		return
 
 	is_animating = true
+	canvas.input_locked = true
 	if typeof(target_enemy) == TYPE_DICTIONARY:
 		var target_ec: Array = (target_enemy as Dictionary).get("cell", [0, 0])
 		var from_px: Vector2 = canvas.cell_to_world_pos(Vector2(float(_get_player_cell().x), float(_get_player_cell().y)))
@@ -346,6 +504,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		return
 	await _advance_enemies_turn_animated()
 	is_animating = false
+	canvas.input_locked = false
 	_refresh()
 
 

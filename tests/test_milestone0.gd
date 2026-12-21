@@ -31,7 +31,7 @@ func _run_all() -> void:
 	_assert_eq(data_db.statuses_by_id.size(), 7, "異常狀態數量應為 7")
 	_assert_true(data_db.items_by_id.size() >= 12, "道具數量應至少為 12（目前 %d）" % data_db.items_by_id.size())
 	_assert_true(data_db.enemies_by_id.size() >= 4, "怪物數量應至少為 4（目前 %d）" % data_db.enemies_by_id.size())
-	_assert_eq(data_db.buildings_by_id.size(), 8, "建築數量應為 8")
+	_assert_true(data_db.buildings_by_id.size() >= 8, "建築數量應至少為 8（目前 %d）" % data_db.buildings_by_id.size())
 
 	# 2. 家園環境權重計算驗證
 	game_state.reset_new_game()

@@ -64,12 +64,14 @@ func reset_new_game() -> void:
 		"unlocked_skills": ["ember_slash", "frost_wave", "thorn_dart", "stone_guard"],
 		"allocated_talents": [],
 		"runes": {},
-		"relics": []
+		"relics": [],
+		"residents": _get_starter_resident_ids()
 	}
 
 	homeland = {
 		"grid_size": [16, 16],
 		"placed_objects": [],
+		"roads": [],
 		"computed_env_weights": {}
 	}
 	recompute_env_weights()
@@ -169,12 +171,14 @@ func can_switch_to_home() -> bool:
 	return true
 
 
-func set_tower_floor(floor_number: int) -> void:
+func set_tower_floor(floor_number: int, start_cell_override: Array = []) -> void:
 	var clamped_floor: int = max(1, floor_number)
 	var theme: Dictionary = DataDB.get_theme_for_floor(clamped_floor)
 	tower["current_floor"] = clamped_floor
 	tower["theme_start_floor"] = int(theme.get("start_floor", 1))
 	tower["unlocked_max_floor"] = max(int(tower.get("unlocked_max_floor", 1)), clamped_floor)
+	if start_cell_override.size() == 2:
+		tower["player_cell"] = [int(start_cell_override[0]), int(start_cell_override[1])]
 	state_changed.emit()
 
 
@@ -311,8 +315,12 @@ func from_save_dict(data: Dictionary) -> void:
 		player["runes"] = {}
 	if not player.has("relics") or typeof(player["relics"]) != TYPE_ARRAY:
 		player["relics"] = []
+	if not player.has("residents") or typeof(player["residents"]) != TYPE_ARRAY or (player["residents"] as Array).is_empty():
+		player["residents"] = _get_starter_resident_ids()
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
+	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
+		homeland["roads"] = []
 	if data.has("tower") and typeof(data["tower"]) == TYPE_DICTIONARY:
 		tower = (data["tower"] as Dictionary).duplicate(true)
 	if data.has("realm") and typeof(data["realm"]) == TYPE_DICTIONARY:
@@ -419,7 +427,8 @@ func ensure_starter_homeland_buildings() -> void:
 		["forge", Vector2i(4, 5)],
 		["alchemy_lab", Vector2i(9, 5)],
 		["shop_stall", Vector2i(4, 9)],
-		["talent_monument", Vector2i(9, 9)]
+		["talent_monument", Vector2i(9, 9)],
+		["citizen_house", Vector2i(12, 9)]
 	]
 	for entry: Array in starters:
 		var bid: String = str(entry[0])
@@ -720,4 +729,97 @@ func unsocket_runes_from_equipped(slot_key: String) -> int:
 	player["equipment"] = equip
 	state_changed.emit()
 	return removed_count
+
+
+## ─── 裝備卸下（非戰鬥狀態允許，符合 Q6） ───
+
+func unequip_to_inventory(slot_key: String) -> bool:
+	if is_in_combat:
+		return false
+	var equip: Dictionary = player.get("equipment", {})
+	var eq_var: Variant = equip.get(slot_key, null)
+	if typeof(eq_var) != TYPE_DICTIONARY:
+		return false
+	var inv: Array = player.get("inventory_equipment", [])
+	inv.append((eq_var as Dictionary).duplicate(true))
+	equip[slot_key] = null
+	player["equipment"] = equip
+	player["inventory_equipment"] = inv
+	state_changed.emit()
+	return true
+
+
+## ─── 家園地表道路層（模擬市民風格，不佔建築碰撞格） ───
+
+func has_road(cell: Vector2i) -> bool:
+	var key := "%d,%d" % [cell.x, cell.y]
+	return (homeland.get("roads", []) as Array).has(key)
+
+
+func set_road(cell: Vector2i, enabled: bool) -> bool:
+	var gs: Array = homeland.get("grid_size", [16, 16])
+	if not IsoGridRef.is_in_bounds(cell, Vector2i(int(gs[0]), int(gs[1]))):
+		return false
+	var roads: Array = homeland.get("roads", [])
+	var key := "%d,%d" % [cell.x, cell.y]
+	if enabled:
+		if roads.has(key):
+			return false
+		roads.append(key)
+		homeland["roads"] = roads
+		state_changed.emit()
+		return true
+	var idx: int = roads.find(key)
+	if idx < 0:
+		return false
+	roads.remove_at(idx)
+	homeland["roads"] = roads
+	state_changed.emit()
+	return true
+
+
+## ─── 市民房屋與居民系統（初始 3 位，主塔闖關招募） ───
+
+func _get_starter_resident_ids() -> Array:
+	var ids: Array = []
+	for r_var: Variant in DataDB.get_all_residents():
+		if typeof(r_var) == TYPE_DICTIONARY:
+			var r: Dictionary = r_var
+			if int(r.get("unlock_floor", 0)) <= 0:
+				ids.append(str(r.get("id", "")))
+	if ids.is_empty():
+		return ["res_ming", "res_lina", "res_chen"]
+	return ids
+
+
+func get_housing_capacity() -> int:
+	var cap: int = DataDB.get_base_housing_capacity()
+	for obj_var: Variant in homeland.get("placed_objects", []):
+		if typeof(obj_var) != TYPE_DICTIONARY:
+			continue
+		var b_def: Dictionary = DataDB.get_building(str((obj_var as Dictionary).get("building_id", "")))
+		cap += int(b_def.get("housing_capacity", 0))
+	return cap
+
+
+func check_and_unlock_residents(reached_floor: int) -> Array[Dictionary]:
+	var unlocked: Array = player.get("residents", [])
+	var newly_joined: Array[Dictionary] = []
+	var max_reached: int = max(reached_floor, int(tower.get("unlocked_max_floor", 1)))
+	for r_var: Variant in DataDB.get_all_residents():
+		if typeof(r_var) != TYPE_DICTIONARY:
+			continue
+		var r: Dictionary = r_var
+		var rid: String = str(r.get("id", ""))
+		var req_floor: int = int(r.get("unlock_floor", 0))
+		if rid.is_empty() or req_floor <= 0:
+			continue
+		if req_floor <= max_reached and not unlocked.has(rid):
+			unlocked.append(rid)
+			newly_joined.append(r)
+	if not newly_joined.is_empty():
+		player["residents"] = unlocked
+		state_changed.emit()
+	return newly_joined
+
 

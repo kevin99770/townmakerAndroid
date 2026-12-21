@@ -7,6 +7,7 @@ const BUILDING_SPRITES := {
 	"alchemy_lab": "res://assets/homeland/homeland_alchemy_lv1.png",
 	"shop_stall": "res://assets/homeland/homeland_shop_lv1.png",
 	"talent_monument": "res://assets/homeland/homeland_talent_monument.png",
+	"citizen_house": "res://assets/homeland/homeland_shop_lv1.png",
 	"env_spirit_tree": "res://assets/homeland/env_spirit_tree_wood.png",
 	"env_water_spring": "res://assets/homeland/env_water_spring_water.png",
 	"env_fire_crystal": "res://assets/homeland/env_fire_crystal_fire.png",

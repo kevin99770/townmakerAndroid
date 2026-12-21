@@ -223,6 +223,48 @@ func _run_all() -> void:
 	_assert_true(game_state.can_place_homeland_object("forge", Vector2i(0, 0)), "收回後應允許重新放置鐵匠鋪")
 	_assert_true(game_state.can_place_homeland_object("env_fire_crystal", Vector2i(0, 0)), "環境設施不受主要建築上限 1 座限制")
 
+	# 9. 地表道路層（模擬市民鋪路／拆路，不佔建築格）
+	_assert_true(game_state.set_road(Vector2i(1, 1), true), "應可於空地鋪設石板道路")
+	_assert_true(game_state.has_road(Vector2i(1, 1)), "鋪設後 has_road 應為 true")
+	_assert_true(game_state.can_place_homeland_object("env_fire_crystal", Vector2i(1, 1)), "道路層不得阻擋放置建築或環境設施")
+	_assert_true(game_state.set_road(Vector2i(1, 1), false), "應可免費移除石板道路")
+	_assert_true(not game_state.has_road(Vector2i(1, 1)), "移除後 has_road 應為 false")
+
+	# 10. 市民房屋與居民系統（初始 3 位＋主塔闖關招募）
+	_assert_eq(data_db.get_all_residents().size(), 8, "居民名冊應共 8 位（初始 3＋主塔招募 5）")
+	_assert_eq((game_state.player["residents"] as Array).size(), 3, "開局初始居民應為 3 位")
+	_assert_eq(game_state.count_homeland_building("citizen_house"), 1, "預置家園應含 1 座市民房屋")
+	_assert_eq(game_state.get_housing_capacity(), 6, "基礎床位 3 + 1 座市民房屋 3 應為 6")
+	var j3: Array[Dictionary] = game_state.check_and_unlock_residents(3)
+	_assert_eq(j3.size(), 1, "到達 3F 應新招募 1 位居民（小艾）")
+	_assert_eq((game_state.player["residents"] as Array).size(), 4, "招募後總居民應為 4 位")
+	var j3_dup: Array[Dictionary] = game_state.check_and_unlock_residents(3)
+	_assert_eq(j3_dup.size(), 0, "重複檢查 3F 不應重複招募")
+	var j20: Array[Dictionary] = game_state.check_and_unlock_residents(20)
+	_assert_eq(j20.size(), 4, "直達 20F 應招募剩餘 4 位（5/10/15/20F）")
+	_assert_eq((game_state.player["residents"] as Array).size(), 8, "全部解鎖後應有 8 位居民")
+
+	# 11. 鐵匠鋪卸下裝備（非戰鬥允許／戰鬥禁用）與原子換層防瞬移
+	game_state.is_in_combat = true
+	_assert_true(not game_state.unequip_to_inventory("weapon"), "戰鬥中應禁止換下裝備")
+	game_state.is_in_combat = false
+	var inv_before: int = (game_state.player["inventory_equipment"] as Array).size()
+	_assert_true(game_state.unequip_to_inventory("weapon"), "非戰鬥狀態應可換下武器放回背包")
+	_assert_true(game_state.player["equipment"]["weapon"] == null, "換下後武器槽應為空")
+	_assert_eq((game_state.player["inventory_equipment"] as Array).size(), inv_before + 1, "換下後背包應多 1 件裝備")
+
+	game_state.set_tower_floor(2, [1, 7])
+	_assert_eq(int(game_state.tower["current_floor"]), 2, "原子換層後樓層應為 2")
+	_assert_eq(game_state.tower["player_cell"], [1, 7], "原子換層後座標應同步更新為 [1, 7]")
+
+	# 舊存檔向下相容：缺少 roads 與 residents
+	var old_s: Dictionary = game_state.to_save_dict()
+	(old_s["homeland"] as Dictionary).erase("roads")
+	(old_s["player"] as Dictionary).erase("residents")
+	game_state.from_save_dict(old_s)
+	_assert_true(typeof(game_state.homeland.get("roads")) == TYPE_ARRAY, "舊存檔讀入後應補齊 roads Array")
+	_assert_eq((game_state.player["residents"] as Array).size(), 3, "舊存檔讀入後應補齊初始 3 位居民")
+
 	_finish()
 
 

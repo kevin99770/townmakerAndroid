@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "description": "家園市民居民名冊：初始 3 位，其餘透過固定主塔闖關樓層解鎖招募",
+  "base_housing_capacity": 3,
+  "residents": [
+    {
+      "id": "res_ming",
+      "name_zh": "阿明",
+      "role_zh": "村莊木匠",
+      "unlock_floor": 0,
+      "desc": "最初與你一同整頓村莊的熱心木匠，熟悉每一棟木造小屋。"
+    },
+    {
+      "id": "res_lina",
+      "name_zh": "莉娜",
+      "role_zh": "草藥學徒",
+      "unlock_floor": 0,
+      "desc": "喜歡在家園空地種植草藥的溫柔女孩，幫忙照料藥水補給。"
+    },
+    {
+      "id": "res_chen",
+      "name_zh": "陳伯",
+      "role_zh": "老守衛",
+      "unlock_floor": 0,
+      "desc": "經驗豐富的退役護衛，負責看守村莊外圈的森林邊界。"
+    },
+    {
+      "id": "res_xiao_ai",
+      "name_zh": "小艾",
+      "role_zh": "森林偵察兵",
+      "unlock_floor": 3,
+      "desc": "於主塔 3F 獲救的靈巧偵察兵，決定定居在你的村莊。"
+    },
+    {
+      "id": "res_ye",
+      "name_zh": "阿葉",
+      "role_zh": "翡翠學者",
+      "unlock_floor": 5,
+      "desc": "在擊敗 5F 翡翠樹衛後慕名而來的植物學者。"
+    },
+    {
+      "id": "res_lan",
+      "name_zh": "小嵐",
+      "role_zh": "潮汐歌者",
+      "unlock_floor": 10,
+      "desc": "突破 10F 地泉之層後加入的旅人，喜歡在冰泉旁演奏。"
+    },
+    {
+      "id": "res_huo",
+      "name_zh": "阿火",
+      "role_zh": "熔爐學徒",
+      "unlock_floor": 15,
+      "desc": "從 15F 熔岩之層逃出的鐵匠學徒，憧憬你的鐵匠鋪手藝。"
+    },
+    {
+      "id": "res_shi",
+      "name_zh": "石叔",
+      "role_zh": "穹岩長老",
+      "unlock_floor": 20,
+      "desc": "見證你通關 20F 岩洞之層後，前來祝賀並常駐村莊的長老。"
+    }
+  ]
+}

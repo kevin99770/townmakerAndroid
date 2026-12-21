@@ -47,6 +47,18 @@
       "sprite_hint": "homeland_talent_monument"
     },
     {
+      "id": "citizen_house",
+      "name_zh": "市民房屋",
+      "category": "functional",
+      "footprint": [2, 2],
+      "max_count": 0,
+      "housing_capacity": 3,
+      "unlock_feature": "residents",
+      "cost": { "wood_log": 10, "stone_chunk": 6, "gold": 40 },
+      "env_weights": {},
+      "sprite_hint": "homeland_shop_lv1"
+    },
+    {
       "id": "env_spirit_tree",
       "name_zh": "靈樹（木）",
       "category": "environment",

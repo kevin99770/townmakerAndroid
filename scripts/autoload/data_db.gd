@@ -19,6 +19,7 @@ var recipes_data: Dictionary = {}
 var talent_tree_data: Dictionary = {}
 var runes_raw: Dictionary = {}
 var relics_raw: Dictionary = {}
+var residents_raw: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -28,6 +29,7 @@ var buildings_by_id: Dictionary = {}
 var skills_by_id: Dictionary = {}
 var runes_by_id: Dictionary = {}
 var relics_by_id: Dictionary = {}
+var residents_by_id: Dictionary = {}
 var tower_floors_by_number: Dictionary = {}
 
 
@@ -50,6 +52,7 @@ func load_all() -> bool:
 	talent_tree_data = _load_json("talent_tree.json")
 	runes_raw = _load_json("runes.json")
 	relics_raw = _load_json("relics.json")
+	residents_raw = _load_json("residents.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
@@ -59,6 +62,7 @@ func load_all() -> bool:
 	skills_by_id = _index_array(skills_raw.get("skills", []))
 	runes_by_id = _index_array(runes_raw.get("runes", []))
 	relics_by_id = _index_array(relics_raw.get("relics", []))
+	residents_by_id = _index_array(residents_raw.get("residents", []))
 	tower_floors_by_number = _load_tower_floors()
 
 	is_loaded = load_errors.is_empty()
@@ -117,6 +121,18 @@ func get_relic(relic_id: String) -> Dictionary:
 func get_socket_limit(rarity_id: String) -> int:
 	var limits: Dictionary = runes_raw.get("socket_limits_by_rarity", {})
 	return int(limits.get(rarity_id, 1))
+
+
+func get_resident(resident_id: String) -> Dictionary:
+	return residents_by_id.get(resident_id, {})
+
+
+func get_all_residents() -> Array:
+	return residents_raw.get("residents", [])
+
+
+func get_base_housing_capacity() -> int:
+	return int(residents_raw.get("base_housing_capacity", 3))
 
 
 ## 將材料字典轉為易讀的中文整數文字（避免 JSON.stringify 出現 .0 浮點數）。
