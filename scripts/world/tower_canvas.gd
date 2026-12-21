@@ -43,6 +43,14 @@ func _get_origin() -> Vector2:
 	return Vector2(size.x * 0.5, 130.0)
 
 
+func cell_to_world_pos(cell: Vector2) -> Vector2:
+	var origin: Vector2 = _get_origin()
+	return Vector2(
+		origin.x + (cell.x - cell.y) * (TILE_W * 0.5),
+		origin.y + (cell.x + cell.y) * (TILE_H * 0.5)
+	)
+
+
 func _update_hover_path() -> void:
 	hover_path.clear()
 	if floor_data.is_empty() or hover_cell == Vector2i(-1, -1) or hover_cell == player_cell:
@@ -117,9 +125,34 @@ func _gui_input(event: InputEvent) -> void:
 					tile_clicked.emit(c)
 
 
+func _draw_theme_backdrop(theme_id: String) -> void:
+	var top_col := Color(0.10, 0.16, 0.12)
+	var bot_col := Color(0.05, 0.08, 0.07)
+	var glow_col := Color(0.32, 0.58, 0.36, 0.12)
+	match theme_id:
+		"spring":
+			top_col = Color(0.08, 0.16, 0.24)
+			bot_col = Color(0.04, 0.08, 0.13)
+			glow_col = Color(0.30, 0.68, 0.92, 0.14)
+		"magma":
+			top_col = Color(0.24, 0.10, 0.08)
+			bot_col = Color(0.10, 0.05, 0.05)
+			glow_col = Color(0.95, 0.42, 0.22, 0.13)
+		"cavern":
+			top_col = Color(0.18, 0.15, 0.11)
+			bot_col = Color(0.08, 0.07, 0.06)
+			glow_col = Color(0.84, 0.68, 0.38, 0.12)
+	var strips: int = 16
+	for i in range(strips):
+		var t: float = float(i) / float(strips)
+		draw_rect(Rect2(0.0, size.y * t, size.x, (size.y / float(strips)) + 1.5), top_col.lerp(bot_col, t))
+	draw_circle(Vector2(size.x * 0.5, size.y * 0.45), minf(size.x, size.y) * 0.46, glow_col)
+
+
 func _draw() -> void:
 	if floor_data.is_empty():
 		return
+	_draw_theme_backdrop(str(floor_data.get("theme", "forest")))
 	var gs: Array = floor_data.get("grid_size", [9, 9])
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
 	var origin: Vector2 = _get_origin()

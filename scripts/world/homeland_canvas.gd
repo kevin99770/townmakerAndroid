@@ -39,13 +39,37 @@ var _mouse_down_pos := Vector2.ZERO
 var _mouse_dragged: bool = false
 var _mouse_last_pos := Vector2.ZERO
 var _border_tree_cache: Array[Dictionary] = []
+var _anim_time: float = 0.0
+var _motes: Array[Dictionary] = []
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 	_rebuild_border_trees()
+	_init_motes()
 	GameState.state_changed.connect(queue_redraw)
+	if DisplayServer.get_name() == "headless":
+		set_process(false)
+
+
+func _init_motes() -> void:
+	_motes.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261221
+	for i in range(18):
+		_motes.append({
+			"nx": rng.randf(),
+			"ny": rng.randf_range(0.18, 0.90),
+			"spd": rng.randf_range(0.008, 0.022),
+			"phase": rng.randf() * TAU,
+			"r": rng.randf_range(2.2, 4.4)
+		})
+
+
+func _process(delta: float) -> void:
+	_anim_time += delta
+	queue_redraw()
 
 
 func _rebuild_border_trees() -> void:
@@ -378,6 +402,18 @@ func _draw() -> void:
 			var b_tex: Texture2D = SpriteLibraryRef.get_building(bid)
 			var is_func: bool = str(b_def.get("category", "")) == "functional"
 			var footprint_span: float = maxf(fw, fh)
+			var is_env: bool = str(b_def.get("category", "")) == "environment"
+			if is_env:
+				var pulse: float = 0.5 + 0.5 * sin(_anim_time * 2.2 + float(c_arr[0]) * 1.1 + float(c_arr[1]) * 0.7)
+				var glow_col: Color = Color(0.45, 0.92, 0.55)
+				match bid:
+					"env_water_spring":
+						glow_col = Color(0.40, 0.85, 1.0)
+					"env_fire_crystal":
+						glow_col = Color(1.0, 0.58, 0.28)
+					"env_earth_pillar":
+						glow_col = Color(0.95, 0.78, 0.42)
+				draw_circle(center_pos + Vector2(0.0, -18.0 * zoom), (28.0 + 10.0 * pulse) * zoom, Color(glow_col.r, glow_col.g, glow_col.b, 0.14 + 0.08 * pulse))
 			if b_tex != null:
 				var anchor_pos: Vector2 = center_pos + Vector2(0.0, th * 0.5 * footprint_span)
 				var target_w: float = tw * (1.06 if footprint_span <= 1.0 else footprint_span * 1.05)
@@ -402,6 +438,60 @@ func _draw() -> void:
 				draw_style_box(style, Rect2(pill_pos, Vector2(pill_w, pill_h)))
 				draw_string(font, pill_pos + Vector2(0.0, pill_h - 8.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, pill_w, font_sz, Color(1.0, 0.96, 0.86))
 
+	_draw_villagers(origin, tw, th, font)
+	_draw_ambient_motes()
+
+
+func _draw_villagers(origin: Vector2, tw: float, th: float, font: Font) -> void:
+	var residents: Array = GameState.player.get("residents", [])
+	if residents.is_empty():
+		return
+	var roads: Array = GameState.homeland.get("roads", [])
+	var max_draw: int = min(residents.size(), 8)
+	var tunic_cols: Array[Color] = [
+		Color(0.92, 0.45, 0.36), Color(0.36, 0.68, 0.92), Color(0.94, 0.78, 0.32),
+		Color(0.46, 0.80, 0.52), Color(0.76, 0.50, 0.86), Color(0.95, 0.62, 0.30),
+		Color(0.42, 0.82, 0.78), Color(0.88, 0.48, 0.68)
+	]
+	for i in range(max_draw):
+		var cell_f := Vector2(7.0 + sin(_anim_time * 0.42 + float(i) * 1.9) * 2.1, 7.5 + cos(_anim_time * 0.36 + float(i) * 1.3) * 1.8)
+		if roads.size() >= 2:
+			var r_idx: int = int(floor(_anim_time * 0.45 + float(i) * 1.7)) % roads.size()
+			var next_idx: int = (r_idx + 1) % roads.size()
+			var frac: float = fposmod(_anim_time * 0.45 + float(i) * 1.7, 1.0)
+			var p0_parts: PackedStringArray = str(roads[r_idx]).split(",")
+			var p1_parts: PackedStringArray = str(roads[next_idx]).split(",")
+			if p0_parts.size() == 2 and p1_parts.size() == 2:
+				var v0 := Vector2(float(p0_parts[0]), float(p0_parts[1]))
+				var v1 := Vector2(float(p1_parts[0]), float(p1_parts[1]))
+				if v0.distance_to(v1) <= 2.5:
+					cell_f = v0.lerp(v1, frac)
+				else:
+					cell_f = v0 + Vector2(sin(_anim_time * 1.1 + float(i)) * 0.18, cos(_anim_time * 0.9 + float(i)) * 0.14)
+		var pos := Vector2(
+			origin.x + (cell_f.x - cell_f.y) * (tw * 0.5),
+			origin.y + (cell_f.x + cell_f.y) * (th * 0.5)
+		)
+		var bob: float = absf(sin(_anim_time * 4.2 + float(i) * 1.4)) * 3.5 * zoom
+		draw_circle(pos + Vector2(0, 2.0 * zoom), 6.5 * zoom, Color(0, 0, 0, 0.24))
+		draw_circle(pos + Vector2(0, -8.0 * zoom - bob), 7.0 * zoom, tunic_cols[i % tunic_cols.size()])
+		draw_circle(pos + Vector2(0, -17.0 * zoom - bob), 5.2 * zoom, Color(0.98, 0.86, 0.74))
+		if font != null and zoom >= 0.85:
+			var r_def: Dictionary = DataDB.get_resident(str(residents[i]))
+			var nm: String = str(r_def.get("name_zh", "")).left(2)
+			if not nm.is_empty():
+				draw_string(font, pos + Vector2(-18, -26.0 * zoom - bob), nm, HORIZONTAL_ALIGNMENT_CENTER, 36.0, 12, Color(1.0, 0.98, 0.92, 0.86))
+
+
+func _draw_ambient_motes() -> void:
+	if size.x <= 0.0 or size.y <= 0.0:
+		return
+	for m: Dictionary in _motes:
+		var mx: float = fposmod(float(m["nx"]) + _anim_time * float(m["spd"]), 1.0) * size.x
+		var my: float = (float(m["ny"]) + sin(_anim_time * 0.9 + float(m["phase"])) * 0.025) * size.y
+		var alpha: float = 0.20 + 0.20 * (0.5 + 0.5 * sin(_anim_time * 1.8 + float(m["phase"])))
+		draw_circle(Vector2(mx, my), float(m["r"]), Color(1.0, 0.96, 0.72, alpha))
+
 
 func _draw_cozy_background() -> void:
 	# 溫馨晨光漸層背景（天空柔藍 → 暖奶油 → 柔和草丘綠）
@@ -421,15 +511,16 @@ func _draw_cozy_background() -> void:
 	draw_circle(sun_pos, 180.0, Color(1.0, 0.97, 0.82, 0.22))
 	draw_circle(sun_pos, 105.0, Color(1.0, 0.98, 0.88, 0.30))
 
-	# 幾朵柔和白雲
-	var clouds: Array = [
-		[Vector2(size.x * 0.14, size.y * 0.14), 52.0],
-		[Vector2(size.x * 0.78, size.y * 0.15), 62.0],
-		[Vector2(size.x * 0.44, size.y * 0.10), 42.0]
+	# 幾朵緩慢飄動的柔和白雲
+	var cloud_defs: Array = [
+		[0.14, 0.14, 52.0, 0.008],
+		[0.78, 0.15, 62.0, 0.006],
+		[0.44, 0.10, 42.0, 0.010]
 	]
-	for cl: Array in clouds:
-		var cp: Vector2 = cl[0]
-		var cr: float = float(cl[1])
+	for cl: Array in cloud_defs:
+		var cx: float = fposmod(float(cl[0]) + _anim_time * float(cl[3]), 1.24) - 0.12
+		var cp := Vector2(size.x * cx, size.y * float(cl[1]))
+		var cr: float = float(cl[2])
 		draw_circle(cp, cr, Color(1.0, 1.0, 0.98, 0.45))
 		draw_circle(cp + Vector2(-cr * 0.8, cr * 0.18), cr * 0.72, Color(1.0, 1.0, 0.98, 0.42))
 		draw_circle(cp + Vector2(cr * 0.82, cr * 0.2), cr * 0.68, Color(1.0, 1.0, 0.98, 0.42))

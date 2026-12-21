@@ -20,9 +20,14 @@ func setup(p_tree_data: Dictionary, p_allocated: Array, p_level: int) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_hit_test(event.position)
-	elif event is InputEventScreenTouch and event.pressed:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventScreenTouch:
+		if not event.pressed:
+			_hit_test(event.position)
+		accept_event()
+		return
+	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_hit_test(event.position)
 
 

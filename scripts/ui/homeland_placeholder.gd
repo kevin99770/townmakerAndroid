@@ -1,12 +1,17 @@
 extends Control
-## 全螢幕家園介面：上方浮動資源列、點擊地圖建築進入功能、鋪路／拆路、市民房屋居民系統、縮放平移。
+## 全螢幕家園介面：上方浮動資源列、等級與系統設定、點擊地圖建築進入功能、鋪路／拆路、市民房屋居民系統、縮放平移。
 const HomelandCanvasRef = preload("res://scripts/world/homeland_canvas.gd")
 const HomelandModalsRef = preload("res://scripts/ui/homeland_modals.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
+const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 
 var canvas: HomelandCanvasRef
 var modals: HomelandModalsRef
+var top_margin: MarginContainer
+var br_anchor: MarginContainer
+var drawer_margin: MarginContainer
 var icon_count_labels: Dictionary = {}
+var env_badge: PanelContainer
 var env_summary_label: Label
 var zoom_label: Label
 var toast_panel: PanelContainer
@@ -14,6 +19,7 @@ var toast_label: Label
 var toast_timer: Timer
 var build_drawer: PanelContainer
 var build_toggle_btn: Button
+var sfx_btn: Button
 var tool_buttons: Dictionary = {}
 
 var build_mode: bool = false
@@ -25,6 +31,12 @@ var road_mode: String = "" # "", "paint", "erase"
 func _ready() -> void:
 	GameState.ensure_starter_homeland_buildings()
 	_build_ui()
+	UIThemeHelperRef.apply_safe_margins(top_margin, 24, 18, 24, 0)
+	UIThemeHelperRef.apply_safe_margins(br_anchor, 0, 0, 24, 24)
+	UIThemeHelperRef.apply_safe_margins(drawer_margin, 24, 0, 290, 24)
+	var insets: Dictionary = UIThemeHelperRef.get_safe_insets(get_viewport())
+	env_badge.position = Vector2(24 + int(insets["left"]), 86 + int(insets["top"]))
+
 	GameState.state_changed.connect(_refresh)
 	SceneRouter.transition_blocked.connect(_on_transition_blocked)
 	_refresh()
@@ -39,17 +51,13 @@ func _ready() -> void:
 		], 5.5)
 
 
-func _make_wood_panel_style(alpha: float = 0.86) -> StyleBoxFlat:
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.22, 0.16, 0.11, alpha)
-	st.border_color = Color(0.86, 0.72, 0.46, 0.90)
-	st.set_border_width_all(2)
-	st.set_corner_radius_all(16)
-	st.content_margin_left = 14
-	st.content_margin_right = 14
-	st.content_margin_top = 8
-	st.content_margin_bottom = 8
-	return st
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if modals != null and modals.is_open():
+			modals.close()
+			return
+		if build_mode:
+			_toggle_build_mode()
 
 
 func _build_ui() -> void:
@@ -65,7 +73,7 @@ func _build_ui() -> void:
 	add_child(canvas)
 
 	# 2. 上方懸浮資源與快捷列
-	var top_margin := MarginContainer.new()
+	top_margin = MarginContainer.new()
 	top_margin.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	top_margin.add_theme_constant_override("margin_left", 24)
 	top_margin.add_theme_constant_override("margin_right", 24)
@@ -79,11 +87,11 @@ func _build_ui() -> void:
 	top_margin.add_child(top_row)
 
 	var res_panel := PanelContainer.new()
-	res_panel.add_theme_stylebox_override("panel", _make_wood_panel_style(0.86))
+	res_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.86, 16, 14, 8))
 	top_row.add_child(res_panel)
 
 	var res_hbox := HBoxContainer.new()
-	res_hbox.add_theme_constant_override("separation", 16)
+	res_hbox.add_theme_constant_override("separation", 14)
 	res_panel.add_child(res_hbox)
 
 	for ikey: String in ["gold", "wood_log", "stone_chunk", "wood_shard", "water_shard", "fire_shard", "earth_shard", "hp", "mp"]:
@@ -95,10 +103,10 @@ func _build_ui() -> void:
 			irec.texture = itex
 			irec.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			irec.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			irec.custom_minimum_size = Vector2(30, 30)
+			irec.custom_minimum_size = Vector2(28, 28)
 			item_box.add_child(irec)
 		var lbl := Label.new()
-		lbl.add_theme_font_size_override("font_size", 21)
+		lbl.add_theme_font_size_override("font_size", 20)
 		lbl.modulate = Color(1.0, 0.96, 0.88)
 		lbl.text = "0"
 		item_box.add_child(lbl)
@@ -111,44 +119,52 @@ func _build_ui() -> void:
 	top_row.add_child(spacer)
 
 	var nav_panel := PanelContainer.new()
-	nav_panel.add_theme_stylebox_override("panel", _make_wood_panel_style(0.86))
+	nav_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.86, 16, 12, 8))
 	top_row.add_child(nav_panel)
 
 	var nav_row := HBoxContainer.new()
-	nav_row.add_theme_constant_override("separation", 10)
+	nav_row.add_theme_constant_override("separation", 8)
 	nav_panel.add_child(nav_row)
 
 	var tower_btn := Button.new()
 	tower_btn.text = "主塔"
-	tower_btn.custom_minimum_size = Vector2(104, 46)
-	tower_btn.pressed.connect(func() -> void: SceneRouter.go_to_tower())
+	tower_btn.custom_minimum_size = Vector2(96, 46)
+	tower_btn.pressed.connect(func() -> void:
+		AudioManager.play("door")
+		SceneRouter.go_to_tower()
+	)
 	nav_row.add_child(tower_btn)
 
 	var realm_btn := Button.new()
 	realm_btn.text = "秘境"
-	realm_btn.custom_minimum_size = Vector2(104, 46)
-	realm_btn.pressed.connect(func() -> void: SceneRouter.enter_new_realm())
+	realm_btn.custom_minimum_size = Vector2(96, 46)
+	realm_btn.pressed.connect(func() -> void:
+		AudioManager.play("door")
+		SceneRouter.enter_new_realm()
+	)
 	nav_row.add_child(realm_btn)
 
-	var save_btn := Button.new()
-	save_btn.text = "存檔"
-	save_btn.custom_minimum_size = Vector2(84, 46)
-	save_btn.pressed.connect(func() -> void:
-		_show_toast("已手動存檔。" if SaveManager.save_game() else "存檔失敗：%s" % SaveManager.last_error)
+	sfx_btn = Button.new()
+	sfx_btn.text = "🔊" if AudioManager.is_sfx_enabled() else "🔇"
+	sfx_btn.custom_minimum_size = Vector2(54, 46)
+	sfx_btn.pressed.connect(func() -> void:
+		var now_on: bool = AudioManager.toggle_sfx()
+		sfx_btn.text = "🔊" if now_on else "🔇"
+		_show_toast("音效已%s。" % ("開啟" if now_on else "靜音"), 1.8)
 	)
-	nav_row.add_child(save_btn)
+	nav_row.add_child(sfx_btn)
 
-	var load_btn := Button.new()
-	load_btn.text = "讀檔"
-	load_btn.custom_minimum_size = Vector2(84, 46)
-	load_btn.pressed.connect(func() -> void:
-		_show_toast("已讀取存檔。" if SaveManager.load_game() else "讀檔失敗：%s" % SaveManager.last_error)
+	var settings_btn := Button.new()
+	settings_btn.text = "設定"
+	settings_btn.custom_minimum_size = Vector2(82, 46)
+	settings_btn.pressed.connect(func() -> void:
+		modals.open_tab("settings")
 	)
-	nav_row.add_child(load_btn)
+	nav_row.add_child(settings_btn)
 
-	# 左上資源列正下方的精簡狀態膠囊（主塔進度、居民人數、秘境環境強度）
-	var env_badge := PanelContainer.new()
-	env_badge.add_theme_stylebox_override("panel", _make_wood_panel_style(0.76))
+	# 左上資源列正下方的精簡狀態膠囊（等級/EXP、主塔進度、居民人數、秘境環境強度）
+	env_badge = PanelContainer.new()
+	env_badge.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.78, 14, 14, 7))
 	env_badge.position = Vector2(24, 86)
 	env_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(env_badge)
@@ -160,7 +176,7 @@ func _build_ui() -> void:
 
 	# 3. 浮動提示條 Toast
 	toast_panel = PanelContainer.new()
-	toast_panel.add_theme_stylebox_override("panel", _make_wood_panel_style(0.92))
+	toast_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.92, 16, 18, 10))
 	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_panel.offset_top = 86
 	toast_panel.offset_left = -380
@@ -170,7 +186,7 @@ func _build_ui() -> void:
 	add_child(toast_panel)
 
 	toast_label = Label.new()
-	toast_label.add_theme_font_size_override("font_size", 20)
+	toast_label.add_theme_font_size_override("font_size", 19)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.modulate = Color(1.0, 0.92, 0.56)
 	toast_panel.add_child(toast_label)
@@ -181,7 +197,7 @@ func _build_ui() -> void:
 	add_child(toast_timer)
 
 	# 4. 右下角浮動控制群：縮放＋「建造模式」
-	var br_anchor := MarginContainer.new()
+	br_anchor = MarginContainer.new()
 	br_anchor.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	br_anchor.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	br_anchor.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -196,7 +212,7 @@ func _build_ui() -> void:
 	br_anchor.add_child(br_vbox)
 
 	var zoom_panel := PanelContainer.new()
-	zoom_panel.add_theme_stylebox_override("panel", _make_wood_panel_style(0.84))
+	zoom_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.84, 16, 12, 8))
 	br_vbox.add_child(zoom_panel)
 
 	var zoom_row := HBoxContainer.new()
@@ -206,7 +222,10 @@ func _build_ui() -> void:
 	var zout_btn := Button.new()
 	zout_btn.text = "－"
 	zout_btn.custom_minimum_size = Vector2(54, 48)
-	zout_btn.pressed.connect(func() -> void: canvas.zoom_by(0.82))
+	zout_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		canvas.zoom_by(0.82)
+	)
 	zoom_row.add_child(zout_btn)
 
 	zoom_label = Label.new()
@@ -219,13 +238,19 @@ func _build_ui() -> void:
 	var zin_btn := Button.new()
 	zin_btn.text = "＋"
 	zin_btn.custom_minimum_size = Vector2(54, 48)
-	zin_btn.pressed.connect(func() -> void: canvas.zoom_by(1.22))
+	zin_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		canvas.zoom_by(1.22)
+	)
 	zoom_row.add_child(zin_btn)
 
 	var zreset_btn := Button.new()
 	zreset_btn.text = "◎"
 	zreset_btn.custom_minimum_size = Vector2(54, 48)
-	zreset_btn.pressed.connect(func() -> void: canvas.reset_view())
+	zreset_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		canvas.reset_view()
+	)
 	zoom_row.add_child(zreset_btn)
 
 	build_toggle_btn = Button.new()
@@ -235,7 +260,7 @@ func _build_ui() -> void:
 	br_vbox.add_child(build_toggle_btn)
 
 	# 5. 底部可收合建造列（含：鋪路／拆路／市民房屋／4 環境設施／4 主要建築／免費收回）
-	var drawer_margin := MarginContainer.new()
+	drawer_margin = MarginContainer.new()
 	drawer_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	drawer_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	drawer_margin.add_theme_constant_override("margin_left", 24)
@@ -245,7 +270,7 @@ func _build_ui() -> void:
 	add_child(drawer_margin)
 
 	build_drawer = PanelContainer.new()
-	build_drawer.add_theme_stylebox_override("panel", _make_wood_panel_style(0.92))
+	build_drawer.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.92, 16, 14, 8))
 	build_drawer.visible = false
 	drawer_margin.add_child(build_drawer)
 
@@ -265,6 +290,7 @@ func _build_ui() -> void:
 	road_add_btn.expand_icon = true
 	road_add_btn.custom_minimum_size = Vector2(138, 66)
 	road_add_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
 		remove_mode = false
 		road_mode = "paint"
 		canvas.remove_mode = false
@@ -279,6 +305,7 @@ func _build_ui() -> void:
 	road_rm_btn.text = "移除\n道路"
 	road_rm_btn.custom_minimum_size = Vector2(110, 66)
 	road_rm_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
 		remove_mode = false
 		road_mode = "erase"
 		canvas.remove_mode = false
@@ -300,6 +327,7 @@ func _build_ui() -> void:
 		btn.expand_icon = true
 		btn.custom_minimum_size = Vector2(154, 66)
 		btn.pressed.connect(func() -> void:
+			AudioManager.play("tap")
 			remove_mode = false
 			road_mode = ""
 			selected_id = bid
@@ -316,6 +344,7 @@ func _build_ui() -> void:
 	rm_btn.text = "收回建築\n(免費)"
 	rm_btn.custom_minimum_size = Vector2(126, 66)
 	rm_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
 		remove_mode = true
 		road_mode = ""
 		canvas.remove_mode = true
@@ -333,6 +362,7 @@ func _build_ui() -> void:
 
 
 func _toggle_build_mode() -> void:
+	AudioManager.play("tap")
 	build_mode = not build_mode
 	if not build_mode:
 		road_mode = ""
@@ -355,6 +385,7 @@ func _on_road_painted(cell: Vector2i) -> void:
 		return
 	var enable: bool = (road_mode == "paint")
 	if GameState.set_road(cell, enable):
+		AudioManager.play("step")
 		SaveManager.save_game()
 
 
@@ -370,6 +401,7 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 		if not feature.is_empty():
 			modals.open_tab(feature)
 		elif str(b_def.get("category", "")) == "environment":
+			AudioManager.play("tap")
 			_show_toast("【%s】：秘境環境設施（可點「建造模式→收回建築」免費調整）" % str(b_def.get("name_zh", bid)))
 		return
 
@@ -379,14 +411,17 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 
 	if remove_mode:
 		if GameState.remove_homeland_object_at(cell):
+			AudioManager.play("build")
 			SaveManager.save_game()
 			_show_toast("已免費收回，環境權重已重算。")
 		else:
+			AudioManager.play("error")
 			_show_toast("該格沒有設施。")
 		return
 
 	var block_reason: String = GameState.get_homeland_place_block_reason(selected_id, cell)
 	if not block_reason.is_empty():
+		AudioManager.play("error")
 		var b_name: String = str(DataDB.get_building(selected_id).get("name_zh", selected_id)).split("／")[0]
 		match block_reason:
 			"limit_reached":
@@ -400,6 +435,7 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 		return
 
 	GameState.place_homeland_object(selected_id, cell)
+	AudioManager.play("build")
 	SaveManager.save_game()
 	var placed_name: String = str(DataDB.get_building(selected_id).get("name_zh", selected_id)).split("／")[0]
 	_show_toast("已放置【%s】！" % placed_name)
@@ -455,10 +491,17 @@ func _refresh() -> void:
 	for ikey: String in icon_count_labels.keys():
 		(icon_count_labels[ikey] as Label).text = str(int(values.get(ikey, 0)))
 
+	if sfx_btn != null:
+		sfx_btn.text = "🔊" if AudioManager.is_sfx_enabled() else "🔇"
+
 	if env_summary_label != null:
+		var lv: int = int(GameState.player.get("level", 1))
 		var res_count: int = (GameState.player.get("residents", []) as Array).size()
 		var res_cap: int = GameState.get_housing_capacity()
-		env_summary_label.text = "主塔 %dF ｜ 居民 %d/%d ｜ 秘境強度  木%d  水%d  火%d  土%d" % [
+		env_summary_label.text = "Lv.%d（EXP %d/%d）｜ 主塔 %dF ｜ 居民 %d/%d ｜ 秘境強度 木%d 水%d 火%d 土%d" % [
+			lv,
+			int(GameState.player.get("exp", 0)),
+			GameState.get_exp_to_next_level(lv),
 			int(GameState.tower.get("current_floor", 1)),
 			res_count, res_cap,
 			int(weights.get("wood", 0)), int(weights.get("water", 0)),
@@ -469,4 +512,5 @@ func _refresh() -> void:
 
 
 func _on_transition_blocked(reason: String) -> void:
+	AudioManager.play("error")
 	_show_toast("切換被阻擋：%s" % reason)

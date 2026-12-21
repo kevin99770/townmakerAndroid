@@ -133,9 +133,20 @@ func _gui_input(event: InputEvent) -> void:
 					tile_clicked.emit(c)
 
 
+func _draw_rift_backdrop() -> void:
+	var top_col := Color(0.14, 0.09, 0.19)
+	var bot_col := Color(0.06, 0.04, 0.09)
+	var strips: int = 16
+	for i in range(strips):
+		var t: float = float(i) / float(strips)
+		draw_rect(Rect2(0.0, size.y * t, size.x, (size.y / float(strips)) + 1.5), top_col.lerp(bot_col, t))
+	draw_circle(Vector2(size.x * 0.5, size.y * 0.44), minf(size.x, size.y) * 0.48, Color(0.58, 0.30, 0.72, 0.14))
+
+
 func _draw() -> void:
 	if floor_state.is_empty():
 		return
+	_draw_rift_backdrop()
 	var gs: Array = floor_state.get("grid_size", [11, 11])
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
 	var tiles: Dictionary = floor_state.get("tiles", {})
@@ -262,14 +273,21 @@ func _draw_actor(entry: Dictionary, origin: Vector2, font: Font) -> void:
 		var e_pos: Vector2 = base_pos + Vector2(0.0, -enemy_hop_height)
 		var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
 		var e_tex: Texture2D = SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", "")))
+		var hp_cur: int = max(0, int(e.get("hp", 0)))
+		var hp_max: int = max(1, int(e.get("max_hp", 1)))
+		var hp_ratio: float = clampf(float(hp_cur) / float(hp_max), 0.0, 1.0)
+		var bar_y: float = -66.0 if e_tex != null else -44.0
+		var bar_rect := Rect2(e_pos + Vector2(-28.0, bar_y), Vector2(56.0, 7.0))
+		draw_rect(bar_rect, Color(0.08, 0.06, 0.10, 0.90))
+		draw_rect(Rect2(bar_rect.position + Vector2(1, 1), Vector2((bar_rect.size.x - 2.0) * hp_ratio, bar_rect.size.y - 2.0)), Color(0.94, 0.36, 0.34).lerp(Color(0.36, 0.90, 0.48), hp_ratio))
 		if e_tex != null:
 			var e_tint: Color = Color(1, 1, 1).lerp(elem_col, 0.18)
 			SpriteLibraryRef.draw_bottom_aligned(self, e_tex, e_pos + Vector2(0, 10.0), TILE_W * 0.72, e_tint, 0.04)
 			if font != null:
 				var el_zh: String = DataDB.get_element_display_name(emp_elem)
-				draw_string(font, e_pos + Vector2(-28, -68), "[%s]%d" % [el_zh, int(e.get("hp", 0))], HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))
+				draw_string(font, e_pos + Vector2(-32, bar_y - 4.0), "[%s]%d" % [el_zh, hp_cur], HORIZONTAL_ALIGNMENT_CENTER, -1, 14, elem_col.lightened(0.35))
 		else:
 			IsoGridRef.draw_iso_box(self, e_pos, 54.0, 27.0, 38.0, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
 			if font != null:
 				var el_zh_fb: String = DataDB.get_element_display_name(emp_elem)
-				draw_string(font, e_pos + Vector2(-28, -44), "[%s]%d" % [el_zh_fb, int(e.get("hp", 0))], HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))
+				draw_string(font, e_pos + Vector2(-32, bar_y - 4.0), "[%s]%d" % [el_zh_fb, hp_cur], HORIZONTAL_ALIGNMENT_CENTER, -1, 14, elem_col.lightened(0.35))

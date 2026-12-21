@@ -135,6 +135,47 @@ func get_base_housing_capacity() -> int:
 	return int(residents_raw.get("base_housing_capacity", 3))
 
 
+func get_rarity_def(rarity_id: String) -> Dictionary:
+	for r_var: Variant in affixes_data.get("rarities", []):
+		var r: Dictionary = r_var
+		if str(r.get("id", "")) == rarity_id:
+			return r
+	return {"id": rarity_id, "name_zh": rarity_id, "color_hex": "#ECEFF1", "sell_value": 10}
+
+
+func get_rarity_display_name(rarity_id: String) -> String:
+	return str(get_rarity_def(rarity_id).get("name_zh", rarity_id))
+
+
+func get_rarity_color(rarity_id: String) -> Color:
+	return Color(str(get_rarity_def(rarity_id).get("color_hex", "#ECEFF1")))
+
+
+func get_equipment_sell_value(eq: Dictionary) -> int:
+	var r_def: Dictionary = get_rarity_def(str(eq.get("rarity", "common")))
+	var base_val: int = int(r_def.get("sell_value", 12))
+	var affix_bonus: int = (eq.get("affixes", []) as Array).size() * 6
+	return base_val + affix_bonus
+
+
+func get_leveling_config() -> Dictionary:
+	return combat_balance.get("leveling", {
+		"base_exp": 40,
+		"exp_per_level": 30,
+		"max_level": 30,
+		"hp_per_level": 16,
+		"mp_per_level": 6,
+		"atk_per_level": 3,
+		"def_per_level": 2,
+		"speed_every_n_levels": 2,
+		"full_heal_on_level_up": true
+	})
+
+
+func get_all_skills() -> Array:
+	return skills_raw.get("skills", [])
+
+
 ## 將材料字典轉為易讀的中文整數文字（避免 JSON.stringify 出現 .0 浮點數）。
 func format_materials(mats: Dictionary) -> String:
 	if mats.is_empty():

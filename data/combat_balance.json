@@ -27,5 +27,16 @@
       { "id": "magma", "name_zh": "熔岩之層", "element": "fire", "start_floor": 11, "end_floor": 15 },
       { "id": "cavern", "name_zh": "岩洞之層", "element": "earth", "start_floor": 16, "end_floor": 20 }
     ]
+  },
+  "leveling": {
+    "base_exp": 40,
+    "exp_per_level": 30,
+    "max_level": 30,
+    "hp_per_level": 16,
+    "mp_per_level": 6,
+    "atk_per_level": 3,
+    "def_per_level": 2,
+    "speed_every_n_levels": 2,
+    "full_heal_on_level_up": true
   }
 }

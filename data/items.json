@@ -70,6 +70,20 @@
       "effects": { "restore_mp": 35 }
     },
     {
+      "id": "hp_potion_large",
+      "name_zh": "大型生命藥水",
+      "category": "consumable",
+      "stackable": true,
+      "effects": { "restore_hp": 140 }
+    },
+    {
+      "id": "mp_potion_large",
+      "name_zh": "大型魔力藥水",
+      "category": "consumable",
+      "stackable": true,
+      "effects": { "restore_mp": 80 }
+    },
+    {
       "id": "key_gold",
       "name_zh": "金鑰匙",
       "category": "key",

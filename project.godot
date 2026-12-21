@@ -12,6 +12,7 @@ config_version=5
 
 config/name="townmakerAndroid"
 config/description="Android 橫式 2.5D 等角視角：固定主塔＋家園環境連動逆向隨機秘境"
+config/icon="res://assets/icons/app_icon.png"
 run/main_scene="res://scenes/main/main.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 
@@ -21,6 +22,7 @@ DataDB="*res://scripts/autoload/data_db.gd"
 GameState="*res://scripts/autoload/game_state.gd"
 SaveManager="*res://scripts/autoload/save_manager.gd"
 SceneRouter="*res://scripts/autoload/scene_router.gd"
+AudioManager="*res://scripts/autoload/audio_manager.gd"
 
 [display]
 

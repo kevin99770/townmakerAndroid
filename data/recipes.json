@@ -40,13 +40,31 @@
       "output_id": "mp_potion_small",
       "amount": 1,
       "cost": { "water_shard": 1, "gold": 12 }
+    },
+    {
+      "id": "brew_hp_large",
+      "name_zh": "煉製大型生命藥水 (+140HP)",
+      "output_type": "consumable",
+      "output_id": "hp_potion_large",
+      "amount": 1,
+      "cost": { "wood_log": 4, "wood_shard": 2, "gold": 30 }
+    },
+    {
+      "id": "brew_mp_large",
+      "name_zh": "煉製大型魔力藥水 (+80MP)",
+      "output_type": "consumable",
+      "output_id": "mp_potion_large",
+      "amount": 1,
+      "cost": { "water_shard": 2, "earth_shard": 1, "gold": 28 }
     }
   ],
   "shop": {
     "buy": [
       { "id": "buy_key_gold", "name_zh": "購買金鑰匙", "output_type": "key", "output_id": "key_gold", "amount": 1, "gold_cost": 45 },
       { "id": "buy_hp_pot", "name_zh": "購買小型生命藥水", "output_type": "consumable", "output_id": "hp_potion_small", "amount": 1, "gold_cost": 25 },
-      { "id": "buy_mp_pot", "name_zh": "購買小型魔力藥水", "output_type": "consumable", "output_id": "mp_potion_small", "amount": 1, "gold_cost": 25 }
+      { "id": "buy_mp_pot", "name_zh": "購買小型魔力藥水", "output_type": "consumable", "output_id": "mp_potion_small", "amount": 1, "gold_cost": 25 },
+      { "id": "buy_hp_pot_l", "name_zh": "購買大型生命藥水", "output_type": "consumable", "output_id": "hp_potion_large", "amount": 1, "gold_cost": 55 },
+      { "id": "buy_mp_pot_l", "name_zh": "購買大型魔力藥水", "output_type": "consumable", "output_id": "mp_potion_large", "amount": 1, "gold_cost": 50 }
     ],
     "sell_materials": [
       { "item_id": "wood_log", "name_zh": "出售木材", "gold_value": 6 },

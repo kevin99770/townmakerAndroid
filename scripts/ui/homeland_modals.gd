@@ -1,19 +1,25 @@
 class_name HomelandModals
 extends CanvasLayer
-## 家園四大功能建築互動面板：鐵匠鋪／工坊、煉金屋／廚房、商店／交易站、類 PoE 天賦樹。
+## 家園功能建築互動面板：鐵匠鋪／工坊、煉金屋／廚房、商店／交易站、類 PoE 天賦樹與技能配置、居民名冊與系統設定。
 const TalentCalcRef = preload("res://scripts/core/talent_calc.gd")
 const EnvCalcRef = preload("res://scripts/core/environment_calc.gd")
 const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
 const TalentTreeCanvasRef = preload("res://scripts/world/talent_tree_canvas.gd")
+const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
+
+const APP_VERSION_TEXT := "v0.5.0-test"
 
 signal message_emitted(text: String)
 
 var panel_root: Control
+var shell_margin: MarginContainer
 var title_label: Label
 var body_container: VBoxContainer
 var feedback_label: Label
 var current_tab: String = ""
 var selected_equip_slot: String = "weapon"
+var selected_skill_slot: int = 0
+var confirm_new_game_armed: bool = false
 var loot_gen: LootGeneratorRef
 var rng := RandomNumberGenerator.new()
 
@@ -26,50 +32,66 @@ func _ready() -> void:
 	panel_root.visible = false
 
 
+func is_open() -> bool:
+	return panel_root != null and panel_root.visible
+
+
+func close() -> void:
+	if panel_root != null:
+		panel_root.visible = false
+	confirm_new_game_armed = false
+
+
 func _build_shell() -> void:
 	panel_root = Control.new()
 	panel_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(panel_root)
 
 	var dimmer := ColorRect.new()
-	dimmer.color = Color(0.05, 0.05, 0.08, 0.72)
+	dimmer.color = Color(0.05, 0.04, 0.07, 0.72)
 	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel_root.add_child(dimmer)
 
-	var center := MarginContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.add_theme_constant_override("margin_left", 120)
-	center.add_theme_constant_override("margin_right", 120)
-	center.add_theme_constant_override("margin_top", 70)
-	center.add_theme_constant_override("margin_bottom", 70)
-	panel_root.add_child(center)
+	shell_margin = MarginContainer.new()
+	shell_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shell_margin.add_theme_constant_override("margin_left", 96)
+	shell_margin.add_theme_constant_override("margin_right", 96)
+	shell_margin.add_theme_constant_override("margin_top", 56)
+	shell_margin.add_theme_constant_override("margin_bottom", 56)
+	panel_root.add_child(shell_margin)
 
 	var frame := PanelContainer.new()
-	center.add_child(frame)
+	frame.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.95, 18, 0, 0))
+	shell_margin.add_child(frame)
 
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 32)
-	pad.add_theme_constant_override("margin_right", 32)
-	pad.add_theme_constant_override("margin_top", 24)
-	pad.add_theme_constant_override("margin_bottom", 24)
+	pad.add_theme_constant_override("margin_left", 28)
+	pad.add_theme_constant_override("margin_right", 28)
+	pad.add_theme_constant_override("margin_top", 20)
+	pad.add_theme_constant_override("margin_bottom", 20)
 	frame.add_child(pad)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 12)
 	pad.add_child(vbox)
 
 	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
 	vbox.add_child(header)
 
 	title_label = Label.new()
-	title_label.add_theme_font_size_override("font_size", 34)
+	title_label.add_theme_font_size_override("font_size", 32)
+	title_label.modulate = Color(1.0, 0.92, 0.65)
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title_label)
 
 	var close_btn := Button.new()
 	close_btn.text = "關閉"
-	close_btn.custom_minimum_size = Vector2(130, 52)
-	close_btn.pressed.connect(func() -> void: panel_root.visible = false)
+	close_btn.custom_minimum_size = Vector2(124, 50)
+	close_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		close()
+	)
 	header.add_child(close_btn)
 
 	var scroll := ScrollContainer.new()
@@ -82,15 +104,19 @@ func _build_shell() -> void:
 	scroll.add_child(body_container)
 
 	feedback_label = Label.new()
-	feedback_label.add_theme_font_size_override("font_size", 21)
+	feedback_label.add_theme_font_size_override("font_size", 20)
 	feedback_label.modulate = Color(0.98, 0.86, 0.45)
+	feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(feedback_label)
 
 
 func open_tab(tab_name: String) -> void:
 	current_tab = tab_name
+	confirm_new_game_armed = false
 	feedback_label.text = ""
+	UIThemeHelperRef.apply_safe_margins(shell_margin, 96, 56, 96, 56)
 	panel_root.visible = true
+	AudioManager.play("tap")
 	_rebuild_content()
 
 
@@ -104,7 +130,7 @@ func _rebuild_content() -> void:
 	_clear_body()
 	match current_tab:
 		"forge":
-			title_label.text = "鐵匠鋪／工坊（鍛造・詞綴洗鍊・非戰鬥換裝）"
+			title_label.text = "鐵匠鋪／工坊（鍛造・詞綴洗鍊・換裝・出售）"
 			_build_forge()
 		"alchemy":
 			title_label.text = "煉金屋／廚房（藥水與補給煉製）"
@@ -113,11 +139,36 @@ func _rebuild_content() -> void:
 			title_label.text = "商店／交易站（買賣材料與鑰匙）"
 			_build_shop()
 		"talent_tree":
-			title_label.text = "天賦石碑（類 PoE 天賦樹骨架 — 試玩迭代版）"
+			title_label.text = "天賦石碑（類 PoE 天賦樹・戰鬥技能配置・遺物）"
 			_build_talent_tree()
 		"residents":
 			title_label.text = "市民房屋（村莊居民名冊）"
 			_build_residents()
+		"settings":
+			title_label.text = "系統設定與存檔管理"
+			_build_settings()
+
+
+func _add_resource_strip() -> void:
+	var mats: Dictionary = GameState.player.get("materials", {})
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.62, 0.56, 0.42, 0.7), 0.72, 16, 8))
+	body_container.add_child(bar)
+
+	var lbl := Label.new()
+	lbl.add_theme_font_size_override("font_size", 19)
+	lbl.modulate = Color(0.98, 0.94, 0.82)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.text = "持有資源｜金幣 %d　木材 %d　石材 %d　木碎 %d　水碎 %d　火碎 %d　土碎 %d" % [
+		int(mats.get("gold", 0)),
+		int(mats.get("wood_log", 0)),
+		int(mats.get("stone_chunk", 0)),
+		int(mats.get("wood_shard", 0)),
+		int(mats.get("water_shard", 0)),
+		int(mats.get("fire_shard", 0)),
+		int(mats.get("earth_shard", 0))
+	]
+	bar.add_child(lbl)
 
 
 func _format_cost(cost: Dictionary) -> String:
@@ -153,42 +204,84 @@ func _format_base_stats(eq: Dictionary) -> String:
 	return "、".join(parts)
 
 
+func _compute_equipment_core_stats(eq: Variant) -> Dictionary:
+	var out := {"max_hp": 0, "max_mp": 0, "atk": 0, "def": 0, "speed": 0}
+	if typeof(eq) != TYPE_DICTIONARY:
+		return out
+	var d: Dictionary = eq
+	var item_def: Dictionary = DataDB.get_item(str(d.get("item_id", "")))
+	var bs: Dictionary = item_def.get("base_stats", {})
+	for k: Variant in out.keys():
+		var ks: String = str(k)
+		out[ks] = int(bs.get(ks, 0))
+	for a_var: Variant in d.get("affixes", []):
+		if typeof(a_var) == TYPE_DICTIONARY:
+			var a: Dictionary = a_var
+			var sk: String = str(a.get("stat", ""))
+			if out.has(sk):
+				out[sk] = int(out[sk]) + int(round(float(a.get("value", 0.0))))
+	return out
+
+
+func _get_compare_slot_for_item(candidate: Dictionary) -> String:
+	var slot_type: String = str(candidate.get("slot", DataDB.get_item(str(candidate.get("item_id", ""))).get("slot", "weapon")))
+	if slot_type == "accessory":
+		var equip: Dictionary = GameState.player.get("equipment", {})
+		return "accessory_1" if equip.get("accessory_1", null) == null else "accessory_2"
+	return slot_type
+
+
+func _format_equip_delta(candidate: Dictionary) -> String:
+	var equip: Dictionary = GameState.player.get("equipment", {})
+	var target_slot: String = _get_compare_slot_for_item(candidate)
+	var cur_eq: Variant = equip.get(target_slot, null)
+	var c_stats: Dictionary = _compute_equipment_core_stats(candidate)
+	var o_stats: Dictionary = _compute_equipment_core_stats(cur_eq)
+	var labels := {"atk": "攻", "def": "防", "max_hp": "HP", "max_mp": "MP", "speed": "速"}
+	var parts: PackedStringArray = []
+	for k: String in ["atk", "def", "max_hp", "max_mp", "speed"]:
+		var diff: int = int(c_stats[k]) - int(o_stats[k])
+		if diff > 0:
+			parts.append("%s+%d▲" % [labels[k], diff])
+		elif diff < 0:
+			parts.append("%s%d▼" % [labels[k], diff])
+	if parts.is_empty():
+		return "與現裝持平"
+	return "相較現裝：" + " ".join(parts)
+
+
 func _build_forge() -> void:
+	_add_resource_strip()
 	var forge_cfg: Dictionary = DataDB.recipes_data.get("forge", {})
 	var reroll_cost: Dictionary = forge_cfg.get("reroll_cost", {"gold": 30, "stone_chunk": 3})
 
-	# 左右雙欄主容器：左側（鍛造／背包／符文製作），右側（勇者身上裝備＋點選詳情與換下）
+	# 左右雙欄主容器：左側（鍛造／背包），右側（勇者身上裝備＋點選詳情與換下）
 	var split := HBoxContainer.new()
-	split.add_theme_constant_override("separation", 24)
+	split.add_theme_constant_override("separation", 22)
 	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body_container.add_child(split)
 
 	var left_col := VBoxContainer.new()
 	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_stretch_ratio = 1.45
+	left_col.size_flags_stretch_ratio = 1.48
 	left_col.add_theme_constant_override("separation", 10)
 	split.add_child(left_col)
 
 	var right_panel := PanelContainer.new()
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_panel.size_flags_stretch_ratio = 1.0
+	right_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.75, 0.65, 0.45, 0.72), 0.78, 14, 12))
 	split.add_child(right_panel)
-
-	var right_pad := MarginContainer.new()
-	right_pad.add_theme_constant_override("margin_left", 16)
-	right_pad.add_theme_constant_override("margin_right", 16)
-	right_pad.add_theme_constant_override("margin_top", 14)
-	right_pad.add_theme_constant_override("margin_bottom", 14)
-	right_panel.add_child(right_pad)
 
 	var right_col := VBoxContainer.new()
 	right_col.add_theme_constant_override("separation", 10)
-	right_pad.add_child(right_col)
+	right_panel.add_child(right_col)
 
 	# ── 左側：鍛造配方 ──
 	var craft_header := Label.new()
 	craft_header.text = "【鍛造隨機詞綴裝備】"
-	craft_header.add_theme_font_size_override("font_size", 23)
+	craft_header.add_theme_font_size_override("font_size", 22)
+	craft_header.modulate = Color(1.0, 0.90, 0.62)
 	left_col.add_child(craft_header)
 
 	for r_var: Variant in forge_cfg.get("craft_recipes", []):
@@ -201,13 +294,13 @@ func _build_forge() -> void:
 		var lbl := Label.new()
 		lbl.text = "%s（%s）" % [str(r.get("name_zh", "")), _format_cost(cost)]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 19)
+		lbl.add_theme_font_size_override("font_size", 18)
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(lbl)
 
 		var btn := Button.new()
 		btn.text = "鍛造"
-		btn.custom_minimum_size = Vector2(110, 48)
+		btn.custom_minimum_size = Vector2(106, 46)
 		btn.disabled = not GameState.has_materials(cost)
 		btn.pressed.connect(func() -> void:
 			if not GameState.spend_materials(cost):
@@ -218,44 +311,61 @@ func _build_forge() -> void:
 			inv.append(eq)
 			GameState.player["inventory_equipment"] = inv
 			SaveManager.save_game()
-			var msg: String = "鍛造完成：[%s] %s（%s）" % [str(eq["rarity"]), str(eq["name_zh"]), _format_affixes(eq)]
+			AudioManager.play("build")
+			var r_name: String = DataDB.get_rarity_display_name(str(eq.get("rarity", "common")))
+			var msg: String = "鍛造完成：[%s] %s（%s）" % [r_name, str(eq["name_zh"]), _format_affixes(eq)]
 			feedback_label.text = msg
 			message_emitted.emit(msg)
 			_rebuild_content()
 		)
 		row.add_child(btn)
 
-	# ── 左側：背包裝備 ──
+	# ── 左側：背包裝備（含稀有度顏色、屬性差值比較、出售） ──
 	var inv_header := Label.new()
-	inv_header.text = "\n【背包裝備（可裝備或洗鍊）】"
-	inv_header.add_theme_font_size_override("font_size", 23)
+	inv_header.text = "\n【背包裝備（裝備・洗鍊・出售）】"
+	inv_header.add_theme_font_size_override("font_size", 22)
+	inv_header.modulate = Color(1.0, 0.90, 0.62)
 	left_col.add_child(inv_header)
 
 	var inv: Array = GameState.player.get("inventory_equipment", [])
 	if inv.is_empty():
 		var empty_lbl := Label.new()
 		empty_lbl.text = "目前背包沒有額外裝備，可從上方鍛造或去隨機秘境打寶！"
-		empty_lbl.add_theme_font_size_override("font_size", 19)
+		empty_lbl.add_theme_font_size_override("font_size", 18)
+		empty_lbl.modulate = Color(0.78, 0.80, 0.84)
 		left_col.add_child(empty_lbl)
 	else:
 		for i in range(inv.size()):
-			var eq: Dictionary = inv[i]
+			var idx: int = i
+			var eq: Dictionary = inv[idx]
+			var rid: String = str(eq.get("rarity", "common"))
+			var r_zh: String = DataDB.get_rarity_display_name(rid)
+			var r_col: Color = DataDB.get_rarity_color(rid)
+			var sell_val: int = DataDB.get_equipment_sell_value(eq)
+
+			var card := PanelContainer.new()
+			card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(r_col.r, r_col.g, r_col.b, 0.55), 0.55, 12, 8))
+			left_col.add_child(card)
+
 			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 10)
-			left_col.add_child(row)
+			row.add_theme_constant_override("separation", 8)
+			card.add_child(row)
+
 			var lbl := Label.new()
-			lbl.text = "[%s] %s（%s）" % [str(eq.get("rarity", "common")), str(eq.get("name_zh", "")), _format_affixes(eq)]
+			lbl.text = "[%s] %s（%s）\n%s" % [r_zh, str(eq.get("name_zh", "")), _format_affixes(eq), _format_equip_delta(eq)]
 			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			lbl.add_theme_font_size_override("font_size", 18)
+			lbl.add_theme_font_size_override("font_size", 17)
+			lbl.modulate = r_col.lightened(0.15)
 			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			row.add_child(lbl)
 
 			var eq_btn := Button.new()
 			eq_btn.text = "裝備"
-			eq_btn.custom_minimum_size = Vector2(92, 44)
+			eq_btn.custom_minimum_size = Vector2(78, 44)
 			eq_btn.pressed.connect(func() -> void:
-				if GameState.equip_from_inventory(i):
+				if GameState.equip_from_inventory(idx):
 					SaveManager.save_game()
+					AudioManager.play("tap")
 					feedback_label.text = "已裝備：%s" % str(eq.get("name_zh", ""))
 					_rebuild_content()
 			)
@@ -263,113 +373,136 @@ func _build_forge() -> void:
 
 			var rr_btn := Button.new()
 			rr_btn.text = "洗鍊"
-			rr_btn.custom_minimum_size = Vector2(92, 44)
+			rr_btn.custom_minimum_size = Vector2(78, 44)
 			rr_btn.disabled = not GameState.has_materials(reroll_cost)
 			rr_btn.pressed.connect(func() -> void:
 				if not GameState.spend_materials(reroll_cost):
 					return
-				var updated: Dictionary = loot_gen.reroll_equipment(inv[i], rng)
-				inv[i] = updated
+				var updated: Dictionary = loot_gen.reroll_equipment(inv[idx], rng)
+				inv[idx] = updated
 				GameState.player["inventory_equipment"] = inv
 				SaveManager.save_game()
-				feedback_label.text = "洗鍊完成：[%s] %s（%s）" % [str(updated["rarity"]), str(updated["name_zh"]), _format_affixes(updated)]
+				AudioManager.play("skill")
+				var ur_zh: String = DataDB.get_rarity_display_name(str(updated.get("rarity", "common")))
+				feedback_label.text = "洗鍊完成：[%s] %s（%s）" % [ur_zh, str(updated["name_zh"]), _format_affixes(updated)]
 				_rebuild_content()
 			)
 			row.add_child(rr_btn)
+
+			var sell_btn := Button.new()
+			sell_btn.text = "售 +%dG" % sell_val
+			sell_btn.custom_minimum_size = Vector2(96, 44)
+			sell_btn.pressed.connect(func() -> void:
+				var gained: int = GameState.sell_inventory_equipment(idx)
+				if gained > 0:
+					SaveManager.save_game()
+					AudioManager.play("coin")
+					feedback_label.text = "已售出【%s】，獲得 %d 金幣。" % [str(eq.get("name_zh", "")), gained]
+					_rebuild_content()
+			)
+			row.add_child(sell_btn)
 
 	# ── 右側：勇者目前穿戴裝備（點選可看數值、換下、洗鍊、鑲嵌／拆下符文） ──
 	var hero_unit: Dictionary = GameState.build_player_combat_unit()
 	var r_title := Label.new()
 	r_title.text = "【勇者目前裝備（點擊查看詳情）】"
-	r_title.add_theme_font_size_override("font_size", 23)
+	r_title.add_theme_font_size_override("font_size", 22)
 	r_title.modulate = Color(1.0, 0.90, 0.56)
 	right_col.add_child(r_title)
 
 	var stat_sum := Label.new()
-	stat_sum.text = "總屬性：HP %d｜MP %d｜攻 %d｜防 %d｜速 %d" % [
+	stat_sum.text = "Lv.%d｜HP %d｜MP %d｜攻 %d｜防 %d｜速 %d" % [
+		int(GameState.player.get("level", 1)),
 		int(hero_unit["max_hp"]), int(hero_unit["max_mp"]),
 		int(hero_unit["atk"]), int(hero_unit["def"]), int(hero_unit["speed"])
 	]
 	stat_sum.add_theme_font_size_override("font_size", 18)
+	stat_sum.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right_col.add_child(stat_sum)
 
 	var equip: Dictionary = GameState.player.get("equipment", {})
 	var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
 	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
-		var ev: Variant = equip.get(sk, null)
+		var slot_key: String = sk
+		var ev: Variant = equip.get(slot_key, null)
 		var slot_btn := Button.new()
-		slot_btn.custom_minimum_size = Vector2(0, 56)
+		slot_btn.custom_minimum_size = Vector2(0, 52)
 		slot_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if typeof(ev) == TYPE_DICTIONARY:
 			var ed: Dictionary = ev
-			var limit: int = DataDB.get_socket_limit(str(ed.get("rarity", "common")))
+			var e_rid: String = str(ed.get("rarity", "common"))
+			var limit: int = DataDB.get_socket_limit(e_rid)
 			var scnt: int = (ed.get("socketed_runes", []) as Array).size()
-			slot_btn.text = " %s：[%s] %s（符文 %d/%d）" % [slot_labels[sk], str(ed.get("rarity", "common")), str(ed.get("name_zh", "")), scnt, limit]
+			slot_btn.text = " %s：[%s] %s（符文 %d/%d）" % [
+				slot_labels[slot_key], DataDB.get_rarity_display_name(e_rid), str(ed.get("name_zh", "")), scnt, limit
+			]
+			slot_btn.modulate = DataDB.get_rarity_color(e_rid).lightened(0.2)
 		else:
-			slot_btn.text = " %s：（尚未裝備）" % slot_labels[sk]
-		if sk == selected_equip_slot:
-			slot_btn.modulate = Color(1.0, 0.92, 0.55)
+			slot_btn.text = " %s：（尚未裝備）" % slot_labels[slot_key]
+		if slot_key == selected_equip_slot:
+			slot_btn.text = "▶" + slot_btn.text
 		slot_btn.pressed.connect(func() -> void:
-			selected_equip_slot = sk
+			selected_equip_slot = slot_key
+			AudioManager.play("tap")
 			_rebuild_content()
 		)
 		right_col.add_child(slot_btn)
 
 	# 選中裝備的詳細數值卡與操作按鈕
 	var detail_panel := PanelContainer.new()
+	detail_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.82, 12, 14, 12))
 	right_col.add_child(detail_panel)
-	var dpad := MarginContainer.new()
-	dpad.add_theme_constant_override("margin_left", 14)
-	dpad.add_theme_constant_override("margin_right", 14)
-	dpad.add_theme_constant_override("margin_top", 12)
-	dpad.add_theme_constant_override("margin_bottom", 12)
-	detail_panel.add_child(dpad)
 	var dbox := VBoxContainer.new()
 	dbox.add_theme_constant_override("separation", 8)
-	dpad.add_child(dbox)
+	detail_panel.add_child(dbox)
 
 	var sel_var: Variant = equip.get(selected_equip_slot, null)
 	if typeof(sel_var) != TYPE_DICTIONARY:
 		var none_lbl := Label.new()
 		none_lbl.text = "【%s】目前空著，可從左側背包裝備穿上。" % str(slot_labels.get(selected_equip_slot, ""))
-		none_lbl.add_theme_font_size_override("font_size", 19)
+		none_lbl.add_theme_font_size_override("font_size", 18)
 		none_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		dbox.add_child(none_lbl)
 	else:
 		var sel_eq: Dictionary = sel_var
+		var sel_rid: String = str(sel_eq.get("rarity", "common"))
+		var sel_col: Color = DataDB.get_rarity_color(sel_rid)
 		var socketed: Array = sel_eq.get("socketed_runes", [])
-		var limit: int = DataDB.get_socket_limit(str(sel_eq.get("rarity", "common")))
+		var limit: int = DataDB.get_socket_limit(sel_rid)
 		var r_names: PackedStringArray = []
 		for sid_var: Variant in socketed:
 			r_names.append(str(DataDB.get_rune(str(sid_var)).get("name_zh", str(sid_var))))
 
 		var d_title := Label.new()
-		d_title.text = "【%s】[%s] %s" % [str(slot_labels[selected_equip_slot]), str(sel_eq.get("rarity", "common")), str(sel_eq.get("name_zh", ""))]
-		d_title.add_theme_font_size_override("font_size", 21)
-		d_title.modulate = Color(1.0, 0.92, 0.60)
+		d_title.text = "【%s】[%s] %s" % [str(slot_labels[selected_equip_slot]), DataDB.get_rarity_display_name(sel_rid), str(sel_eq.get("name_zh", ""))]
+		d_title.add_theme_font_size_override("font_size", 20)
+		d_title.modulate = sel_col.lightened(0.2)
 		dbox.add_child(d_title)
 
 		var d_stats := Label.new()
 		d_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d_stats.add_theme_font_size_override("font_size", 18)
-		d_stats.text = "基礎：%s\n詞綴：%s\n符文（%d/%d）：%s" % [
+		d_stats.add_theme_font_size_override("font_size", 17)
+		d_stats.text = "基礎：%s\n詞綴：%s\n符文（%d/%d）：%s\n估價：約 %d 金幣（需先換下才能出售）" % [
 			_format_base_stats(sel_eq),
 			_format_affixes(sel_eq),
 			socketed.size(), limit,
-			"、".join(r_names) if not r_names.is_empty() else "空"
+			"、".join(r_names) if not r_names.is_empty() else "空",
+			DataDB.get_equipment_sell_value(sel_eq)
 		]
 		dbox.add_child(d_stats)
 
-		var act_row := HBoxContainer.new()
-		act_row.add_theme_constant_override("separation", 10)
+		var act_row := HFlowContainer.new()
+		act_row.add_theme_constant_override("h_separation", 8)
+		act_row.add_theme_constant_override("v_separation", 8)
 		dbox.add_child(act_row)
 
 		var unequip_btn := Button.new()
 		unequip_btn.text = "換下（回背包）"
-		unequip_btn.custom_minimum_size = Vector2(150, 46)
+		unequip_btn.custom_minimum_size = Vector2(142, 44)
 		unequip_btn.pressed.connect(func() -> void:
 			if GameState.unequip_to_inventory(selected_equip_slot):
 				SaveManager.save_game()
+				AudioManager.play("tap")
 				feedback_label.text = "已換下【%s】並放回背包。" % str(sel_eq.get("name_zh", ""))
 				_rebuild_content()
 		)
@@ -377,7 +510,7 @@ func _build_forge() -> void:
 
 		var rr_eq_btn := Button.new()
 		rr_eq_btn.text = "洗鍊詞綴"
-		rr_eq_btn.custom_minimum_size = Vector2(120, 46)
+		rr_eq_btn.custom_minimum_size = Vector2(114, 44)
 		rr_eq_btn.disabled = not GameState.has_materials(reroll_cost)
 		rr_eq_btn.pressed.connect(func() -> void:
 			if not GameState.spend_materials(reroll_cost):
@@ -386,6 +519,7 @@ func _build_forge() -> void:
 			equip[selected_equip_slot] = updated
 			GameState.player["equipment"] = equip
 			SaveManager.save_game()
+			AudioManager.play("skill")
 			feedback_label.text = "已洗鍊穿戴裝備：%s（%s）" % [str(updated.get("name_zh", "")), _format_affixes(updated)]
 			_rebuild_content()
 		)
@@ -394,10 +528,11 @@ func _build_forge() -> void:
 		if not socketed.is_empty():
 			var rm_rune_btn := Button.new()
 			rm_rune_btn.text = "拆下符文"
-			rm_rune_btn.custom_minimum_size = Vector2(120, 46)
+			rm_rune_btn.custom_minimum_size = Vector2(114, 44)
 			rm_rune_btn.pressed.connect(func() -> void:
 				var cnt: int = GameState.unsocket_runes_from_equipped(selected_equip_slot)
 				SaveManager.save_game()
+				AudioManager.play("tap")
 				feedback_label.text = "已免費拆下 %d 顆符文並退回背包。" % cnt
 				_rebuild_content()
 			)
@@ -409,17 +544,19 @@ func _build_forge() -> void:
 			socket_row.add_theme_constant_override("h_separation", 8)
 			socket_row.add_theme_constant_override("v_separation", 6)
 			dbox.add_child(socket_row)
-			for rid: String in rune_inv.keys():
-				if int(rune_inv[rid]) <= 0:
+			for rid_k: String in rune_inv.keys():
+				var rune_id: String = rid_k
+				if int(rune_inv[rune_id]) <= 0:
 					continue
-				var r_def: Dictionary = DataDB.get_rune(rid)
+				var r_def: Dictionary = DataDB.get_rune(rune_id)
 				var sbtn := Button.new()
-				sbtn.text = "鑲嵌 %s" % str(r_def.get("name_zh", rid)).left(2)
-				sbtn.custom_minimum_size = Vector2(110, 42)
+				sbtn.text = "鑲嵌 %s" % str(r_def.get("name_zh", rune_id)).left(2)
+				sbtn.custom_minimum_size = Vector2(106, 40)
 				sbtn.pressed.connect(func() -> void:
-					if GameState.socket_rune_into_equipped(selected_equip_slot, rid):
+					if GameState.socket_rune_into_equipped(selected_equip_slot, rune_id):
 						SaveManager.save_game()
-						feedback_label.text = "已將【%s】鑲嵌至 %s！" % [str(r_def.get("name_zh", rid)), str(slot_labels[selected_equip_slot])]
+						AudioManager.play("build")
+						feedback_label.text = "已將【%s】鑲嵌至 %s！" % [str(r_def.get("name_zh", rune_id)), str(slot_labels[selected_equip_slot])]
 						_rebuild_content()
 				)
 				socket_row.add_child(sbtn)
@@ -434,9 +571,10 @@ func _build_residents() -> void:
 	var houses: int = GameState.count_homeland_building("citizen_house")
 
 	var summary := Label.new()
-	summary.text = "目前居民：%d 位 ／ 村莊床位：%d（已建市民房屋 %d 座，每座 +3 床位）\n初始有 3 位居民，其餘透過固定主塔闖關樓層自動招募加入！" % [unlocked.size(), cap, houses]
-	summary.add_theme_font_size_override("font_size", 22)
+	summary.text = "目前居民：%d 位 ／ 村莊床位：%d（已建市民房屋 %d 座，每座 +3 床位）\n初始有 3 位居民，其餘透過固定主塔闖關樓層自動招募加入！已入住居民會於家園道路漫步。" % [unlocked.size(), cap, houses]
+	summary.add_theme_font_size_override("font_size", 21)
 	summary.modulate = Color(1.0, 0.92, 0.62)
+	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body_container.add_child(summary)
 
 	for r_var: Variant in DataDB.get_all_residents():
@@ -445,16 +583,14 @@ func _build_residents() -> void:
 		var req_floor: int = int(r.get("unlock_floor", 0))
 		var joined: bool = unlocked.has(rid)
 		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(
+			Color(0.95, 0.80, 0.45, 0.72) if joined else Color(0.45, 0.48, 0.56, 0.50),
+			0.70, 16, 10
+		))
 		body_container.add_child(card)
-		var pad := MarginContainer.new()
-		pad.add_theme_constant_override("margin_left", 16)
-		pad.add_theme_constant_override("margin_right", 16)
-		pad.add_theme_constant_override("margin_top", 10)
-		pad.add_theme_constant_override("margin_bottom", 10)
-		card.add_child(pad)
 		var lbl := Label.new()
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl.add_theme_font_size_override("font_size", 20)
+		lbl.add_theme_font_size_override("font_size", 19)
 		var cond: String = "初始居民" if req_floor <= 0 else ("主塔 %dF 招募" % req_floor)
 		lbl.text = "%s 【%s — %s】（%s）\n%s" % [
 			"★ 已入住" if joined else "○ 待招募",
@@ -464,31 +600,35 @@ func _build_residents() -> void:
 			str(r.get("desc", ""))
 		]
 		lbl.modulate = Color(0.98, 0.96, 0.88) if joined else Color(0.68, 0.70, 0.76)
-		pad.add_child(lbl)
+		card.add_child(lbl)
 
 
 func _build_rune_section() -> void:
 	var r_header := Label.new()
-	r_header.text = "\n【符文製作與裝備鑲嵌（已穿戴裝備）】"
-	r_header.add_theme_font_size_override("font_size", 24)
+	r_header.text = "\n【符文製作與快速鑲嵌（已穿戴裝備）】"
+	r_header.add_theme_font_size_override("font_size", 22)
+	r_header.modulate = Color(1.0, 0.90, 0.62)
 	body_container.add_child(r_header)
 
 	var rune_inv: Dictionary = GameState.player.get("runes", {})
-	var craft_row := HBoxContainer.new()
-	craft_row.add_theme_constant_override("separation", 10)
+	var craft_row := HFlowContainer.new()
+	craft_row.add_theme_constant_override("h_separation", 10)
+	craft_row.add_theme_constant_override("v_separation", 10)
 	body_container.add_child(craft_row)
 
-	for rid: String in DataDB.runes_by_id.keys():
+	for rid_k: String in DataDB.runes_by_id.keys():
+		var rid: String = rid_k
 		var r_def: Dictionary = DataDB.get_rune(rid)
 		var r_cost: Dictionary = r_def.get("craft_cost", {})
 		var cbtn := Button.new()
 		cbtn.text = "製 %s (持:%d)\n%s" % [str(r_def.get("name_zh", rid)), int(rune_inv.get(rid, 0)), _format_cost(r_cost)]
-		cbtn.custom_minimum_size = Vector2(260, 68)
+		cbtn.custom_minimum_size = Vector2(248, 66)
 		cbtn.disabled = not GameState.has_materials(r_cost)
 		cbtn.pressed.connect(func() -> void:
 			if GameState.spend_materials(r_cost):
 				GameState.add_rune(rid, 1)
 				SaveManager.save_game()
+				AudioManager.play("build")
 				feedback_label.text = "已製作符文【%s】（%s）" % [str(r_def.get("name_zh", rid)), str(r_def.get("desc", ""))]
 				_rebuild_content()
 		)
@@ -496,15 +636,17 @@ func _build_rune_section() -> void:
 
 	var equip: Dictionary = GameState.player.get("equipment", {})
 	var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
-	for slot_key: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		var slot_key: String = sk
 		var eq_var: Variant = equip.get(slot_key, null)
 		if typeof(eq_var) != TYPE_DICTIONARY:
 			continue
 		var eq: Dictionary = eq_var
 		var socketed: Array = eq.get("socketed_runes", [])
 		var limit: int = DataDB.get_socket_limit(str(eq.get("rarity", "common")))
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 8)
+		row.add_theme_constant_override("v_separation", 6)
 		body_container.add_child(row)
 
 		var s_names: PackedStringArray = []
@@ -512,21 +654,23 @@ func _build_rune_section() -> void:
 			s_names.append(str(DataDB.get_rune(str(sid_var)).get("name_zh", str(sid_var))))
 		var lbl := Label.new()
 		lbl.text = "%s：%s（插槽 %d/%d：%s）" % [slot_labels[slot_key], str(eq.get("name_zh", "")), socketed.size(), limit, "、".join(s_names) if not s_names.is_empty() else "空"]
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 20)
+		lbl.custom_minimum_size = Vector2(460, 0)
+		lbl.add_theme_font_size_override("font_size", 19)
 		row.add_child(lbl)
 
 		if socketed.size() < limit:
-			for rid: String in rune_inv.keys():
+			for rid_k: String in rune_inv.keys():
+				var rid: String = rid_k
 				if int(rune_inv[rid]) <= 0:
 					continue
 				var r_def: Dictionary = DataDB.get_rune(rid)
 				var sbtn := Button.new()
 				sbtn.text = "嵌 %s" % str(r_def.get("name_zh", rid)).left(2)
-				sbtn.custom_minimum_size = Vector2(105, 46)
+				sbtn.custom_minimum_size = Vector2(96, 42)
 				sbtn.pressed.connect(func() -> void:
 					if GameState.socket_rune_into_equipped(slot_key, rid):
 						SaveManager.save_game()
+						AudioManager.play("build")
 						feedback_label.text = "已將【%s】鑲嵌至 %s！" % [str(r_def.get("name_zh", rid)), slot_labels[slot_key]]
 						_rebuild_content()
 				)
@@ -535,10 +679,11 @@ func _build_rune_section() -> void:
 		if not socketed.is_empty():
 			var ubtn := Button.new()
 			ubtn.text = "拆下符文"
-			ubtn.custom_minimum_size = Vector2(115, 46)
+			ubtn.custom_minimum_size = Vector2(110, 42)
 			ubtn.pressed.connect(func() -> void:
 				var removed: int = GameState.unsocket_runes_from_equipped(slot_key)
 				SaveManager.save_game()
+				AudioManager.play("tap")
 				feedback_label.text = "已免費拆下 %d 顆符文並退回背包。" % removed
 				_rebuild_content()
 			)
@@ -546,28 +691,34 @@ func _build_rune_section() -> void:
 
 
 func _build_alchemy() -> void:
+	_add_resource_strip()
+	var cons: Dictionary = GameState.player.get("consumables", {})
 	for r_var: Variant in DataDB.recipes_data.get("alchemy", []):
 		var r: Dictionary = r_var
 		var cost: Dictionary = r.get("cost", {})
+		var out_id: String = str(r.get("output_id", ""))
+		var have: int = int(cons.get(out_id, 0))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 16)
 		body_container.add_child(row)
 
 		var lbl := Label.new()
-		lbl.text = "%s  （消耗：%s）" % [str(r.get("name_zh", "")), _format_cost(cost)]
+		lbl.text = "%s（持有：%d｜消耗：%s）" % [str(r.get("name_zh", "")), have, _format_cost(cost)]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 22)
+		lbl.add_theme_font_size_override("font_size", 20)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(lbl)
 
 		var btn := Button.new()
 		btn.text = "煉製"
-		btn.custom_minimum_size = Vector2(140, 54)
+		btn.custom_minimum_size = Vector2(130, 52)
 		btn.disabled = not GameState.has_materials(cost)
 		btn.pressed.connect(func() -> void:
 			if not GameState.spend_materials(cost):
 				return
-			GameState.add_consumable(str(r.get("output_id", "")), int(r.get("amount", 1)))
+			GameState.add_consumable(out_id, int(r.get("amount", 1)))
 			SaveManager.save_game()
+			AudioManager.play("heal")
 			feedback_label.text = "煉製成功：%s" % str(r.get("name_zh", ""))
 			_rebuild_content()
 		)
@@ -575,34 +726,44 @@ func _build_alchemy() -> void:
 
 
 func _build_shop() -> void:
+	_add_resource_strip()
 	var shop_cfg: Dictionary = DataDB.recipes_data.get("shop", {})
 	var buy_h := Label.new()
 	buy_h.text = "【購買補給與鑰匙】"
-	buy_h.add_theme_font_size_override("font_size", 24)
+	buy_h.add_theme_font_size_override("font_size", 23)
+	buy_h.modulate = Color(1.0, 0.90, 0.62)
 	body_container.add_child(buy_h)
 
+	var cons: Dictionary = GameState.player.get("consumables", {})
+	var keys_dict: Dictionary = GameState.player.get("keys", {})
 	for b_var: Variant in shop_cfg.get("buy", []):
 		var b: Dictionary = b_var
 		var gold_cost: int = int(b.get("gold_cost", 10))
+		var out_type: String = str(b.get("output_type", ""))
+		var out_id: String = str(b.get("output_id", "key_gold"))
+		var have: int = int(keys_dict.get(out_id, 0)) if out_type == "key" else int(cons.get(out_id, 0))
+
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
 		body_container.add_child(row)
 		var lbl := Label.new()
-		lbl.text = "%s（%d 金幣）" % [str(b.get("name_zh", "")), gold_cost]
+		lbl.text = "%s（%d 金幣｜目前持有：%d）" % [str(b.get("name_zh", "")), gold_cost, have]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 21)
+		lbl.add_theme_font_size_override("font_size", 20)
 		row.add_child(lbl)
 		var btn := Button.new()
 		btn.text = "購買"
-		btn.custom_minimum_size = Vector2(130, 50)
+		btn.custom_minimum_size = Vector2(124, 48)
 		btn.disabled = int(GameState.player.get("materials", {}).get("gold", 0)) < gold_cost
 		btn.pressed.connect(func() -> void:
 			if not GameState.spend_materials({"gold": gold_cost}):
 				return
-			if str(b.get("output_type", "")) == "key":
-				GameState.add_key(str(b.get("output_id", "key_gold")), int(b.get("amount", 1)))
+			if out_type == "key":
+				GameState.add_key(out_id, int(b.get("amount", 1)))
 			else:
-				GameState.add_consumable(str(b.get("output_id", "")), int(b.get("amount", 1)))
+				GameState.add_consumable(out_id, int(b.get("amount", 1)))
 			SaveManager.save_game()
+			AudioManager.play("coin")
 			feedback_label.text = "已購買：%s" % str(b.get("name_zh", ""))
 			_rebuild_content()
 		)
@@ -610,7 +771,8 @@ func _build_shop() -> void:
 
 	var sell_h := Label.new()
 	sell_h.text = "\n【出售多餘材料換金幣】"
-	sell_h.add_theme_font_size_override("font_size", 24)
+	sell_h.add_theme_font_size_override("font_size", 23)
+	sell_h.modulate = Color(1.0, 0.90, 0.62)
 	body_container.add_child(sell_h)
 
 	for s_var: Variant in shop_cfg.get("sell_materials", []):
@@ -619,27 +781,116 @@ func _build_shop() -> void:
 		var have: int = int(GameState.player.get("materials", {}).get(iid, 0))
 		var val: int = int(s.get("gold_value", 5))
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
 		body_container.add_child(row)
 		var lbl := Label.new()
 		lbl.text = "%s（持有：%d｜單價：%d 金幣）" % [str(s.get("name_zh", iid)), have, val]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 21)
+		lbl.add_theme_font_size_override("font_size", 20)
 		row.add_child(lbl)
-		var btn := Button.new()
-		btn.text = "賣出 1 個"
-		btn.custom_minimum_size = Vector2(150, 48)
-		btn.disabled = have <= 0
-		btn.pressed.connect(func() -> void:
+
+		var btn1 := Button.new()
+		btn1.text = "賣出 1 個"
+		btn1.custom_minimum_size = Vector2(126, 46)
+		btn1.disabled = have <= 0
+		btn1.pressed.connect(func() -> void:
 			if GameState.spend_materials({iid: 1}):
 				GameState.add_material("gold", val)
 				SaveManager.save_game()
+				AudioManager.play("coin")
 				feedback_label.text = "已售出 1 個 %s，獲得 %d 金幣。" % [str(DataDB.get_item(iid).get("name_zh", iid)), val]
 				_rebuild_content()
 		)
-		row.add_child(btn)
+		row.add_child(btn1)
+
+		var btn5 := Button.new()
+		btn5.text = "賣出 5 個"
+		btn5.custom_minimum_size = Vector2(126, 46)
+		btn5.disabled = have < 5
+		btn5.pressed.connect(func() -> void:
+			if GameState.spend_materials({iid: 5}):
+				GameState.add_material("gold", val * 5)
+				SaveManager.save_game()
+				AudioManager.play("coin")
+				feedback_label.text = "已售出 5 個 %s，獲得 %d 金幣。" % [str(DataDB.get_item(iid).get("name_zh", iid)), val * 5]
+				_rebuild_content()
+		)
+		row.add_child(btn5)
 
 
 func _build_talent_tree() -> void:
+	# ── 4 格戰鬥快捷技能配置（包含 crushing_blow 碎甲重擊） ──
+	var sk_header := Label.new()
+	sk_header.text = "【戰鬥快捷技能配置（先選槽位 1～4，再點下方技能替換／對調）】"
+	sk_header.add_theme_font_size_override("font_size", 22)
+	sk_header.modulate = Color(1.0, 0.90, 0.62)
+	body_container.add_child(sk_header)
+
+	var active_skills: Array = GameState.player.get("unlocked_skills", [])
+	var max_slots: int = int(DataDB.combat_balance.get("turn_rules", {}).get("active_skill_slots", 4))
+	var slot_row := HFlowContainer.new()
+	slot_row.add_theme_constant_override("h_separation", 10)
+	slot_row.add_theme_constant_override("v_separation", 8)
+	body_container.add_child(slot_row)
+
+	for s_idx in range(max_slots):
+		var slot_i: int = s_idx
+		var cur_sid: String = str(active_skills[slot_i]) if slot_i < active_skills.size() else ""
+		var cur_def: Dictionary = DataDB.get_skill(cur_sid)
+		var slot_btn := Button.new()
+		slot_btn.custom_minimum_size = Vector2(220, 58)
+		slot_btn.text = "%s槽位 %d：%s" % ["▶ " if slot_i == selected_skill_slot else "", slot_i + 1, str(cur_def.get("name_zh", "空"))]
+		if slot_i == selected_skill_slot:
+			slot_btn.modulate = Color(1.0, 0.92, 0.50)
+		slot_btn.pressed.connect(func() -> void:
+			selected_skill_slot = slot_i
+			AudioManager.play("tap")
+			_rebuild_content()
+		)
+		slot_row.add_child(slot_btn)
+
+	var pool_row := HFlowContainer.new()
+	pool_row.add_theme_constant_override("h_separation", 10)
+	pool_row.add_theme_constant_override("v_separation", 8)
+	body_container.add_child(pool_row)
+
+	for sk_var: Variant in DataDB.get_all_skills():
+		var sk: Dictionary = sk_var
+		var sid: String = str(sk.get("id", ""))
+		var el_name: String = DataDB.get_element_display_name(str(sk.get("element", "physical")))
+		var equip_pos: int = active_skills.find(sid)
+		var sk_btn := Button.new()
+		sk_btn.custom_minimum_size = Vector2(236, 62)
+		sk_btn.text = "%s [%s｜MP %d]\n%s" % [
+			str(sk.get("name_zh", sid)),
+			el_name,
+			int(sk.get("mp_cost", 0)),
+			("已裝在槽 %d" % (equip_pos + 1)) if equip_pos >= 0 else "點擊裝入槽 %d" % (selected_skill_slot + 1)
+		]
+		if equip_pos >= 0:
+			sk_btn.modulate = Color(0.84, 0.98, 0.84)
+		sk_btn.pressed.connect(func() -> void:
+			if GameState.set_active_skill_slot(selected_skill_slot, sid):
+				SaveManager.save_game()
+				AudioManager.play("skill")
+				feedback_label.text = "已將【%s】配置至技能槽 %d！（%s）" % [
+					str(sk.get("name_zh", sid)),
+					selected_skill_slot + 1,
+					str(sk.get("desc", ""))
+				]
+				_rebuild_content()
+			else:
+				AudioManager.play("error")
+		)
+		pool_row.add_child(sk_btn)
+
+	# ── 類 PoE 天賦樹 ──
+	var tree_hdr := Label.new()
+	tree_hdr.text = "\n【天賦石碑（點擊相鄰節點配置）】"
+	tree_hdr.add_theme_font_size_override("font_size", 22)
+	tree_hdr.modulate = Color(1.0, 0.90, 0.62)
+	body_container.add_child(tree_hdr)
+
 	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
 	var allocated: Array = GameState.player.get("allocated_talents", [])
 	var lvl: int = int(GameState.player.get("level", 1))
@@ -647,50 +898,55 @@ func _build_talent_tree() -> void:
 	var bonus: Dictionary = tc.compute_bonuses(allocated)
 
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 20)
+	top.add_theme_constant_override("separation", 18)
 	body_container.add_child(top)
 
 	var stat_lbl := Label.new()
-	stat_lbl.text = "剩餘天賦點：%d ｜ 加成：攻+%d 防+%d HP+%d MP+%d 速+%d 暴+%.0f%% 增傷+%.0f%% 減傷+%.0f%%" % [
-		remain,
+	stat_lbl.text = "Lv.%d｜剩餘天賦點：%d ｜ 加成：攻+%d 防+%d HP+%d MP+%d 速+%d 暴+%.0f%% 增傷+%.0f%% 減傷+%.0f%%" % [
+		lvl, remain,
 		int(bonus["atk"]), int(bonus["def"]), int(bonus["max_hp"]), int(bonus["max_mp"]), int(bonus["speed"]),
 		float(bonus["crit_chance_bonus"]) * 100.0,
 		float(bonus["damage_bonus_ratio"]) * 100.0,
 		float(bonus["damage_reduction_ratio"]) * 100.0
 	]
 	stat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stat_lbl.add_theme_font_size_override("font_size", 20)
+	stat_lbl.add_theme_font_size_override("font_size", 19)
+	stat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top.add_child(stat_lbl)
 
 	var reset_btn := Button.new()
 	reset_btn.text = "免費重置天賦"
-	reset_btn.custom_minimum_size = Vector2(180, 48)
+	reset_btn.custom_minimum_size = Vector2(170, 48)
 	reset_btn.pressed.connect(func() -> void:
 		GameState.reset_talents()
 		SaveManager.save_game()
+		AudioManager.play("tap")
 		feedback_label.text = "已重置全部天賦點。"
 		_rebuild_content()
 	)
 	top.add_child(reset_btn)
 
 	var tree_canvas := TalentTreeCanvasRef.new()
-	tree_canvas.custom_minimum_size = Vector2(1200, 560)
+	tree_canvas.custom_minimum_size = Vector2(1200, 520)
 	tree_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tree_canvas.setup(DataDB.talent_tree_data, allocated, lvl)
 	tree_canvas.node_clicked.connect(func(node_id: String) -> void:
 		var node_def: Dictionary = tc.get_node_def(node_id)
 		if GameState.allocate_talent(node_id):
 			SaveManager.save_game()
+			AudioManager.play("skill")
 			feedback_label.text = "已點亮【%s】：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
 			_rebuild_content()
 		else:
+			AudioManager.play("error")
 			feedback_label.text = "無法配置【%s】（需相鄰已點亮節點且仍有剩餘點數）：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
 	)
 	body_container.add_child(tree_canvas)
 
 	var relic_header := Label.new()
 	relic_header.text = "\n【已解鎖全局遺物（主塔主題區 Boss 戰勝掉落）】"
-	relic_header.add_theme_font_size_override("font_size", 24)
+	relic_header.add_theme_font_size_override("font_size", 22)
+	relic_header.modulate = Color(1.0, 0.90, 0.62)
 	body_container.add_child(relic_header)
 
 	var unlocked_relics: Array = GameState.player.get("relics", [])
@@ -705,5 +961,115 @@ func _build_talent_tree() -> void:
 			str(r_def.get("desc", ""))
 		]
 		r_lbl.modulate = Color(1.0, 0.9, 0.45) if owned else Color(0.65, 0.65, 0.72)
-		r_lbl.add_theme_font_size_override("font_size", 20)
+		r_lbl.add_theme_font_size_override("font_size", 19)
 		body_container.add_child(r_lbl)
+
+
+func _build_settings() -> void:
+	var info_card := PanelContainer.new()
+	info_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.75, 0.65, 0.45, 0.72), 0.78, 18, 14))
+	body_container.add_child(info_card)
+
+	var info_lbl := Label.new()
+	info_lbl.add_theme_font_size_override("font_size", 20)
+	info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var unlocked_relics: int = (GameState.player.get("relics", []) as Array).size()
+	var total_relics: int = DataDB.relics_by_id.size()
+	var unlocked_res: int = (GameState.player.get("residents", []) as Array).size()
+	var total_res: int = DataDB.get_all_residents().size()
+	var max_fl: int = int(GameState.tower.get("unlocked_max_floor", 1))
+	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜主塔最高解鎖 %dF｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
+		APP_VERSION_TEXT,
+		int(GameState.player.get("level", 1)),
+		max_fl,
+		unlocked_relics, total_relics,
+		unlocked_res, total_res,
+		"存在" if FileAccess.file_exists(SaveManager.DEFAULT_SAVE_PATH) else "尚未建立",
+		"已保護" if SaveManager.has_backup() else "尚未產生"
+	]
+	info_card.add_child(info_lbl)
+
+	var sfx_row := HBoxContainer.new()
+	sfx_row.add_theme_constant_override("separation", 14)
+	body_container.add_child(sfx_row)
+
+	var sfx_lbl := Label.new()
+	sfx_lbl.text = "程序合成音效（點擊、戰鬥打擊、治療、金幣、升級、勝利）"
+	sfx_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sfx_lbl.add_theme_font_size_override("font_size", 20)
+	sfx_row.add_child(sfx_lbl)
+
+	var sfx_btn := Button.new()
+	sfx_btn.text = "音效：開啟" if AudioManager.is_sfx_enabled() else "音效：靜音"
+	sfx_btn.custom_minimum_size = Vector2(180, 52)
+	sfx_btn.pressed.connect(func() -> void:
+		var now_on: bool = AudioManager.toggle_sfx()
+		feedback_label.text = "音效已%s。" % ("開啟" if now_on else "靜音")
+		_rebuild_content()
+	)
+	sfx_row.add_child(sfx_btn)
+
+	var save_row := HFlowContainer.new()
+	save_row.add_theme_constant_override("h_separation", 14)
+	save_row.add_theme_constant_override("v_separation", 10)
+	body_container.add_child(save_row)
+
+	var save_btn := Button.new()
+	save_btn.text = "立即存檔"
+	save_btn.custom_minimum_size = Vector2(170, 54)
+	save_btn.pressed.connect(func() -> void:
+		var ok: bool = SaveManager.save_game()
+		AudioManager.play("coin" if ok else "error")
+		feedback_label.text = "已安全寫入存檔（並同步更新 .bak 備份）。" if ok else ("存檔失敗：" + SaveManager.last_error)
+		_rebuild_content()
+	)
+	save_row.add_child(save_btn)
+
+	var load_btn := Button.new()
+	load_btn.text = "讀取存檔"
+	load_btn.custom_minimum_size = Vector2(170, 54)
+	load_btn.disabled = not SaveManager.has_save()
+	load_btn.pressed.connect(func() -> void:
+		var ok: bool = SaveManager.load_game()
+		AudioManager.play("door" if ok else "error")
+		if ok:
+			feedback_label.text = "已從備份檔還原！" if SaveManager.used_backup_recovery else "已讀取最新存檔。"
+			message_emitted.emit(feedback_label.text)
+		else:
+			feedback_label.text = "讀取失敗：" + SaveManager.last_error
+		_rebuild_content()
+	)
+	save_row.add_child(load_btn)
+
+	var reset_btn := Button.new()
+	reset_btn.custom_minimum_size = Vector2(260, 54)
+	if confirm_new_game_armed:
+		reset_btn.text = "再次點擊確認重置全部進度！"
+		reset_btn.modulate = Color(1.0, 0.45, 0.42)
+	else:
+		reset_btn.text = "重開新遊戲（清除存檔）"
+	reset_btn.pressed.connect(func() -> void:
+		if not confirm_new_game_armed:
+			confirm_new_game_armed = true
+			AudioManager.play("error")
+			feedback_label.text = "警告：再次點擊將清除目前存檔、裝備、樓層與家園配置並重新開始。"
+			_rebuild_content()
+			return
+		confirm_new_game_armed = false
+		SaveManager.delete_save()
+		GameState.reset_new_game()
+		GameState.ensure_starter_homeland_buildings()
+		SaveManager.save_game()
+		AudioManager.play("level_up")
+		feedback_label.text = "已重新開始新遊戲並建立初始村莊！"
+		message_emitted.emit(feedback_label.text)
+		_rebuild_content()
+	)
+	save_row.add_child(reset_btn)
+
+	var tip_lbl := Label.new()
+	tip_lbl.text = "\n提示：離開 App 或返回鍵切回背景時會自動存檔。若主存檔異常，讀取時會自動嘗試從 .bak 滾動備份復原。"
+	tip_lbl.add_theme_font_size_override("font_size", 18)
+	tip_lbl.modulate = Color(0.78, 0.82, 0.88)
+	tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body_container.add_child(tip_lbl)

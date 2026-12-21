@@ -2,10 +2,10 @@
   "schema_version": 1,
   "description": "D2 式隨機詞綴裝備稀有度、詞綴池與傳說範本",
   "rarities": [
-    { "id": "common", "name_zh": "普通", "color_hex": "#ECEFF1", "min_affixes": 0, "max_affixes": 0, "base_weight": 50 },
-    { "id": "magic", "name_zh": "魔法", "color_hex": "#64B5F6", "min_affixes": 1, "max_affixes": 2, "base_weight": 34 },
-    { "id": "rare", "name_zh": "稀有", "color_hex": "#FFD54F", "min_affixes": 3, "max_affixes": 4, "base_weight": 13 },
-    { "id": "unique", "name_zh": "傳說", "color_hex": "#FF8A65", "min_affixes": 3, "max_affixes": 4, "base_weight": 3 }
+    { "id": "common", "name_zh": "普通", "color_hex": "#ECEFF1", "min_affixes": 0, "max_affixes": 0, "base_weight": 50, "sell_value": 12 },
+    { "id": "magic", "name_zh": "魔法", "color_hex": "#64B5F6", "min_affixes": 1, "max_affixes": 2, "base_weight": 34, "sell_value": 30 },
+    { "id": "rare", "name_zh": "稀有", "color_hex": "#FFD54F", "min_affixes": 3, "max_affixes": 4, "base_weight": 13, "sell_value": 65 },
+    { "id": "unique", "name_zh": "傳說", "color_hex": "#FF8A65", "min_affixes": 3, "max_affixes": 4, "base_weight": 3, "sell_value": 140 }
   ],
   "equipment_bases": [
     { "id": "starter_sword", "name_zh": "鐵製短劍", "slot": "weapon", "base_stats": { "atk": 10 } },

@@ -823,3 +823,108 @@ func check_and_unlock_residents(reached_floor: int) -> Array[Dictionary]:
 	return newly_joined
 
 
+## ─── 角色等級成長、技能槽配置與出售裝備 ───
+
+func get_exp_to_next_level(level: int = -1) -> int:
+	var lv: int = level if level > 0 else int(player.get("level", 1))
+	var cfg: Dictionary = DataDB.get_leveling_config()
+	return int(cfg.get("base_exp", 40)) + (lv - 1) * int(cfg.get("exp_per_level", 30))
+
+
+func add_exp(amount: int) -> Dictionary:
+	if amount <= 0:
+		return {"leveled_up": false, "levels_gained": 0, "new_level": int(player.get("level", 1))}
+	var cfg: Dictionary = DataDB.get_leveling_config()
+	var max_lv: int = int(cfg.get("max_level", 30))
+	var cur_lv: int = int(player.get("level", 1))
+	var cur_exp: int = int(player.get("exp", 0)) + amount
+	var gained: int = 0
+	var stats: Dictionary = player.get("stats", {"atk": 18, "def": 6, "speed": 10})
+	var hp_inc: int = int(cfg.get("hp_per_level", 16))
+	var mp_inc: int = int(cfg.get("mp_per_level", 6))
+	var atk_inc: int = int(cfg.get("atk_per_level", 3))
+	var def_inc: int = int(cfg.get("def_per_level", 2))
+	var spd_every: int = max(1, int(cfg.get("speed_every_n_levels", 2)))
+
+	while cur_lv < max_lv and cur_exp >= get_exp_to_next_level(cur_lv):
+		cur_exp -= get_exp_to_next_level(cur_lv)
+		cur_lv += 1
+		gained += 1
+		player["max_hp"] = int(player.get("max_hp", 120)) + hp_inc
+		player["max_mp"] = int(player.get("max_mp", 50)) + mp_inc
+		stats["atk"] = int(stats.get("atk", 18)) + atk_inc
+		stats["def"] = int(stats.get("def", 6)) + def_inc
+		if (cur_lv % spd_every) == 0:
+			stats["speed"] = int(stats.get("speed", 10)) + 1
+
+	player["level"] = cur_lv
+	player["exp"] = cur_exp
+	player["stats"] = stats
+	if gained > 0 and bool(cfg.get("full_heal_on_level_up", true)):
+		var unit: Dictionary = build_player_combat_unit()
+		player["hp"] = int(unit["max_hp"])
+		player["mp"] = int(unit["max_mp"])
+	state_changed.emit()
+	return {
+		"leveled_up": gained > 0,
+		"levels_gained": gained,
+		"new_level": cur_lv,
+		"exp": cur_exp,
+		"next_exp": get_exp_to_next_level(cur_lv)
+	}
+
+
+func get_all_owned_skills() -> Array[String]:
+	var result: Array[String] = []
+	for s_var: Variant in DataDB.get_all_skills():
+		if typeof(s_var) == TYPE_DICTIONARY:
+			var sid: String = str((s_var as Dictionary).get("id", ""))
+			if not sid.is_empty():
+				result.append(sid)
+	return result
+
+
+## 在非戰鬥狀態下將已擁有的技能替換至 4 個快捷戰鬥槽位之一。
+func set_active_skill_slot(slot_idx: int, skill_id: String) -> bool:
+	if is_in_combat:
+		return false
+	var max_slots: int = int(DataDB.combat_balance.get("turn_rules", {}).get("active_skill_slots", 4))
+	if slot_idx < 0 or slot_idx >= max_slots:
+		return false
+	if DataDB.get_skill(skill_id).is_empty():
+		return false
+	var active: Array = player.get("unlocked_skills", [])
+	while active.size() < max_slots:
+		active.append("ember_slash")
+	var existing_idx: int = active.find(skill_id)
+	if existing_idx == slot_idx:
+		return true
+	if existing_idx >= 0:
+		# 與目標槽位對調，避免重複技能佔兩格
+		var prev_id: String = str(active[slot_idx])
+		active[slot_idx] = skill_id
+		active[existing_idx] = prev_id
+	else:
+		active[slot_idx] = skill_id
+	player["unlocked_skills"] = active
+	state_changed.emit()
+	return true
+
+
+## 非戰鬥狀態出售背包裝備換取金幣。
+func sell_inventory_equipment(inv_index: int) -> int:
+	if is_in_combat:
+		return 0
+	var inv: Array = player.get("inventory_equipment", [])
+	if inv_index < 0 or inv_index >= inv.size():
+		return 0
+	var eq: Dictionary = inv[inv_index]
+	var value: int = DataDB.get_equipment_sell_value(eq)
+	inv.remove_at(inv_index)
+	player["inventory_equipment"] = inv
+	add_material("gold", value)
+	state_changed.emit()
+	return value
+
+
+

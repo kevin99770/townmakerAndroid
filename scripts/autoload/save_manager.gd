@@ -5,6 +5,7 @@ const DEFAULT_SAVE_PATH := "user://save_slot_0.json"
 
 var last_save_ok: bool = false
 var last_error: String = ""
+var used_backup_recovery: bool = false
 
 
 func _notification(what: int) -> void:
@@ -12,8 +13,16 @@ func _notification(what: int) -> void:
 		save_game()
 
 
+func _backup_path(save_path: String) -> String:
+	return save_path + ".bak"
+
+
 func has_save(save_path: String = DEFAULT_SAVE_PATH) -> bool:
-	return FileAccess.file_exists(save_path)
+	return FileAccess.file_exists(save_path) or FileAccess.file_exists(_backup_path(save_path))
+
+
+func has_backup(save_path: String = DEFAULT_SAVE_PATH) -> bool:
+	return FileAccess.file_exists(_backup_path(save_path))
 
 
 func save_game(save_path: String = DEFAULT_SAVE_PATH) -> bool:
@@ -35,6 +44,12 @@ func save_game(save_path: String = DEFAULT_SAVE_PATH) -> bool:
 
 	var abs_tmp: String = ProjectSettings.globalize_path(tmp_path)
 	var abs_target: String = ProjectSettings.globalize_path(save_path)
+	var abs_bak: String = ProjectSettings.globalize_path(_backup_path(save_path))
+
+	# 覆蓋前將上一次有效的存檔複製為滾動備份
+	if FileAccess.file_exists(save_path):
+		DirAccess.copy_absolute(abs_target, abs_bak)
+
 	var rename_err: Error = DirAccess.rename_absolute(abs_tmp, abs_target)
 	if rename_err != OK:
 		last_save_ok = false
@@ -48,13 +63,28 @@ func save_game(save_path: String = DEFAULT_SAVE_PATH) -> bool:
 
 func load_game(save_path: String = DEFAULT_SAVE_PATH) -> bool:
 	last_error = ""
-	if not FileAccess.file_exists(save_path):
-		last_error = "尚未有存檔：%s" % save_path
+	used_backup_recovery = false
+	if _try_load_single(save_path):
+		return true
+	var bak: String = _backup_path(save_path)
+	if FileAccess.file_exists(bak):
+		var main_err: String = last_error
+		if _try_load_single(bak):
+			used_backup_recovery = true
+			push_warning("主存檔異常（%s），已自動從備份檔還原。" % main_err)
+			return true
+		last_error = "%s；備份檔亦無法讀取：%s" % [main_err, last_error]
+	return false
+
+
+func _try_load_single(path: String) -> bool:
+	if not FileAccess.file_exists(path):
+		last_error = "尚未有存檔：%s" % path
 		return false
 
-	var file := FileAccess.open(save_path, FileAccess.READ)
+	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		last_error = "無法讀取存檔：%s" % save_path
+		last_error = "無法讀取存檔：%s" % path
 		return false
 
 	var text: String = file.get_as_text()
@@ -80,6 +110,9 @@ func load_game(save_path: String = DEFAULT_SAVE_PATH) -> bool:
 func delete_save(save_path: String = DEFAULT_SAVE_PATH) -> void:
 	if FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	var bak: String = _backup_path(save_path)
+	if FileAccess.file_exists(bak):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(bak))
 
 
 func _migrate_schema(data: Dictionary) -> Dictionary:
