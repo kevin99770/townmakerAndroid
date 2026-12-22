@@ -1,10 +1,14 @@
 {
-  "schema_version": 1,
-  "description": "戰鬥公式與規則常數（主塔與隨機秘境共用）",
+  "schema_version": 2,
+  "description": "戰鬥公式與規則常數（主塔與隨機秘境共用，含武器暴率、閃避與吸血上限）",
   "damage": {
     "min_damage": 1,
     "base_crit_chance": 0.05,
+    "unarmed_crit_chance": 0.03,
+    "max_crit_chance": 0.85,
     "base_crit_multiplier": 1.5,
+    "max_dodge_chance": 0.60,
+    "max_lifesteal": 0.50,
     "max_element_resistance": 0.75,
     "defend_damage_multiplier": 0.5,
     "defend_mp_recovery": 8,

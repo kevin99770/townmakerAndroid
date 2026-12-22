@@ -151,11 +151,67 @@ func get_rarity_color(rarity_id: String) -> Color:
 	return Color(str(get_rarity_def(rarity_id).get("color_hex", "#ECEFF1")))
 
 
+func get_equipment_base_stats(eq: Dictionary) -> Dictionary:
+	var stored: Variant = eq.get("base_stats", null)
+	if typeof(stored) == TYPE_DICTIONARY and not (stored as Dictionary).is_empty():
+		return stored as Dictionary
+	var item_def: Dictionary = get_item(str(eq.get("item_id", "")))
+	return item_def.get("base_stats", {})
+
+
+func get_stat_display_name(stat_key: String) -> String:
+	var map := {
+		"atk": "攻擊",
+		"def": "防禦",
+		"max_hp": "HP上限",
+		"max_mp": "MP上限",
+		"speed": "速度",
+		"base_crit_chance": "基礎暴率",
+		"crit_chance_bonus": "暴擊率",
+		"crit_vs_burn_bonus": "對灼傷暴率",
+		"crit_multiplier_bonus": "暴傷倍率",
+		"dodge_chance": "閃避率",
+		"hp_regen_per_turn": "回合回血",
+		"mp_regen_per_turn": "回合回魔",
+		"physical_lifesteal": "物理吸血",
+		"elemental_lifesteal": "元素吸血",
+		"damage_bonus_ratio": "總傷害",
+		"damage_reduction_ratio": "減傷",
+		"first_turn_shield": "開戰護盾",
+		"start_mp_bonus": "開戰MP",
+		"res_wood": "木抗性",
+		"res_water": "水抗性",
+		"res_fire": "火抗性",
+		"res_earth": "土抗性"
+	}
+	return str(map.get(stat_key, stat_key))
+
+
+func is_ratio_stat(stat_key: String) -> bool:
+	return stat_key in [
+		"base_crit_chance", "crit_chance_bonus", "crit_vs_burn_bonus", "crit_multiplier_bonus",
+		"dodge_chance", "physical_lifesteal", "elemental_lifesteal",
+		"damage_bonus_ratio", "damage_reduction_ratio",
+		"res_wood", "res_water", "res_fire", "res_earth"
+	]
+
+
+func format_stat_entry(stat_key: String, value: float) -> String:
+	var label: String = get_stat_display_name(stat_key)
+	if stat_key == "base_crit_chance":
+		return "%s %.0f%%" % [label, value * 100.0]
+	if is_ratio_stat(stat_key):
+		return "%s +%.0f%%" % [label, value * 100.0]
+	return "%s +%d" % [label, int(round(value))]
+
+
 func get_equipment_sell_value(eq: Dictionary) -> int:
 	var r_def: Dictionary = get_rarity_def(str(eq.get("rarity", "common")))
 	var base_val: int = int(r_def.get("sell_value", 12))
 	var affix_bonus: int = (eq.get("affixes", []) as Array).size() * 6
-	return base_val + affix_bonus
+	var per_lvl: int = int(affixes_data.get("level_scaling", {}).get("sell_value_per_level", 4))
+	var lvl_bonus: int = max(0, int(eq.get("item_level", 1)) - 1) * per_lvl
+	return base_val + affix_bonus + lvl_bonus
 
 
 func get_leveling_config() -> Dictionary:

@@ -154,6 +154,14 @@ func _build_ui() -> void:
 	)
 	nav_row.add_child(sfx_btn)
 
+	var stats_btn := Button.new()
+	stats_btn.text = "屬性"
+	stats_btn.custom_minimum_size = Vector2(82, 46)
+	stats_btn.pressed.connect(func() -> void:
+		modals.open_tab("stats")
+	)
+	nav_row.add_child(stats_btn)
+
 	var settings_btn := Button.new()
 	settings_btn.text = "設定"
 	settings_btn.custom_minimum_size = Vector2(82, 46)

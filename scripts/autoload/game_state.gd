@@ -492,8 +492,10 @@ func mark_tower_flag(floor_number: int, list_key: String, entry_id: String) -> v
 		state_changed.emit()
 
 
-## 建構可傳入 CombatEngine 的玩家戰鬥單位（含裝備基礎＋隨機詞綴＋鑲嵌符文＋天賦＋遺物加成，絕不含家園環境權重）。
+## 建構可傳入 CombatEngine 的玩家戰鬥單位（含裝備等級基礎＋隨機詞綴＋鑲嵌符文＋天賦＋遺物加成，絕不含家園環境權重）。
 func build_player_combat_unit() -> Dictionary:
+	var dmg_cfg: Dictionary = DataDB.combat_balance.get("damage", {})
+	var unarmed_crit: float = float(dmg_cfg.get("unarmed_crit_chance", 0.03))
 	var base_stats: Dictionary = player.get("stats", {})
 	var bonus_acc: Dictionary = {
 		"atk": int(base_stats.get("atk", 18)),
@@ -502,6 +504,12 @@ func build_player_combat_unit() -> Dictionary:
 		"max_mp": int(player.get("max_mp", 50)),
 		"speed": int(base_stats.get("speed", 10)),
 		"crit_chance_bonus": 0.0,
+		"crit_multiplier_bonus": 0.0,
+		"dodge_chance": 0.0,
+		"hp_regen_per_turn": 0,
+		"mp_regen_per_turn": 0,
+		"physical_lifesteal": 0.0,
+		"elemental_lifesteal": 0.0,
 		"damage_bonus_ratio": 0.0,
 		"damage_reduction_ratio": 0.0,
 		"first_turn_shield": 0,
@@ -512,6 +520,7 @@ func build_player_combat_unit() -> Dictionary:
 		"res_fire": 0.0,
 		"res_earth": 0.0
 	}
+	var weapon_base_crit: float = unarmed_crit
 
 	var equip: Dictionary = player.get("equipment", {})
 	for slot_key: Variant in equip.keys():
@@ -519,8 +528,13 @@ func build_player_combat_unit() -> Dictionary:
 		if typeof(eq_var) != TYPE_DICTIONARY:
 			continue
 		var eq: Dictionary = eq_var
-		var item_def: Dictionary = DataDB.get_item(str(eq.get("item_id", "")))
-		_accumulate_effect_dict(bonus_acc, item_def.get("base_stats", {}))
+		var eq_base: Dictionary = DataDB.get_equipment_base_stats(eq)
+		if str(slot_key) == "weapon":
+			if eq_base.has("base_crit_chance"):
+				weapon_base_crit = float(eq_base["base_crit_chance"])
+			else:
+				weapon_base_crit = 0.06
+		_accumulate_effect_dict(bonus_acc, eq_base)
 		for af_var: Variant in eq.get("affixes", []):
 			if typeof(af_var) != TYPE_DICTIONARY:
 				continue
@@ -546,6 +560,9 @@ func build_player_combat_unit() -> Dictionary:
 
 	var max_hp_total: int = max(1, int(bonus_acc["max_hp"]))
 	var max_mp_total: int = max(0, int(bonus_acc["max_mp"]))
+	var max_crit: float = float(dmg_cfg.get("max_crit_chance", 0.85))
+	var max_dodge: float = float(dmg_cfg.get("max_dodge_chance", 0.60))
+	var max_ls: float = float(dmg_cfg.get("max_lifesteal", 0.50))
 	var resistances: Dictionary = {
 		"wood": float(bonus_acc["res_wood"]),
 		"water": float(bonus_acc["res_water"]),
@@ -562,8 +579,17 @@ func build_player_combat_unit() -> Dictionary:
 		"atk": max(1, int(bonus_acc["atk"])),
 		"def": max(0, int(bonus_acc["def"])),
 		"speed": max(1, int(bonus_acc["speed"])),
+		"base_crit_chance": weapon_base_crit,
 		"crit_chance_bonus": float(bonus_acc["crit_chance_bonus"]),
+		"total_crit_chance": clampf(weapon_base_crit + float(bonus_acc["crit_chance_bonus"]), 0.0, max_crit),
 		"crit_vs_burn_bonus": float(bonus_acc["crit_vs_burn_bonus"]),
+		"crit_multiplier_bonus": float(bonus_acc["crit_multiplier_bonus"]),
+		"total_crit_multiplier": float(dmg_cfg.get("base_crit_multiplier", 1.5)) + float(bonus_acc["crit_multiplier_bonus"]),
+		"dodge_chance": clampf(float(bonus_acc["dodge_chance"]), 0.0, max_dodge),
+		"hp_regen_per_turn": max(0, int(bonus_acc["hp_regen_per_turn"])),
+		"mp_regen_per_turn": max(0, int(bonus_acc["mp_regen_per_turn"])),
+		"physical_lifesteal": clampf(float(bonus_acc["physical_lifesteal"]), 0.0, max_ls),
+		"elemental_lifesteal": clampf(float(bonus_acc["elemental_lifesteal"]), 0.0, max_ls),
 		"damage_bonus_ratio": float(bonus_acc["damage_bonus_ratio"]),
 		"damage_reduction_ratio": float(bonus_acc["damage_reduction_ratio"]),
 		"first_turn_shield": max(0, int(bonus_acc["first_turn_shield"])),
@@ -585,10 +611,13 @@ func _accumulate_effect_dict(acc: Dictionary, effects: Dictionary) -> void:
 
 func _accumulate_single_stat(acc: Dictionary, stat_key: String, val: float) -> void:
 	match stat_key:
-		"atk", "def", "max_hp", "max_mp", "speed", "first_turn_shield", "start_mp_bonus":
+		"atk", "def", "max_hp", "max_mp", "speed", "first_turn_shield", "start_mp_bonus", "hp_regen_per_turn", "mp_regen_per_turn":
 			acc[stat_key] = int(acc.get(stat_key, 0)) + int(round(val))
-		"crit_chance_bonus", "crit_vs_burn_bonus", "damage_bonus_ratio", "damage_reduction_ratio", "res_wood", "res_water", "res_fire", "res_earth":
+		"crit_chance_bonus", "crit_vs_burn_bonus", "crit_multiplier_bonus", "dodge_chance", "physical_lifesteal", "elemental_lifesteal", "damage_bonus_ratio", "damage_reduction_ratio", "res_wood", "res_water", "res_fire", "res_earth":
 			acc[stat_key] = float(acc.get(stat_key, 0.0)) + val
+		"base_crit_chance":
+			# 武器基礎暴率已獨立處理，避免重複加到 bonus
+			pass
 
 
 func sync_player_after_combat(unit: Dictionary) -> void:
@@ -618,7 +647,21 @@ func spend_materials(cost: Dictionary) -> bool:
 	return true
 
 
-## 非戰鬥狀態才允許切換裝備（Q6 規則）。
+func get_equip_block_reason(candidate: Dictionary) -> String:
+	if is_in_combat:
+		return "戰鬥中禁止更換裝備"
+	var req_lvl: int = max(1, int(candidate.get("req_level", 1)))
+	var cur_lvl: int = max(1, int(player.get("level", 1)))
+	if cur_lvl < req_lvl:
+		return "需要勇者等級 Lv.%d（目前 Lv.%d）" % [req_lvl, cur_lvl]
+	return ""
+
+
+func can_equip_item(candidate: Dictionary) -> bool:
+	return get_equip_block_reason(candidate).is_empty()
+
+
+## 非戰鬥狀態且滿足需求等級才允許切換裝備（Q6＋裝備等級限制）。
 func equip_from_inventory(inv_index: int) -> bool:
 	if is_in_combat:
 		return false
@@ -626,6 +669,8 @@ func equip_from_inventory(inv_index: int) -> bool:
 	if inv_index < 0 or inv_index >= inv.size():
 		return false
 	var candidate: Dictionary = inv[inv_index]
+	if not can_equip_item(candidate):
+		return false
 	var slot_type: String = str(candidate.get("slot", DataDB.get_item(str(candidate.get("item_id", ""))).get("slot", "weapon")))
 	var equip: Dictionary = player.get("equipment", {})
 	var target_slot: String = slot_type
@@ -639,6 +684,7 @@ func equip_from_inventory(inv_index: int) -> bool:
 		inv.append(previous)
 	player["equipment"] = equip
 	player["inventory_equipment"] = inv
+	sanitize_active_skills()
 	state_changed.emit()
 	return true
 
@@ -759,6 +805,7 @@ func unequip_to_inventory(slot_key: String) -> bool:
 	equip[slot_key] = null
 	player["equipment"] = equip
 	player["inventory_equipment"] = inv
+	sanitize_active_skills()
 	state_changed.emit()
 	return true
 
@@ -922,17 +969,45 @@ func get_all_owned_skills() -> Array[String]:
 	return result
 
 
-## 回傳戰鬥行動列要呈現的技能清單：4 個已配置基礎／裝備槽位＋尚未排入槽位的穿戴裝備附帶技能。
+## 回傳戰鬥行動列要呈現的技能清單：嚴格上限 4 招主動技能（裝備專屬技能穿戴後可從技能池選入）。
 func get_combat_skill_bar() -> Array[String]:
+	var max_slots: int = int(DataDB.combat_balance.get("turn_rules", {}).get("active_skill_slots", 4))
 	var result: Array[String] = []
 	for s_var: Variant in player.get("unlocked_skills", []):
+		if result.size() >= max_slots:
+			break
 		var sid: String = str(s_var)
 		if not sid.is_empty() and is_skill_unlocked(sid) and not result.has(sid):
 			result.append(sid)
-	for eq_sid: String in get_granted_equipment_skills():
-		if not result.has(eq_sid):
-			result.append(eq_sid)
 	return result
+
+
+## 當卸下或替換裝備導致某個快捷槽位的裝備專屬技能失效時，自動補回可用的基礎主動技能。
+func sanitize_active_skills() -> void:
+	var max_slots: int = int(DataDB.combat_balance.get("turn_rules", {}).get("active_skill_slots", 4))
+	var base_fallback: Array[String] = []
+	for sk_var: Variant in DataDB.get_all_skills():
+		if typeof(sk_var) == TYPE_DICTIONARY:
+			var sk: Dictionary = sk_var
+			if str(sk.get("source_type", "base")) != "equipment":
+				base_fallback.append(str(sk.get("id", "")))
+	if base_fallback.is_empty():
+		base_fallback = ["ember_slash", "frost_wave", "thorn_dart", "stone_guard"]
+
+	var active: Array = player.get("unlocked_skills", [])
+	var cleaned: Array[String] = []
+	for s_var: Variant in active:
+		if cleaned.size() >= max_slots:
+			break
+		var sid: String = str(s_var)
+		if not sid.is_empty() and is_skill_unlocked(sid) and not cleaned.has(sid):
+			cleaned.append(sid)
+	for fb_id: String in base_fallback:
+		if cleaned.size() >= max_slots:
+			break
+		if not cleaned.has(fb_id):
+			cleaned.append(fb_id)
+	player["unlocked_skills"] = cleaned
 
 
 ## 在非戰鬥狀態下將已擁有的技能替換至 4 個快捷戰鬥槽位之一。

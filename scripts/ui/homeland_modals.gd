@@ -8,7 +8,7 @@ const TalentTreeCanvasRef = preload("res://scripts/world/talent_tree_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
-const APP_VERSION_TEXT := "v0.7.0-test"
+const APP_VERSION_TEXT := "v0.8.0-test"
 
 signal message_emitted(text: String)
 
@@ -140,11 +140,14 @@ func _rebuild_content() -> void:
 			title_label.text = "商店／交易站（買賣材料與鑰匙）"
 			_build_shop()
 		"talent_tree":
-			title_label.text = "天賦石碑（類 PoE 天賦樹・戰鬥技能配置・遺物）"
+			title_label.text = "天賦石碑（類 PoE 被動天賦・4 格主動技能配置・遺物）"
 			_build_talent_tree()
 		"residents":
 			title_label.text = "市民房屋（村莊居民名冊）"
 			_build_residents()
+		"stats":
+			title_label.text = "勇者詳細屬性總覽"
+			_build_character_stats()
 		"settings":
 			title_label.text = "系統設定與存檔管理"
 			_build_settings()
@@ -193,34 +196,34 @@ func _format_affixes(eq: Dictionary) -> String:
 
 
 func _format_base_stats(eq: Dictionary) -> String:
-	var item_def: Dictionary = DataDB.get_item(str(eq.get("item_id", "")))
-	var bs: Dictionary = item_def.get("base_stats", {})
+	var bs: Dictionary = DataDB.get_equipment_base_stats(eq)
 	if bs.is_empty():
 		return "無基礎屬性"
-	var labels := {"atk": "攻擊", "def": "防禦", "max_hp": "HP上限", "max_mp": "MP上限", "speed": "速度"}
 	var parts: PackedStringArray = []
 	for k: Variant in bs.keys():
-		var ks: String = str(k)
-		parts.append("%s +%d" % [str(labels.get(ks, ks)), int(bs[k])])
+		parts.append(DataDB.format_stat_entry(str(k), float(bs[k])))
 	return "、".join(parts)
 
 
 func _compute_equipment_core_stats(eq: Variant) -> Dictionary:
-	var out := {"max_hp": 0, "max_mp": 0, "atk": 0, "def": 0, "speed": 0}
+	var out := {"max_hp": 0, "max_mp": 0, "atk": 0, "def": 0, "speed": 0, "base_crit_chance": 0.0, "dodge_chance": 0.0, "hp_regen_per_turn": 0, "physical_lifesteal": 0.0, "elemental_lifesteal": 0.0}
 	if typeof(eq) != TYPE_DICTIONARY:
 		return out
 	var d: Dictionary = eq
-	var item_def: Dictionary = DataDB.get_item(str(d.get("item_id", "")))
-	var bs: Dictionary = item_def.get("base_stats", {})
+	var bs: Dictionary = DataDB.get_equipment_base_stats(d)
 	for k: Variant in out.keys():
 		var ks: String = str(k)
-		out[ks] = int(bs.get(ks, 0))
+		if bs.has(ks):
+			out[ks] = float(bs[ks]) if DataDB.is_ratio_stat(ks) else int(round(float(bs[ks])))
 	for a_var: Variant in d.get("affixes", []):
 		if typeof(a_var) == TYPE_DICTIONARY:
 			var a: Dictionary = a_var
 			var sk: String = str(a.get("stat", ""))
 			if out.has(sk):
-				out[sk] = int(out[sk]) + int(round(float(a.get("value", 0.0))))
+				if DataDB.is_ratio_stat(sk):
+					out[sk] = float(out[sk]) + float(a.get("value", 0.0))
+				else:
+					out[sk] = int(out[sk]) + int(round(float(a.get("value", 0.0))))
 	return out
 
 
@@ -238,14 +241,21 @@ func _format_equip_delta(candidate: Dictionary) -> String:
 	var cur_eq: Variant = equip.get(target_slot, null)
 	var c_stats: Dictionary = _compute_equipment_core_stats(candidate)
 	var o_stats: Dictionary = _compute_equipment_core_stats(cur_eq)
-	var labels := {"atk": "攻", "def": "防", "max_hp": "HP", "max_mp": "MP", "speed": "速"}
+	var labels := {"atk": "攻", "def": "防", "max_hp": "HP", "max_mp": "MP", "speed": "速", "base_crit_chance": "暴", "dodge_chance": "閃", "hp_regen_per_turn": "回", "physical_lifesteal": "物吸", "elemental_lifesteal": "元吸"}
 	var parts: PackedStringArray = []
-	for k: String in ["atk", "def", "max_hp", "max_mp", "speed"]:
-		var diff: int = int(c_stats[k]) - int(o_stats[k])
-		if diff > 0:
-			parts.append("%s+%d▲" % [labels[k], diff])
-		elif diff < 0:
-			parts.append("%s%d▼" % [labels[k], diff])
+	for k: String in ["atk", "def", "max_hp", "max_mp", "speed", "base_crit_chance", "dodge_chance", "hp_regen_per_turn", "physical_lifesteal", "elemental_lifesteal"]:
+		if DataDB.is_ratio_stat(k):
+			var rdiff: float = float(c_stats[k]) - float(o_stats[k])
+			if rdiff > 0.004:
+				parts.append("%s+%.0f%%▲" % [labels[k], rdiff * 100.0])
+			elif rdiff < -0.004:
+				parts.append("%s%.0f%%▼" % [labels[k], rdiff * 100.0])
+		else:
+			var diff: int = int(c_stats[k]) - int(o_stats[k])
+			if diff > 0:
+				parts.append("%s+%d▲" % [labels[k], diff])
+			elif diff < 0:
+				parts.append("%s%d▼" % [labels[k], diff])
 	if parts.is_empty():
 		return "與現裝持平"
 	return "相較現裝：" + " ".join(parts)
@@ -317,21 +327,22 @@ func _build_forge() -> void:
 			if not GameState.spend_materials(cost):
 				return
 			var env_bonus: float = EnvCalcRef.new(DataDB.realm_rules).get_rarity_bonus(GameState.homeland.get("computed_env_weights", {}))
-			var eq: Dictionary = loot_gen.generate_equipment(str(r.get("base_item_id", "element_blade")), env_bonus, rng)
+			var craft_ilvl: int = max(1, int(GameState.player.get("level", 1)))
+			var eq: Dictionary = loot_gen.generate_equipment(str(r.get("base_item_id", "element_blade")), env_bonus, rng, "", craft_ilvl)
 			var inv: Array = GameState.player.get("inventory_equipment", [])
 			inv.append(eq)
 			GameState.player["inventory_equipment"] = inv
 			SaveManager.save_game()
 			AudioManager.play("build")
 			var r_name: String = DataDB.get_rarity_display_name(str(eq.get("rarity", "common")))
-			var msg: String = "鍛造完成：[%s] %s（%s）" % [r_name, str(eq["name_zh"]), _format_affixes(eq)]
+			var msg: String = "鍛造完成：[Lv.%d %s] %s（%s）" % [craft_ilvl, r_name, str(eq["name_zh"]), _format_affixes(eq)]
 			feedback_label.text = msg
 			message_emitted.emit(msg)
 			_rebuild_content()
 		)
 		row.add_child(btn)
 
-	# ── 左側：背包裝備（含稀有度顏色、屬性差值比較、出售） ──
+	# ── 左側：背包裝備（含等級限制、稀有度顏色、屬性差值比較、出售） ──
 	var inv_header := Label.new()
 	inv_header.text = "\n【背包裝備（裝備・洗鍊・出售）】"
 	inv_header.add_theme_font_size_override("font_size", 22)
@@ -354,8 +365,12 @@ func _build_forge() -> void:
 			var r_zh: String = DataDB.get_rarity_display_name(rid)
 			var r_col: Color = DataDB.get_rarity_color(rid)
 			var sell_val: int = DataDB.get_equipment_sell_value(eq)
+			var ilvl: int = max(1, int(eq.get("item_level", 1)))
+			var req_lvl: int = max(1, int(eq.get("req_level", 1)))
+			var can_eq: bool = GameState.can_equip_item(eq)
+			var lock_note: String = ("" if can_eq else "｜🔒需Lv.%d" % req_lvl)
 			var gsid: String = str(eq_item_def.get("granted_skill_id", ""))
-			var sk_note: String = ("\n★ 附帶技能：【%s】" % str(DataDB.get_skill(gsid).get("name_zh", gsid))) if not gsid.is_empty() else ""
+			var sk_note: String = ("\n★ 解鎖技能：【%s】（穿戴後可從天賦石碑選入 4 槽）" % str(DataDB.get_skill(gsid).get("name_zh", gsid))) if not gsid.is_empty() else ""
 
 			var card := PanelContainer.new()
 			card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(r_col.r, r_col.g, r_col.b, 0.55), 0.55, 12, 8))
@@ -375,16 +390,20 @@ func _build_forge() -> void:
 				row.add_child(eir)
 
 			var lbl := Label.new()
-			lbl.text = "[%s] %s（%s）\n%s%s" % [r_zh, str(eq.get("name_zh", "")), _format_affixes(eq), _format_equip_delta(eq), sk_note]
+			lbl.text = "[Lv.%d %s] %s%s\n基礎：%s｜詞綴：%s\n%s%s" % [
+				ilvl, r_zh, str(eq.get("name_zh", "")), lock_note,
+				_format_base_stats(eq), _format_affixes(eq), _format_equip_delta(eq), sk_note
+			]
 			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			lbl.add_theme_font_size_override("font_size", 17)
-			lbl.modulate = r_col.lightened(0.15)
+			lbl.add_theme_font_size_override("font_size", 16)
+			lbl.modulate = Color(1.0, 0.62, 0.58) if not can_eq else r_col.lightened(0.15)
 			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			row.add_child(lbl)
 
 			var eq_btn := Button.new()
-			eq_btn.text = "裝備"
+			eq_btn.text = "裝備" if can_eq else ("Lv.%d" % req_lvl)
 			eq_btn.custom_minimum_size = Vector2(78, 44)
+			eq_btn.disabled = not can_eq
 			eq_btn.pressed.connect(func() -> void:
 				if GameState.equip_from_inventory(idx):
 					SaveManager.save_game()
@@ -434,12 +453,19 @@ func _build_forge() -> void:
 	right_col.add_child(r_title)
 
 	var stat_sum := Label.new()
-	stat_sum.text = "Lv.%d｜HP %d｜MP %d｜攻 %d｜防 %d｜速 %d" % [
+	stat_sum.text = "Lv.%d｜HP %d｜MP %d｜攻 %d｜防 %d｜速 %d\n暴率 %.0f%%(武器%.0f%%)｜暴傷 %.0f%%｜閃 %.0f%%｜回血 +%d｜物吸 %.0f%%｜元吸 %.0f%%" % [
 		int(GameState.player.get("level", 1)),
 		int(hero_unit["max_hp"]), int(hero_unit["max_mp"]),
-		int(hero_unit["atk"]), int(hero_unit["def"]), int(hero_unit["speed"])
+		int(hero_unit["atk"]), int(hero_unit["def"]), int(hero_unit["speed"]),
+		float(hero_unit.get("total_crit_chance", 0.05)) * 100.0,
+		float(hero_unit.get("base_crit_chance", 0.03)) * 100.0,
+		float(hero_unit.get("total_crit_multiplier", 1.5)) * 100.0,
+		float(hero_unit.get("dodge_chance", 0.0)) * 100.0,
+		int(hero_unit.get("hp_regen_per_turn", 0)),
+		float(hero_unit.get("physical_lifesteal", 0.0)) * 100.0,
+		float(hero_unit.get("elemental_lifesteal", 0.0)) * 100.0
 	]
-	stat_sum.add_theme_font_size_override("font_size", 18)
+	stat_sum.add_theme_font_size_override("font_size", 17)
 	stat_sum.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right_col.add_child(stat_sum)
 
@@ -454,10 +480,11 @@ func _build_forge() -> void:
 		if typeof(ev) == TYPE_DICTIONARY:
 			var ed: Dictionary = ev
 			var e_rid: String = str(ed.get("rarity", "common"))
+			var e_ilvl: int = max(1, int(ed.get("item_level", 1)))
 			var limit: int = DataDB.get_socket_limit(e_rid)
 			var scnt: int = (ed.get("socketed_runes", []) as Array).size()
-			slot_btn.text = " %s：[%s] %s（符文 %d/%d）" % [
-				slot_labels[slot_key], DataDB.get_rarity_display_name(e_rid), str(ed.get("name_zh", "")), scnt, limit
+			slot_btn.text = " %s：[Lv.%d %s] %s（符文 %d/%d）" % [
+				slot_labels[slot_key], e_ilvl, DataDB.get_rarity_display_name(e_rid), str(ed.get("name_zh", "")), scnt, limit
 			]
 			slot_btn.modulate = DataDB.get_rarity_color(e_rid).lightened(0.2)
 		else:
@@ -863,10 +890,10 @@ func _build_shop() -> void:
 
 
 func _build_talent_tree() -> void:
-	# ── 4 格戰鬥快捷技能配置（包含 crushing_blow 碎甲重擊） ──
+	# ── 嚴格上限 4 格主動技能配置（裝備專屬技能穿戴後可從下方選入） ──
 	var sk_header := Label.new()
-	sk_header.text = "【戰鬥快捷技能配置（先選槽位 1～4，再點下方技能替換／對調）】"
-	sk_header.add_theme_font_size_override("font_size", 22)
+	sk_header.text = "【出戰主動技能配置（嚴格上限 4 招；裝備專屬技穿戴後可選入，被動技由天賦樹點亮）】"
+	sk_header.add_theme_font_size_override("font_size", 21)
 	sk_header.modulate = Color(1.0, 0.90, 0.62)
 	body_container.add_child(sk_header)
 
@@ -1017,6 +1044,96 @@ func _build_talent_tree() -> void:
 		r_lbl.modulate = Color(1.0, 0.9, 0.45) if owned else Color(0.65, 0.65, 0.72)
 		r_lbl.add_theme_font_size_override("font_size", 19)
 		body_container.add_child(r_lbl)
+
+
+func _build_character_stats() -> void:
+	var u: Dictionary = GameState.build_player_combat_unit()
+	var lvl: int = int(GameState.player.get("level", 1))
+	var equip: Dictionary = GameState.player.get("equipment", {})
+	var weapon_var: Variant = equip.get("weapon", null)
+	var weapon_label: String = "徒手（預設暴率 3%）"
+	if typeof(weapon_var) == TYPE_DICTIONARY:
+		var wd: Dictionary = weapon_var
+		weapon_label = "[Lv.%d] %s（武器基礎暴率 %.0f%%）" % [
+			max(1, int(wd.get("item_level", 1))),
+			str(wd.get("name_zh", "武器")),
+			float(u.get("base_crit_chance", 0.03)) * 100.0
+		]
+
+	var core_card := PanelContainer.new()
+	core_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.45, 0.72, 0.96, 0.80), 0.80, 20, 14))
+	body_container.add_child(core_card)
+	var core_lbl := Label.new()
+	core_lbl.add_theme_font_size_override("font_size", 21)
+	core_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	core_lbl.text = (
+		"【基礎戰鬥屬性】\n"
+		+ "等級：Lv.%d（EXP %d / %d）｜目前武器：%s\n"
+		+ "生命上限：%d（目前 %d）｜魔力上限：%d（目前 %d）\n"
+		+ "攻擊：%d｜防禦：%d｜速度：%d\n"
+		+ "開戰護盾：+%d｜開戰額外 MP：+%d"
+	) % [
+		lvl, int(GameState.player.get("exp", 0)), GameState.get_exp_to_next_level(lvl), weapon_label,
+		int(u["max_hp"]), int(u["hp"]), int(u["max_mp"]), int(u["mp"]),
+		int(u["atk"]), int(u["def"]), int(u["speed"]),
+		int(u.get("first_turn_shield", 0)), int(u.get("start_mp_bonus", 0))
+	]
+	core_card.add_child(core_lbl)
+
+	var adv_card := PanelContainer.new()
+	adv_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(1.0, 0.82, 0.42, 0.80), 0.80, 20, 14))
+	body_container.add_child(adv_card)
+	var adv_lbl := Label.new()
+	adv_lbl.add_theme_font_size_override("font_size", 21)
+	adv_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	adv_lbl.text = (
+		"【進階戰鬥細節屬性】\n"
+		+ "總暴擊率：%.0f%%（武器基礎 %.0f%% ＋ 加成 %.0f%%，上限 85%%）｜對燃燒暴率 +%.0f%%\n"
+		+ "暴擊傷害倍率：%.0f%%（基礎 150%% ＋ 加成 %.0f%%）\n"
+		+ "閃避率：%.0f%%（上限 60%%）｜總傷害加成：+%.0f%%｜總減傷：%.0f%%\n"
+		+ "每回合回復：HP +%d ／ MP +%d\n"
+		+ "物理吸血：%.0f%%（物理傷害）｜元素吸血：%.0f%%（木水火土傷害）"
+	) % [
+		float(u.get("total_crit_chance", 0.03)) * 100.0,
+		float(u.get("base_crit_chance", 0.03)) * 100.0,
+		float(u.get("crit_chance_bonus", 0.0)) * 100.0,
+		float(u.get("crit_vs_burn_bonus", 0.0)) * 100.0,
+		float(u.get("total_crit_multiplier", 1.5)) * 100.0,
+		float(u.get("crit_multiplier_bonus", 0.0)) * 100.0,
+		float(u.get("dodge_chance", 0.0)) * 100.0,
+		float(u.get("damage_bonus_ratio", 0.0)) * 100.0,
+		float(u.get("damage_reduction_ratio", 0.0)) * 100.0,
+		int(u.get("hp_regen_per_turn", 0)),
+		int(u.get("mp_regen_per_turn", 0)),
+		float(u.get("physical_lifesteal", 0.0)) * 100.0,
+		float(u.get("elemental_lifesteal", 0.0)) * 100.0
+	]
+	adv_card.add_child(adv_lbl)
+
+	var res_d: Dictionary = u.get("resistances", {})
+	var res_card := PanelContainer.new()
+	res_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.56, 0.90, 0.72, 0.78), 0.80, 20, 14))
+	body_container.add_child(res_card)
+	var bar_names: PackedStringArray = []
+	for sid: String in GameState.get_combat_skill_bar():
+		bar_names.append(str(DataDB.get_skill(sid).get("name_zh", sid)))
+	var res_lbl := Label.new()
+	res_lbl.add_theme_font_size_override("font_size", 20)
+	res_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	res_lbl.text = (
+		"【元素抗性與出戰技能】\n"
+		+ "木抗：%.0f%%　｜　水抗：%.0f%%　｜　火抗：%.0f%%　｜　土抗：%.0f%%\n"
+		+ "目前出戰主動技能（%d / 4）：%s\n"
+		+ "（被動強化請至家園「天賦石碑」配置）"
+	) % [
+		float(res_d.get("wood", 0.0)) * 100.0,
+		float(res_d.get("water", 0.0)) * 100.0,
+		float(res_d.get("fire", 0.0)) * 100.0,
+		float(res_d.get("earth", 0.0)) * 100.0,
+		bar_names.size(),
+		"、".join(bar_names)
+	]
+	res_card.add_child(res_lbl)
 
 
 func _build_settings() -> void:

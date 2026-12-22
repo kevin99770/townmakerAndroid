@@ -32,6 +32,22 @@ var hero_unit: Dictionary = {}
 var floor_state: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var is_animating: bool = false
+var floor_turn_count: int = 0
+
+
+func _apply_floor_affix_to_hero(unit: Dictionary) -> void:
+	var affix: Dictionary = floor_state.get("floor_affix", {})
+	if affix.is_empty():
+		return
+	var mp_reg: int = int(affix.get("hero_mp_regen", 0))
+	if mp_reg > 0:
+		unit["mp_regen_per_turn"] = int(unit.get("mp_regen_per_turn", 0)) + mp_reg
+	var dodge_b: float = float(affix.get("hero_dodge_bonus", 0.0))
+	if dodge_b != 0.0:
+		unit["dodge_chance"] = clampf(float(unit.get("dodge_chance", 0.0)) + dodge_b, 0.0, float(DataDB.combat_balance.get("damage", {}).get("max_dodge_chance", 0.60)))
+	var cm_b: float = float(affix.get("global_crit_mult_bonus", 0.0))
+	if cm_b != 0.0:
+		unit["crit_multiplier_bonus"] = float(unit.get("crit_multiplier_bonus", 0.0)) + cm_b
 
 
 func _ready() -> void:
@@ -49,6 +65,8 @@ func _ready() -> void:
 
 	var is_fresh_floor: bool = _ensure_floor_loaded()
 	hero_unit = GameState.build_player_combat_unit()
+	_apply_floor_affix_to_hero(hero_unit)
+	floor_turn_count = 0
 	var relic_notice := ""
 	if not bool(floor_state.get("relics_applied", false)):
 		var relic_start: Dictionary = engine.apply_battle_start_relics(hero_unit)
@@ -69,6 +87,9 @@ func _ready() -> void:
 
 	_build_ui()
 	UIThemeHelperRef.apply_safe_margins(root_margin, 20, 14, 20, 14)
+	var affix: Dictionary = floor_state.get("floor_affix", {})
+	if not affix.is_empty():
+		status_label.text = "本層詞綴【%s】：%s" % [str(affix.get("name_zh", "")), str(affix.get("desc", ""))]
 	if not relic_notice.is_empty():
 		status_label.text += relic_notice
 	SceneRouter.transition_blocked.connect(_on_transition_blocked)
@@ -480,17 +501,24 @@ func _descend_to_next_floor() -> void:
 	is_animating = false
 	canvas.input_locked = false
 	GameState.sync_player_after_combat(hero_unit)
+	var keep_shield: int = int(hero_unit.get("shield", 0))
 	var next_floor: int = GameState.advance_realm_next_floor()
 	_ensure_floor_loaded()
+	hero_unit = GameState.build_player_combat_unit()
+	_apply_floor_affix_to_hero(hero_unit)
+	hero_unit["shield"] = keep_shield
+	floor_turn_count = 0
 	floor_state["relics_applied"] = true
-	floor_state["cached_start_shield"] = int(hero_unit.get("shield", 0))
+	floor_state["cached_start_shield"] = keep_shield
 	SaveManager.save_game()
 	AudioManager.play("door")
 	_refresh()
 	canvas.snap_camera_to_player()
 	var b_name: String = str(floor_state.get("biome", {}).get("name_zh", "秘境"))
-	status_label.text = "已進入第 %d 層【%s】！黃王×%d｜藍菁英×%d，小心迎戰！" % [
-		next_floor, b_name,
+	var af: Dictionary = floor_state.get("floor_affix", {})
+	var af_note: String = ("｜詞綴【%s】" % str(af.get("name_zh", ""))) if not af.is_empty() else ""
+	status_label.text = "已進入第 %d 層【%s】%s！黃王×%d｜藍菁英×%d" % [
+		next_floor, b_name, af_note,
 		int(floor_state.get("gold_boss_count", 0)),
 		int(floor_state.get("elite_count", 0))
 	]
@@ -785,10 +813,17 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 			status_label.text = "已開啟怪物情資：移動至相鄰格或用方向鍵即可開戰！"
 		return
 
-	if str(floor_state.get("tiles", {}).get("%d,%d" % [cell.x, cell.y], "wall")) == "wall":
+	var clicked_tile: String = str(floor_state.get("tiles", {}).get("%d,%d" % [cell.x, cell.y], "wall"))
+	if clicked_tile == "chasm":
+		canvas.add_tap_ripple(cell, Color(1.0, 0.48, 0.24))
+		AudioManager.play("error")
+		var haz_name: String = str(floor_state.get("biome", {}).get("hazard_name", "深淵"))
+		status_label.text = "此格為%s，無法通行。" % haz_name
+		return
+	if clicked_tile == "wall":
 		canvas.add_tap_ripple(cell, Color(1.0, 0.36, 0.32))
 		AudioManager.play("error")
-		status_label.text = "此格為牆壁，無法通行。"
+		status_label.text = "此格為障礙物，無法通行。"
 		return
 
 	if IsoGridRef.manhattan(player_cell, cell) == 1:
@@ -809,11 +844,11 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 	else:
 		canvas.add_tap_ripple(cell, Color(1.0, 0.40, 0.36))
 		AudioManager.play("error")
-		status_label.text = "無法到達該格（可能被怪物或牆壁阻擋）。"
+		status_label.text = "無法到達該格（可能被怪物、障礙或深淵阻擋）。"
 
 
 func _is_realm_cell_walkable(p: Vector2i) -> bool:
-	if str(floor_state.get("tiles", {}).get("%d,%d" % [p.x, p.y], "wall")) == "wall":
+	if str(floor_state.get("tiles", {}).get("%d,%d" % [p.x, p.y], "wall")) != "floor":
 		return false
 	return _find_alive_enemy_index(p) < 0
 
@@ -950,17 +985,26 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		var e: Dictionary = target_enemy
 		var ec_arr: Array = e.get("cell", [0, 0])
 		var ec := Vector2i(int(ec_arr[0]), int(ec_arr[1]))
-		var dmg_info: Dictionary = res.get("damage", {})
-		var dmg_amt: int = int(dmg_info.get("final_damage", 0))
-		var is_crit: bool = bool(dmg_info.get("is_crit", false))
-		var fx_elem: String = str(res.get("skill_element", "physical")) if str(action.get("type", "")) == "skill" else "physical"
-		AudioManager.play("crit" if is_crit else ("skill" if str(action.get("type", "")) == "skill" else "hit"))
-		if DisplayServer.get_name() != "headless" and vfx_layer != null:
-			var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
-			vfx_layer.spawn_hit_effect(e_px, fx_elem, is_crit, 0.96 if is_crit else 0.74)
-		var bonus_tag: String = " 追擊!" if res.has("bonus_vs_status_triggered") else ""
-		_spawn_cell_popup(ec, ("暴擊 -%d!%s" % [dmg_amt, bonus_tag]) if is_crit else ("-%d%s" % [dmg_amt, bonus_tag]), Color(1.0, 0.88, 0.30) if is_crit else Color(1.0, 0.95, 0.82), 27 if is_crit else 23)
-		msg = "對[%s]%s%s 造成 %d 傷害！" % [DataDB.get_element_display_name(str(e.get("empowered_element", "physical"))), str(e.get("name_zh", "")), bonus_tag, dmg_amt]
+		if bool(res.get("dodged", false)):
+			AudioManager.play("step")
+			_spawn_cell_popup(ec, "閃避!", Color(0.75, 0.96, 1.0), 25)
+			msg = "[%s]%s 閃避了你的攻擊！" % [DataDB.get_element_display_name(str(e.get("empowered_element", "physical"))), str(e.get("name_zh", ""))]
+		else:
+			var dmg_info: Dictionary = res.get("damage", {})
+			var dmg_amt: int = int(dmg_info.get("final_damage", 0))
+			var is_crit: bool = bool(dmg_info.get("is_crit", false))
+			var fx_elem: String = str(res.get("skill_element", "physical")) if str(action.get("type", "")) == "skill" else "physical"
+			AudioManager.play("crit" if is_crit else ("skill" if str(action.get("type", "")) == "skill" else "hit"))
+			if DisplayServer.get_name() != "headless" and vfx_layer != null:
+				var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+				vfx_layer.spawn_hit_effect(e_px, fx_elem, is_crit, 0.96 if is_crit else 0.74)
+			var bonus_tag: String = " 追擊!" if res.has("bonus_vs_status_triggered") else ""
+			_spawn_cell_popup(ec, ("暴擊 -%d!%s" % [dmg_amt, bonus_tag]) if is_crit else ("-%d%s" % [dmg_amt, bonus_tag]), Color(1.0, 0.88, 0.30) if is_crit else Color(1.0, 0.95, 0.82), 27 if is_crit else 23)
+			msg = "對[%s]%s%s 造成 %d 傷害！" % [DataDB.get_element_display_name(str(e.get("empowered_element", "physical"))), str(e.get("name_zh", "")), bonus_tag, dmg_amt]
+			if int(res.get("lifesteal_healed", 0)) > 0:
+				var ls_tag: String = "物吸" if str(res.get("lifesteal_type", "physical")) == "physical" else "元吸"
+				_spawn_cell_popup(_get_player_cell(), "%s +%d" % [ls_tag, int(res["lifesteal_healed"])], Color(0.98, 0.48, 0.62), 20)
+				msg += " %s+%d" % [ls_tag, int(res["lifesteal_healed"])]
 		if int(e.get("hp", 0)) <= 0:
 			var is_gold_boss: bool = (str(e.get("rarity_tier", "")) == "gold_boss")
 			if DisplayServer.get_name() != "headless":
@@ -982,11 +1026,12 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 			if rng.randf() < eq_chance:
 				var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
 				var force_rar: String = _roll_equipment_rarity_with_floor(str(e.get("min_rarity", "")))
-				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)), rng, force_rar)
+				var drop_ilvl: int = max(1, int(GameState.realm.get("floor_index", 1)) + (1 if is_gold_boss else 0))
+				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)), rng, force_rar, drop_ilvl)
 				GameState.add_realm_pending_equipment(rolled_eq)
 				var r_zh: String = DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common")))
-				loot_note = "＋[%s]%s" % [r_zh, str(rolled_eq.get("name_zh", ""))]
-				_spawn_cell_popup(ec, "★[%s]%s" % [r_zh, str(rolled_eq.get("name_zh", "")).left(5)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 22)
+				loot_note = "＋[Lv.%d %s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", ""))]
+				_spawn_cell_popup(ec, "★Lv.%d[%s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", "")).left(4)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 21)
 			var exp_mult: float = float(e.get("exp_mult", 1.0))
 			var exp_gain: int = max(1, int(round(float(int(e_def.get("base_exp", 18)) + _compute_env_total() * 2) * exp_mult)))
 			GameState.sync_player_after_combat(hero_unit)
@@ -995,6 +1040,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 			if bool(lv_res.get("leveled_up", false)):
 				var keep_shield: int = int(hero_unit.get("shield", 0))
 				hero_unit = GameState.build_player_combat_unit()
+				_apply_floor_affix_to_hero(hero_unit)
 				hero_unit["shield"] = keep_shield
 				AudioManager.play("level_up")
 				_spawn_cell_popup(_get_player_cell(), "升級 Lv.%d!" % int(lv_res["new_level"]), Color(1.0, 0.90, 0.32), 28)
@@ -1028,6 +1074,9 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		_spawn_cell_popup(_get_player_cell(), "防禦 +%dMP" % int(res.get("mp_recovered", 0)), Color(0.75, 0.88, 1.0), 21)
 		msg = "進入防禦架勢（MP +%d）" % int(res.get("mp_recovered", 0))
 
+	if int(res.get("regen_hp", 0)) > 0:
+		_spawn_cell_popup(_get_player_cell(), "回血 +%d" % int(res["regen_hp"]), Color(0.45, 0.98, 0.65), 19)
+
 	status_label.text = msg
 	await get_tree().create_timer(0.16 if DisplayServer.get_name() != "headless" else 0.01).timeout
 	if not is_inside_tree():
@@ -1053,12 +1102,16 @@ func _advance_enemies_turn_animated() -> void:
 		var dist: int = IsoGridRef.manhattan(e_cell, player_cell)
 		if dist == 1:
 			var eres: Dictionary = engine.execute_action(e, hero_unit, {"type": "attack"}, "realm")
-			if int(hero_unit.get("hp", 0)) <= 0:
+			if bool(eres.get("dodged", false)):
+				AudioManager.play("step")
+				_spawn_cell_popup(player_cell, "閃避!", Color(0.75, 0.96, 1.0), 23)
+				status_label.text += " ｜閃避反擊!"
+			elif int(hero_unit.get("hp", 0)) <= 0:
 				is_animating = false
 				AudioManager.play("defeat")
 				SceneRouter.exit_realm("death")
 				return
-			if not bool(eres.get("skipped_by_freeze", false)):
+			elif not bool(eres.get("skipped_by_freeze", false)):
 				var dmg_taken: int = int(eres.get("hit", {}).get("hp_damage", 0))
 				AudioManager.play("hit")
 				_spawn_cell_popup(player_cell, "-%d" % dmg_taken, Color(1.0, 0.45, 0.42))
@@ -1067,7 +1120,7 @@ func _advance_enemies_turn_animated() -> void:
 			for n: Vector2i in IsoGridRef.get_neighbors4(e_cell):
 				if not IsoGridRef.is_in_bounds(n, grid_size):
 					continue
-				if str(floor_state.get("tiles", {}).get("%d,%d" % [n.x, n.y], "wall")) == "wall":
+				if str(floor_state.get("tiles", {}).get("%d,%d" % [n.x, n.y], "wall")) != "floor":
 					continue
 				if n == player_cell or _find_alive_enemy_index(n) >= 0:
 					continue
@@ -1079,6 +1132,20 @@ func _advance_enemies_turn_animated() -> void:
 					})
 					e["cell"] = [n.x, n.y]
 					break
+
+	# 環境詞綴週期效果（例：灼熱地熱 scorching_ground 每 3 回合場上全員微幅灼傷）
+	floor_turn_count += 1
+	var af: Dictionary = floor_state.get("floor_affix", {})
+	var tick_every: int = int(af.get("tick_every_turns", 0))
+	var tick_dmg: int = int(af.get("tick_damage", 0))
+	if tick_every > 0 and tick_dmg > 0 and (floor_turn_count % tick_every) == 0:
+		hero_unit["hp"] = max(1, int(hero_unit.get("hp", 1)) - tick_dmg)
+		_spawn_cell_popup(player_cell, "地熱 -%d" % tick_dmg, Color(1.0, 0.56, 0.25), 20)
+		for e_var2: Variant in floor_state.get("enemies", []):
+			var ed2: Dictionary = e_var2
+			if bool(ed2.get("alive", true)):
+				ed2["hp"] = max(1, int(ed2.get("hp", 1)) - tick_dmg)
+		status_label.text += " ｜地熱灼傷 -%d" % tick_dmg
 
 	if not move_anims.is_empty():
 		var e_tw := create_tween()
@@ -1127,7 +1194,11 @@ func _refresh() -> void:
 	var cur_floor: int = int(GameState.realm.get("floor_index", 1))
 	var best_floor: int = max(cur_floor, int(GameState.player.get("best_realm_floor", 1)))
 	var biome: Dictionary = floor_state.get("biome", {})
-	title_label.text = "隨機秘境 第 %d 層 — %s（最高 %dF）" % [cur_floor, str(biome.get("name_zh", "秘境")), best_floor]
+	var layout_labels := {"bridges": "斷橋裂谷", "arena": "祭壇競技", "cavern": "有機洞窟", "labyrinth": "迴旋長廊", "cross": "十字深穴", "pillars": "遺跡柱陣"}
+	var layout_zh: String = str(layout_labels.get(str(floor_state.get("layout_style", "")), "未知地形"))
+	var af: Dictionary = floor_state.get("floor_affix", {})
+	var af_title: String = ("｜詞綴：%s" % str(af.get("name_zh", ""))) if not af.is_empty() else ""
+	title_label.text = "隨機秘境 %dF — %s・%s%s（最高 %dF）" % [cur_floor, str(biome.get("name_zh", "秘境")), layout_zh, af_title, best_floor]
 
 	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": []})
 	var snap: Dictionary = GameState.realm.get("env_snapshot", {})
@@ -1152,19 +1223,27 @@ func _refresh() -> void:
 	if dpad != null:
 		dpad.set_center_label("⚔" if _find_adjacent_enemy_index(_get_player_cell()) >= 0 else "盾")
 
+	var af_line: String = ("詞綴：%s\n" % str(af.get("desc", ""))) if not af.is_empty() else "詞綴：無特殊環境效果\n"
 	info_label.text = (
-		"護盾：%d｜稀有加成 +%.0f%%\n"
-		+ "本層怪：%d（★王%d / ◆菁%d）\n"
+		"護盾：%d｜暴 %.0f%%｜閃 %.0f%%\n"
+		+ "回血 +%d｜物吸 %.0f%%｜元吸 %.0f%%\n"
+		+ "%s"
+		+ "稀有 +%.0f%%｜怪 %d (★%d/◆%d)\n"
 		+ "環境：木%d 水%d 火%d 土%d\n"
 		+ "藥水：HP %d/%d｜MP %d/%d\n\n"
 		+ "【累積臨時背包】\n"
 		+ "材料：%s\n"
 		+ "新裝：%d 件\n\n"
-		+ "• 傳送門：深潛或 100% 撤離\n"
-		+ "• 主動撤退：70% 材料＋新裝\n"
-		+ "• 死亡：20% 材料、失新裝"
+		+ "• 傳送門：深潛或 100%% 撤離\n"
+		+ "• 主動撤退：70%% 材料＋新裝"
 	) % [
 		int(hero_unit.get("shield", 0)),
+		float(hero_unit.get("total_crit_chance", 0.05)) * 100.0,
+		float(hero_unit.get("dodge_chance", 0.0)) * 100.0,
+		int(hero_unit.get("hp_regen_per_turn", 0)),
+		float(hero_unit.get("physical_lifesteal", 0.0)) * 100.0,
+		float(hero_unit.get("elemental_lifesteal", 0.0)) * 100.0,
+		af_line,
 		float(floor_state.get("rarity_bonus", 0.0)) * 100.0,
 		alive_count, alive_gold, alive_elite,
 		int(snap.get("wood", 0)), int(snap.get("water", 0)),

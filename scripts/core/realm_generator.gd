@@ -46,6 +46,25 @@ func pick_biome(run_seed: int, floor_index: int) -> Dictionary:
 	return chosen
 
 
+func pick_floor_affix(run_seed: int, floor_index: int) -> Dictionary:
+	var pool: Array = realm_rules.get("floor_affixes", [])
+	if pool.is_empty():
+		return {}
+	var eligible: Array[Dictionary] = []
+	for a_var: Variant in pool:
+		var a: Dictionary = a_var
+		if floor_index >= int(a.get("min_floor", 1)):
+			eligible.append(a)
+	if eligible.is_empty():
+		return {}
+	var a_rng := RandomNumberGenerator.new()
+	a_rng.seed = int(run_seed) + floor_index * 3571
+	# 1F 有一半機率無詞綴（或單純環境增益），2F+ 必出現一層環境詞綴
+	if floor_index == 1 and a_rng.randf() < 0.35:
+		return {}
+	return (eligible[a_rng.randi_range(0, eligible.size() - 1)] as Dictionary).duplicate(true)
+
+
 func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -> Dictionary:
 	var safe_floor: int = max(1, floor_index)
 	var rng := RandomNumberGenerator.new()
@@ -55,7 +74,9 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 	var scale_cfg: Dictionary = realm_rules.get("floor_scaling", {})
 	var elite_cfg: Dictionary = realm_rules.get("elite_rules", {})
 	var biome: Dictionary = pick_biome(run_seed, safe_floor)
-	var layout_style: String = str(biome.get("layout", "pillars"))
+	var layout_pool: Array = biome.get("layouts", [str(biome.get("layout", "pillars"))])
+	var layout_style: String = str(layout_pool[rng.randi_range(0, layout_pool.size() - 1)]) if not layout_pool.is_empty() else "pillars"
+	var floor_affix: Dictionary = pick_floor_affix(run_seed, safe_floor)
 
 	var sz_arr: Array = map_cfg.get("default_size", [11, 11])
 	var base_w: int = int(sz_arr[0])
@@ -65,7 +86,7 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 	var size_bonus: int = int(floor(float(safe_floor - 1) / float(step_every)))
 	var width: int = min(max_sz, base_w + size_bonus)
 	var height: int = min(max_sz, base_h + size_bonus)
-	# 保持奇數尺寸讓十字/房間佈局對稱
+	# 保持奇數尺寸讓十字/橋樑/祭壇佈局對稱
 	if width % 2 == 0 and width < max_sz:
 		width += 1
 	if height % 2 == 0 and height < max_sz:
@@ -83,18 +104,17 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 	var start_cell := Vector2i(1, floori(height * 0.5))
 	var exit_cell := Vector2i(width - 2, floori(height * 0.5))
 
-	# 依地形主題繪製不同內部結構（仍確保起點→出口連通）
+	# 依地形結構雕刻深淵／橋樑／祭壇／洞穴／長廊並確保起點→出口連通
 	_carve_layout_obstacles(tiles, grid_size, start_cell, exit_cell, layout_style, rng)
 
-	# 蒐集可放置物件的地板格
+	# BFS 找出從起點真正可抵達的地板格，防止怪物或寶箱受困孤島
+	var reachable_set: Dictionary = _collect_reachable_floor(tiles, grid_size, start_cell)
 	var open_cells: Array[Vector2i] = []
-	for y in range(1, height - 1):
-		for x in range(1, width - 1):
-			var c := Vector2i(x, y)
-			if c == start_cell or c == exit_cell:
-				continue
-			if str(tiles.get("%d,%d" % [c.x, c.y], "wall")) == "floor":
-				open_cells.append(c)
+	for key_var: Variant in reachable_set.keys():
+		var c: Vector2i = reachable_set[key_var]
+		if c == start_cell or c == exit_cell:
+			continue
+		open_cells.append(c)
 	_shuffle(open_cells, rng)
 
 	# 依層數篩選非 Boss 怪物池，並讓高層更容易出現進階怪與主題屬性怪
@@ -108,7 +128,6 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		var e_tier: int = int(e_def.get("tier", 1))
 		if e_tier <= max_tier:
 			candidate_ids.append(str(eid_var))
-			# 主題偏好屬性與當前適齡高階怪稍微提高抽籤權重
 			if preferred_elems.has(str(e_def.get("element", ""))):
 				candidate_ids.append(str(eid_var))
 			if safe_floor >= 3 and e_tier >= 2:
@@ -144,9 +163,10 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 	)
 	var hp_floor_mult: float = 1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_hp_per_floor", 0.18))
 	var atk_floor_mult: float = 1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_atk_per_floor", 0.12))
-	var def_floor_mult: float = 1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_def_per_floor", 0.08))
+	var def_floor_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_def_per_floor", 0.08))) * float(floor_affix.get("enemy_def_mult", 1.0))
+	var affix_drop_mult: float = float(floor_affix.get("drop_mult", 1.0))
+	var affix_crit_mult_bonus: float = float(floor_affix.get("global_crit_mult_bonus", 0.0))
 
-	# 將小黃王優先放在偏靠近後半場（離起點較遠）的開闊格，營造層底首領感
 	var enemies: Array[Dictionary] = []
 	for i in range(enemy_count):
 		var c: Vector2i = open_cells.pop_back()
@@ -154,7 +174,6 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		var base_def: Dictionary = enemies_by_id[eid]
 		var instance: Dictionary = env_calc.empower_enemy(base_def, env_snapshot, rng)
 
-		# 套用秘境層數強度倍率
 		instance["max_hp"] = max(1, int(round(float(instance.get("max_hp", 40)) * hp_floor_mult)))
 		instance["hp"] = int(instance["max_hp"])
 		instance["atk"] = max(1, int(round(float(instance.get("atk", 10)) * atk_floor_mult)))
@@ -162,7 +181,8 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		instance["floor_index"] = safe_floor
 		instance["rarity_tier"] = "normal"
 		instance["affix_names"] = []
-		instance["drop_mult"] = 1.0 + float(safe_floor - 1) * 0.12
+		instance["crit_multiplier_bonus"] = float(instance.get("crit_multiplier_bonus", 0.0)) + affix_crit_mult_bonus
+		instance["drop_mult"] = (1.0 + float(safe_floor - 1) * 0.12) * affix_drop_mult
 		instance["exp_mult"] = 1.0 + float(safe_floor - 1) * 0.20
 		instance["equip_chance"] = minf(
 			float(scale_cfg.get("max_equip_drop_chance", 0.72)),
@@ -172,7 +192,6 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 
 		if i < gold_boss_count:
 			_apply_rarity_tier(instance, "gold_boss", 2, rng)
-			# 把小黃王放得遠離起點
 			c = _pick_far_cell(c, open_cells, start_cell, exit_cell)
 		elif rng.randf() < elite_chance or (safe_floor >= 2 and i == gold_boss_count):
 			_apply_rarity_tier(instance, "elite", 1, rng)
@@ -182,10 +201,11 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		instance["alive"] = true
 		enemies.append(instance)
 
-	# 寶箱隨層數增加數量與獎勵倍率
+	# 寶箱隨層數與環境詞綴（treasure_surge）增加數量與獎勵倍率
 	var min_ch: int = int(map_cfg.get("min_chests", 1))
 	var max_ch: int = min(int(scale_cfg.get("max_chests_cap", 4)), int(map_cfg.get("max_chests", 2)) + int(floor(float(safe_floor - 1) * 0.5)))
-	var chest_count: int = min(open_cells.size(), rng.randi_range(min_ch, max(min_ch, max_ch)))
+	var extra_ch: int = int(floor_affix.get("extra_chests", 0))
+	var chest_count: int = min(open_cells.size(), rng.randi_range(min_ch, max(min_ch, max_ch)) + extra_ch)
 	var ch_mult: float = 1.0 + float(safe_floor - 1) * float(scale_cfg.get("chest_material_per_floor", 0.25))
 	var chests: Array[Dictionary] = []
 	for i in range(chest_count):
@@ -201,7 +221,7 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 			}
 		})
 
-	var total_rarity_bonus: float = env_calc.get_rarity_bonus(env_snapshot) + float(safe_floor - 1) * float(scale_cfg.get("rarity_bonus_per_floor", 0.12))
+	var total_rarity_bonus: float = env_calc.get_rarity_bonus(env_snapshot) + float(safe_floor - 1) * float(scale_cfg.get("rarity_bonus_per_floor", 0.12)) + float(floor_affix.get("rarity_bonus", 0.0))
 	var elite_cnt: int = 0
 	for e: Dictionary in enemies:
 		if str(e.get("rarity_tier", "normal")) == "elite":
@@ -211,6 +231,8 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		"seed": run_seed,
 		"floor_index": safe_floor,
 		"biome": biome,
+		"layout_style": layout_style,
+		"floor_affix": floor_affix,
 		"grid_size": [width, height],
 		"tiles": tiles,
 		"start_cell": [start_cell.x, start_cell.y],
@@ -277,6 +299,29 @@ func _pick_far_cell(current: Vector2i, pool: Array[Vector2i], start_cell: Vector
 	return current
 
 
+func _is_floor_tile(tiles: Dictionary, p: Vector2i) -> bool:
+	return str(tiles.get("%d,%d" % [p.x, p.y], "wall")) == "floor"
+
+
+func _collect_reachable_floor(tiles: Dictionary, grid_size: Vector2i, start_cell: Vector2i) -> Dictionary:
+	var visited: Dictionary = {}
+	var queue: Array[Vector2i] = [start_cell]
+	visited["%d,%d" % [start_cell.x, start_cell.y]] = start_cell
+	var head: int = 0
+	while head < queue.size():
+		var cur: Vector2i = queue[head]
+		head += 1
+		for n: Vector2i in IsoGridRef.get_neighbors4(cur):
+			if not IsoGridRef.is_in_bounds(n, grid_size):
+				continue
+			var k := "%d,%d" % [n.x, n.y]
+			if visited.has(k) or not _is_floor_tile(tiles, n):
+				continue
+			visited[k] = n
+			queue.append(n)
+	return visited
+
+
 func _carve_layout_obstacles(
 	tiles: Dictionary,
 	grid_size: Vector2i,
@@ -287,77 +332,116 @@ func _carve_layout_obstacles(
 ) -> void:
 	var width: int = grid_size.x
 	var height: int = grid_size.y
-	var desired: Array[Vector2i] = []
+	var cx: int = floori(width * 0.5)
+	var cy: int = floori(height * 0.5)
 
 	match layout_style:
-		"corridors":
-			# 交錯直牆走廊，節奏緊湊
-			var col1: int = int(width * 0.35)
-			var col2: int = int(width * 0.65)
+		"bridges":
+			# 中央裂谷／熔岩河／冰河分隔兩岸，僅保留 1～2 座窄橋連通！
+			var river_cols: Array[int] = [cx - 1, cx]
+			if width >= 13:
+				river_cols = [cx - 1, cx, cx + 1]
+			var bridge_y1: int = rng.randi_range(2, max(2, cy - 1))
+			var bridge_y2: int = rng.randi_range(min(height - 3, cy + 1), height - 3)
+			for y in range(1, height - 1):
+				for x: int in river_cols:
+					if y == bridge_y1 or y == bridge_y2:
+						continue
+					tiles["%d,%d" % [x, y]] = "chasm"
+			# 兩岸角落點綴主題柱體
+			for c: Vector2i in [Vector2i(2, 2), Vector2i(2, height - 3), Vector2i(width - 3, 2), Vector2i(width - 3, height - 3)]:
+				if IsoGridRef.manhattan(c, start_cell) > 1 and IsoGridRef.manhattan(c, exit_cell) > 1:
+					tiles["%d,%d" % [c.x, c.y]] = "wall"
+
+		"arena":
+			# 八角形祭壇競技場：四角化為深淵／岩漿池，中心留空開戰並對稱豎立 4 根主題石柱
+			for y in range(1, height - 1):
+				for x in range(1, width - 1):
+					var corner_dist: int = mini(x, width - 1 - x) + mini(y, height - 1 - y)
+					var c := Vector2i(x, y)
+					if corner_dist <= 2 and IsoGridRef.manhattan(c, start_cell) > 1 and IsoGridRef.manhattan(c, exit_cell) > 1:
+						tiles["%d,%d" % [x, y]] = "chasm"
+			for off: Vector2i in [Vector2i(-2, -2), Vector2i(2, -2), Vector2i(-2, 2), Vector2i(2, 2)]:
+				var pc := Vector2i(cx + off.x, cy + off.y)
+				if IsoGridRef.is_in_bounds(pc, grid_size) and IsoGridRef.manhattan(pc, start_cell) > 1 and IsoGridRef.manhattan(pc, exit_cell) > 1:
+					tiles["%d,%d" % [pc.x, pc.y]] = "wall"
+
+		"cavern":
+			# 不規則洞穴：外圈隨機侵蝕為深淵／沼澤／虛空，形成有機洞窟輪廓
+			for y in range(1, height - 1):
+				for x in range(1, width - 1):
+					var is_outer_ring: bool = (x == 1 or y == 1 or x == width - 2 or y == height - 2)
+					var c := Vector2i(x, y)
+					if is_outer_ring and IsoGridRef.manhattan(c, start_cell) > 1 and IsoGridRef.manhattan(c, exit_cell) > 1 and rng.randf() < 0.55:
+						tiles["%d,%d" % [x, y]] = "chasm"
+			# 內部隨機開鑿幾小塊岩塊＋裂溝
+			for _k in range(rng.randi_range(6, 11)):
+				var rx: int = rng.randi_range(2, width - 3)
+				var ry: int = rng.randi_range(2, height - 3)
+				var rc := Vector2i(rx, ry)
+				if IsoGridRef.manhattan(rc, start_cell) <= 1 or IsoGridRef.manhattan(rc, exit_cell) <= 1:
+					continue
+				var key := "%d,%d" % [rx, ry]
+				tiles[key] = "chasm" if rng.randf() < 0.35 else "wall"
+				if IsoGridRef.find_path(start_cell, exit_cell, grid_size, func(p: Vector2i) -> bool: return _is_floor_tile(tiles, p)).is_empty():
+					tiles[key] = "floor"
+
+		"labyrinth":
+			# 迴旋長廊：交錯直牆搭配少量深淵凹槽，節奏緊湊
+			var col1: int = max(3, int(width * 0.33))
+			var col2: int = min(width - 4, int(width * 0.67))
+			var gap1: int = 2 if rng.randf() < 0.5 else height - 3
+			var gap2: int = height - 3 if gap1 == 2 else 2
 			for y in range(2, height - 2):
-				if y != 2 and y != height - 4:
-					desired.append(Vector2i(col1, y))
-				if y != 3 and y != height - 3:
-					desired.append(Vector2i(col2, y))
-		"rooms":
-			# 四角對稱厚柱營造石室廳堂感
-			var rx1: int = 3
-			var rx2: int = width - 4
-			var ry1: int = 3
-			var ry2: int = height - 4
-			for c: Vector2i in [
-				Vector2i(rx1, ry1), Vector2i(rx1 + 1, ry1),
-				Vector2i(rx2, ry1), Vector2i(rx2 - 1, ry1),
-				Vector2i(rx1, ry2), Vector2i(rx1 + 1, ry2),
-				Vector2i(rx2, ry2), Vector2i(rx2 - 1, ry2)
-			]:
-				desired.append(c)
+				if y != gap1 and y != cy:
+					tiles["%d,%d" % [col1, y]] = "wall"
+				if y != gap2:
+					tiles["%d,%d" % [col2, y]] = "wall"
+			# 邊角點綴裂隙
+			tiles["%d,%d" % [1, 1]] = "chasm"
+			tiles["%d,%d" % [width - 2, height - 2]] = "chasm"
+			tiles["%d,%d" % [1, height - 2]] = "chasm"
+			tiles["%d,%d" % [width - 2, 1]] = "chasm"
+
 		"cross":
-			# 中央十字祭壇石柱
-			var cx: int = floori(width * 0.5)
-			var cy: int = floori(height * 0.5)
-			for off: Vector2i in [
-				Vector2i(-2, -2), Vector2i(2, -2), Vector2i(-2, 2), Vector2i(2, 2),
-				Vector2i(0, -2), Vector2i(0, 2)
+			# 中央十字祭壇＋四角裂隙
+			for c: Vector2i in [
+				Vector2i(1, 1), Vector2i(2, 1), Vector2i(1, 2),
+				Vector2i(width - 2, 1), Vector2i(width - 3, 1), Vector2i(width - 2, 2),
+				Vector2i(1, height - 2), Vector2i(2, height - 2), Vector2i(1, height - 3),
+				Vector2i(width - 2, height - 2), Vector2i(width - 3, height - 2), Vector2i(width - 2, height - 3)
 			]:
-				desired.append(Vector2i(cx + off.x, cy + off.y))
+				if IsoGridRef.manhattan(c, start_cell) > 1 and IsoGridRef.manhattan(c, exit_cell) > 1:
+					tiles["%d,%d" % [c.x, c.y]] = "chasm"
+			for off: Vector2i in [Vector2i(-2, -2), Vector2i(2, -2), Vector2i(-2, 2), Vector2i(2, 2), Vector2i(0, -2), Vector2i(0, 2)]:
+				var pc := Vector2i(cx + off.x, cy + off.y)
+				if IsoGridRef.is_in_bounds(pc, grid_size) and IsoGridRef.manhattan(pc, start_cell) > 1 and IsoGridRef.manhattan(pc, exit_cell) > 1:
+					tiles["%d,%d" % [pc.x, pc.y]] = "wall"
 
-	# 套用主題結構牆（逐格確認連通）
-	for c: Vector2i in desired:
-		if c.x <= 1 or c.y <= 1 or c.x >= width - 2 or c.y >= height - 2:
-			continue
-		if IsoGridRef.manhattan(c, start_cell) <= 1 or IsoGridRef.manhattan(c, exit_cell) <= 1:
-			continue
-		var key := "%d,%d" % [c.x, c.y]
-		tiles[key] = "wall"
-		if IsoGridRef.find_path(start_cell, exit_cell, grid_size, func(p: Vector2i) -> bool: return str(tiles.get("%d,%d" % [p.x, p.y], "wall")) != "wall").is_empty():
-			tiles[key] = "floor"
+		_:
+			# 強化柱陣＋少量水窪／裂縫
+			for y in range(2, height - 2):
+				for x in range(2, width - 2):
+					if x % 2 == 0 and y % 2 == 0 and rng.randf() < 0.55:
+						var c := Vector2i(x, y)
+						if IsoGridRef.manhattan(c, start_cell) > 1 and IsoGridRef.manhattan(c, exit_cell) > 1:
+							var key := "%d,%d" % [x, y]
+							tiles[key] = "chasm" if rng.randf() < 0.3 else "wall"
+							if IsoGridRef.find_path(start_cell, exit_cell, grid_size, func(p: Vector2i) -> bool: return _is_floor_tile(tiles, p)).is_empty():
+								tiles[key] = "floor"
 
-	# 再隨機補幾根掩體石柱增加變化
-	var pillar_candidates: Array[Vector2i] = []
-	for y in range(2, height - 2):
-		for x in range(2, width - 2):
-			var c := Vector2i(x, y)
-			if str(tiles.get("%d,%d" % [x, y], "wall")) != "floor":
-				continue
-			if IsoGridRef.manhattan(c, start_cell) <= 1 or IsoGridRef.manhattan(c, exit_cell) <= 1:
-				continue
-			pillar_candidates.append(c)
-
-	var extra_pillars: int = rng.randi_range(5, 9) if layout_style == "pillars" else rng.randi_range(2, 5)
-	var placed: int = 0
-	var attempts: int = 0
-	while placed < extra_pillars and attempts < 36 and not pillar_candidates.is_empty():
-		attempts += 1
-		var idx: int = rng.randi_range(0, pillar_candidates.size() - 1)
-		var cell: Vector2i = pillar_candidates[idx]
-		pillar_candidates.remove_at(idx)
-		var key := "%d,%d" % [cell.x, cell.y]
-		tiles[key] = "wall"
-		if IsoGridRef.find_path(start_cell, exit_cell, grid_size, func(p: Vector2i) -> bool: return str(tiles.get("%d,%d" % [p.x, p.y], "wall")) != "wall").is_empty():
-			tiles[key] = "floor"
-		else:
-			placed += 1
+	# 確保起點與出口必為地板，且兩點之間至少有一條連通路徑
+	tiles["%d,%d" % [start_cell.x, start_cell.y]] = "floor"
+	tiles["%d,%d" % [exit_cell.x, exit_cell.y]] = "floor"
+	if IsoGridRef.find_path(start_cell, exit_cell, grid_size, func(p: Vector2i) -> bool: return _is_floor_tile(tiles, p)).is_empty():
+		var px: int = start_cell.x
+		var py: int = start_cell.y
+		while px != exit_cell.x:
+			tiles["%d,%d" % [px, py]] = "floor"
+			px += 1 if exit_cell.x > px else -1
+		while py != exit_cell.y:
+			tiles["%d,%d" % [px, py]] = "floor"
+			py += 1 if exit_cell.y > py else -1
 
 
 func _shuffle(arr: Array[Vector2i], rng: RandomNumberGenerator) -> void:

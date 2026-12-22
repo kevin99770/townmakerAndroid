@@ -137,7 +137,7 @@ func _run_all() -> void:
 
 	_assert_eq((data_db.affixes_data.get("equipment_bases", []) as Array).size(), 11, "裝備底材應為 11 件")
 	_assert_eq((data_db.affixes_data.get("uniques", []) as Array).size(), 6, "傳說裝備應為 6 件")
-	_assert_eq((data_db.affixes_data.get("affixes", []) as Array).size(), 14, "裝備詞綴池應為 14 種")
+	_assert_eq((data_db.affixes_data.get("affixes", []) as Array).size(), 19, "裝備詞綴池應為 19 種（含閃避／回血／物吸／元吸／暴傷）")
 	_assert_eq(data_db.skills_by_id.size(), 9, "技能總數應為 9 招（5 基礎＋4 裝備專屬）")
 
 	for eq_icon_name: String in [
@@ -147,15 +147,22 @@ func _run_all() -> void:
 		var eq_tex: Texture2D = load("res://assets/icons/%s.png" % eq_icon_name)
 		_assert_true(eq_tex != null, "裝備圖示 %s.png 應可載入" % eq_icon_name)
 
-	# 裝備專屬技能解鎖與戰鬥技能列測試
+	# 裝備專屬技能解鎖與嚴格 4 主動技能槽測試（v0.8.0）
 	game_state.reset_new_game()
 	_assert_true(not game_state.is_skill_unlocked("solar_burst"), "未穿戴熾焰大劍時不應解鎖烈陽爆裂")
 	game_state.player["equipment"]["weapon"] = {"item_id": "flame_greatsword", "name_zh": "熾焰大劍", "rarity": "rare", "affixes": []}
 	game_state.player["equipment"]["armor"] = {"item_id": "sylvan_robe", "name_zh": "森語法袍", "rarity": "rare", "affixes": []}
 	_assert_true(game_state.is_skill_unlocked("solar_burst"), "穿戴熾焰大劍應解鎖烈陽爆裂")
 	_assert_true(game_state.is_skill_unlocked("emerald_bloom"), "穿戴森語法袍應解鎖翡翠生機")
-	var bar: Array[String] = game_state.get_combat_skill_bar()
-	_assert_true(bar.has("solar_burst") and bar.has("emerald_bloom"), "戰鬥技能列應自動納入穿戴裝備賦予的專屬技能")
+	var bar_default: Array[String] = game_state.get_combat_skill_bar()
+	_assert_eq(bar_default.size(), 4, "戰鬥主動技能列必須嚴格上限 4 招")
+	_assert_true(game_state.set_active_skill_slot(0, "solar_burst"), "穿戴熾焰大劍後應可手動將烈陽爆裂排入槽 1")
+	_assert_true(game_state.set_active_skill_slot(1, "emerald_bloom"), "穿戴森語法袍後應可手動將翡翠生機排入槽 2")
+	var bar_custom: Array[String] = game_state.get_combat_skill_bar()
+	_assert_eq(bar_custom.size(), 4, "選入裝備技能後戰鬥技能列仍須嚴格上限 4 招")
+	_assert_true(bar_custom.has("solar_burst") and bar_custom.has("emerald_bloom"), "手動配置後的技能列應包含烈陽爆裂與翡翠生機")
+	_assert_true(game_state.unequip_to_inventory("weapon"), "非戰鬥應可卸下武器")
+	_assert_true(not game_state.get_combat_skill_bar().has("solar_burst"), "卸下熾焰大劍後應自動清出已失效的烈陽爆裂")
 
 	# CombatEngine 狀態追擊增傷 (solar_burst) 與治療護盾技 (emerald_bloom) 測試
 	var CombatEngineRef: GDScript = load("res://scripts/core/combat_engine.gd")
@@ -176,11 +183,12 @@ func _run_all() -> void:
 	var vfx_scr: Script = load("res://scripts/ui/combat_vfx.gd")
 	_assert_true(vfx_scr != null, "CombatVFX 腳本應可正確載入")
 
-	# 9. v0.7.0 D3 式多層秘境、地形主題輪替、藍光菁英／小黃王、掉落倍率與 IsoDPad
+	# 9. v0.7.0 / v0.8.0 多層秘境、地形主題輪替、藍光菁英／小黃王、掉落倍率與 IsoDPad
 	var dpad_scr: Script = load("res://scripts/ui/iso_dpad.gd")
 	_assert_true(dpad_scr != null, "IsoDPad 虛擬方向鍵腳本應可正確載入")
-	_assert_eq(int(data_db.realm_rules.get("schema_version", 0)), 2, "realm_rules.json schema_version 應升級為 2")
+	_assert_eq(int(data_db.realm_rules.get("schema_version", 0)), 3, "realm_rules.json schema_version 應升級為 3")
 	_assert_eq((data_db.realm_rules.get("biomes", []) as Array).size(), 5, "應定義 5 個秘境地形主題")
+	_assert_eq((data_db.realm_rules.get("floor_affixes", []) as Array).size(), 5, "應定義 5 個秘境環境詞綴")
 
 	var RealmGenRef: GDScript = load("res://scripts/core/realm_generator.gd")
 	var IsoGridRef: GDScript = load("res://scripts/world/iso_grid.gd")
@@ -195,12 +203,14 @@ func _run_all() -> void:
 		var biome_d: Dictionary = fst.get("biome", {})
 		var bid: String = str(biome_d.get("id", ""))
 		_assert_true(not bid.is_empty(), "第 %d 層應有合法地形主題 ID" % fl)
+		_assert_true(fst.has("layout_style") and fst.has("floor_affix"), "第 %d 層應回傳 layout_style 與 floor_affix" % fl)
 		if fl > 1:
 			_assert_true(bid != prev_biome_id, "第 %d 層地形主題 (%s) 不應與前一層重複 (%s)" % [fl, bid, prev_biome_id])
 		prev_biome_id = bid
 		_assert_true(fst.has("elite_count") and fst.has("gold_boss_count"), "第 %d 層應回傳 elite_count 與 gold_boss_count" % fl)
 		if fl >= 2:
 			_assert_true(int(fst.get("gold_boss_count", 0)) >= 1, "第 %d 層（2F+）應必出至少 1 隻金色小黃王" % fl)
+			_assert_true(not (fst.get("floor_affix", {}) as Dictionary).is_empty(), "第 %d 層（2F+）應必有環境詞綴" % fl)
 		var gs_arr: Array = fst.get("grid_size", [11, 11])
 		var st_arr: Array = fst.get("start_cell", [1, 5])
 		var ex_arr: Array = fst.get("exit_cell", [9, 5])
@@ -209,13 +219,15 @@ func _run_all() -> void:
 			Vector2i(int(st_arr[0]), int(st_arr[1])),
 			Vector2i(int(ex_arr[0]), int(ex_arr[1])),
 			Vector2i(int(gs_arr[0]), int(gs_arr[1])),
-			func(p: Vector2i) -> bool: return str(tiles_d.get("%d,%d" % [p.x, p.y], "wall")) != "wall"
+			func(p: Vector2i) -> bool: return str(tiles_d.get("%d,%d" % [p.x, p.y], "wall")) == "floor"
 		)
-		_assert_true(not path_check.is_empty(), "第 %d 層起點到傳送門必須連通" % fl)
+		_assert_true(not path_check.is_empty(), "第 %d 層起點到傳送門必須連通（僅限 floor 通行）" % fl)
 		var e_list: Array = fst.get("enemies", [])
 		var hp_sum: float = 0.0
 		for e_v: Variant in e_list:
 			var ed: Dictionary = e_v
+			var ec_arr: Array = ed.get("cell", [0, 0])
+			_assert_eq(str(tiles_d.get("%d,%d" % [int(ec_arr[0]), int(ec_arr[1])], "wall")), "floor", "第 %d 層怪物必須生成在可通行 floor 上" % fl)
 			hp_sum += float(ed.get("max_hp", 0))
 			if str(ed.get("rarity_tier", "")) == "gold_boss":
 				_assert_eq(float(ed.get("equip_chance", 0.0)), 1.0, "小黃王應 100%% 必掉裝備")
@@ -255,6 +267,61 @@ func _run_all() -> void:
 	_assert_true((game_state.realm.get("floor_state", {}) as Dictionary).is_empty(), "進入下一層時舊 floor_state 應清空")
 	_assert_eq(int(game_state.realm.get("pending_loot", {}).get("materials", {}).get("gold", 0)), 55, "進入下一層應保留累積金幣")
 	_assert_eq((game_state.realm.get("pending_loot", {}).get("equipment", []) as Array).size(), 1, "進入下一層應保留累積新裝備")
+
+	# 10. v0.8.0 細節屬性（閃避／回血／物吸／元吸）、武器基礎暴率、裝備等級化與 req_level 限制
+	var LootGenRef: GDScript = load("res://scripts/core/loot_generator.gd")
+	var lg_v8: RefCounted = LootGenRef.new(data_db.affixes_data)
+	var lg_rng := RandomNumberGenerator.new()
+	lg_rng.seed = 2026
+	var w_lv1: Dictionary = lg_v8.generate_equipment("element_blade", 0.0, lg_rng, "common", 1)
+	var w_lv10: Dictionary = lg_v8.generate_equipment("element_blade", 0.0, lg_rng, "common", 10)
+	_assert_eq(int(w_lv1.get("item_level", 0)), 1, "Lv.1 裝備 item_level 應為 1")
+	_assert_eq(int(w_lv10.get("req_level", 0)), 10, "Lv.10 裝備 req_level 應為 10")
+	_assert_true(int(w_lv10["base_stats"]["atk"]) > int(w_lv1["base_stats"]["atk"]), "Lv.10 裝備基礎攻擊應高於 Lv.1")
+	_assert_eq(float(w_lv1["base_stats"]["base_crit_chance"]), 0.09, "符文長劍基礎暴率應為 9%")
+
+	game_state.reset_new_game()
+	game_state.player["equipment"]["weapon"] = null
+	var unarmed_u: Dictionary = game_state.build_player_combat_unit()
+	_assert_eq(float(unarmed_u["base_crit_chance"]), 0.03, "徒手基礎暴率應為 3%")
+	game_state.player["equipment"]["weapon"] = {"item_id": "frost_spear", "name_zh": "霜潮長槍", "rarity": "common", "item_level": 1, "req_level": 1, "affixes": []}
+	var spear_u: Dictionary = game_state.build_player_combat_unit()
+	_assert_eq(float(spear_u["base_crit_chance"]), 0.12, "霜潮長槍基礎暴率應為 12%")
+
+	# 等級使用限制檢查
+	game_state.player["inventory_equipment"] = [w_lv10]
+	_assert_true(not game_state.can_equip_item(w_lv10), "Lv.1 角色不可裝備需求 Lv.10 裝備")
+	_assert_true(not game_state.equip_from_inventory(0), "Lv.1 角色呼叫 equip_from_inventory 應拒絕裝備高等武器")
+	game_state.player["level"] = 10
+	_assert_true(game_state.can_equip_item(w_lv10), "Lv.10 角色應可裝備需求 Lv.10 裝備")
+	_assert_true(game_state.equip_from_inventory(0), "Lv.10 角色應可成功裝備 Lv.10 武器")
+
+	# CombatEngine 閃避、物吸 vs 元吸、回合回血測試
+	var rng_ls := RandomNumberGenerator.new()
+	rng_ls.seed = 7
+	var eng_ls: RefCounted = CombatEngineRef.new(data_db.elements_raw, data_db.statuses_by_id, data_db.combat_balance, data_db.skills_by_id, data_db.items_by_id, rng_ls)
+	var ls_hero := {"hp": 50, "max_hp": 120, "mp": 60, "max_mp": 60, "atk": 40, "def": 5, "speed": 10, "base_crit_chance": 0.0, "physical_lifesteal": 0.25, "elemental_lifesteal": 0.50, "hp_regen_per_turn": 7, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var dummy_e := {"hp": 300, "max_hp": 300, "atk": 10, "def": 0, "element": "physical", "resistances": {}, "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var phys_res: Dictionary = eng_ls.execute_action(ls_hero, dummy_e, {"type": "attack"}, "tower")
+	_assert_eq(str(phys_res.get("lifesteal_type", "")), "physical", "物理普攻應觸發物理吸血")
+	_assert_eq(int(phys_res.get("lifesteal_healed", 0)), 10, "40 傷害 × 25% 物吸應回 10 HP")
+	_assert_eq(int(phys_res.get("regen_hp", 0)), 7, "回合結束應回復 7 HP")
+
+	ls_hero["hp"] = 50
+	var elem_res: Dictionary = eng_ls.execute_action(ls_hero, dummy_e, {"type": "skill", "skill_id": "ember_slash"}, "tower")
+	_assert_eq(str(elem_res.get("lifesteal_type", "")), "elemental", "火屬性技能應觸發元素吸血")
+	_assert_true(int(elem_res.get("lifesteal_healed", 0)) >= 20, "元素技能 50% 元吸應大幅回血")
+
+	var dodge_target := {"hp": 100, "max_hp": 100, "def": 0, "dodge_chance": 1.0, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	# 注意引擎內部對閃避上限 60%，測試 100 次應能觀察到閃避發生
+	var saw_dodge: bool = false
+	for _di in range(40):
+		var dr_res: Dictionary = eng_ls.execute_action(ls_hero, dodge_target, {"type": "attack"}, "tower")
+		if bool(dr_res.get("dodged", false)):
+			saw_dodge = true
+			_assert_eq(int(dr_res["damage"]["final_damage"]), 0, "閃避成功時傷害應為 0")
+			break
+	_assert_true(saw_dodge, "閃避率上限 60% 下 40 次攻擊內應至少閃避一次")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

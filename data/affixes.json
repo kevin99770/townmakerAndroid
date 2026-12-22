@@ -1,6 +1,12 @@
 {
-  "schema_version": 1,
-  "description": "D2 式隨機詞綴裝備稀有度、詞綴池與傳說範本（共 11 底材、14 詞綴、6 傳說）",
+  "schema_version": 2,
+  "description": "D2 式隨機詞綴裝備稀有度、等級成長、武器基礎暴率、詞綴池與傳說範本（共 11 底材、19 詞綴、6 傳說）",
+  "level_scaling": {
+    "base_stat_per_level": 0.10,
+    "affix_scale_per_level": 0.05,
+    "sell_value_per_level": 4,
+    "max_item_level": 30
+  },
   "rarities": [
     { "id": "common", "name_zh": "普通", "color_hex": "#ECEFF1", "min_affixes": 0, "max_affixes": 0, "base_weight": 48, "sell_value": 12 },
     { "id": "magic", "name_zh": "魔法", "color_hex": "#64B5F6", "min_affixes": 1, "max_affixes": 2, "base_weight": 34, "sell_value": 30 },
@@ -8,10 +14,10 @@
     { "id": "unique", "name_zh": "傳說", "color_hex": "#FF8A65", "min_affixes": 3, "max_affixes": 4, "base_weight": 4, "sell_value": 140 }
   ],
   "equipment_bases": [
-    { "id": "starter_sword", "name_zh": "鐵製短劍", "slot": "weapon", "base_stats": { "atk": 10 } },
-    { "id": "element_blade", "name_zh": "符文長劍", "slot": "weapon", "base_stats": { "atk": 14 } },
-    { "id": "flame_greatsword", "name_zh": "熾焰大劍", "slot": "weapon", "base_stats": { "atk": 20, "crit_chance_bonus": 0.05 } },
-    { "id": "frost_spear", "name_zh": "霜潮長槍", "slot": "weapon", "base_stats": { "atk": 17, "speed": 3 } },
+    { "id": "starter_sword", "name_zh": "鐵製短劍", "slot": "weapon", "base_stats": { "atk": 10, "base_crit_chance": 0.08 } },
+    { "id": "element_blade", "name_zh": "符文長劍", "slot": "weapon", "base_stats": { "atk": 14, "base_crit_chance": 0.09 } },
+    { "id": "flame_greatsword", "name_zh": "熾焰大劍", "slot": "weapon", "base_stats": { "atk": 20, "base_crit_chance": 0.06, "crit_multiplier_bonus": 0.15 } },
+    { "id": "frost_spear", "name_zh": "霜潮長槍", "slot": "weapon", "base_stats": { "atk": 17, "speed": 3, "base_crit_chance": 0.12 } },
     { "id": "starter_armor", "name_zh": "旅人皮甲", "slot": "armor", "base_stats": { "def": 5, "max_hp": 25 } },
     { "id": "ward_mail", "name_zh": "守護鎖甲", "slot": "armor", "base_stats": { "def": 8, "max_hp": 40 } },
     { "id": "sylvan_robe", "name_zh": "森語法袍", "slot": "armor", "base_stats": { "def": 6, "max_hp": 35, "max_mp": 30 } },
@@ -27,6 +33,11 @@
     { "id": "mp_flat", "name_zh": "靈湧", "stat": "max_mp", "min": 10, "max": 25, "slots": ["armor", "accessory"], "is_ratio": false },
     { "id": "speed_flat", "name_zh": "迅捷", "stat": "speed", "min": 1, "max": 4, "slots": ["weapon", "armor", "accessory"], "is_ratio": false },
     { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "min": 0.04, "max": 0.12, "slots": ["weapon", "accessory"], "is_ratio": true },
+    { "id": "crit_damage", "name_zh": "致命", "stat": "crit_multiplier_bonus", "min": 0.10, "max": 0.25, "slots": ["weapon", "accessory"], "is_ratio": true },
+    { "id": "dodge", "name_zh": "靈巧", "stat": "dodge_chance", "min": 0.04, "max": 0.10, "slots": ["armor", "accessory"], "is_ratio": true },
+    { "id": "hp_regen", "name_zh": "再生", "stat": "hp_regen_per_turn", "min": 4, "max": 10, "slots": ["armor", "accessory"], "is_ratio": false },
+    { "id": "phys_leech", "name_zh": "嗜血", "stat": "physical_lifesteal", "min": 0.05, "max": 0.12, "slots": ["weapon", "accessory"], "is_ratio": true },
+    { "id": "elem_leech", "name_zh": "吸魂", "stat": "elemental_lifesteal", "min": 0.05, "max": 0.12, "slots": ["weapon", "accessory"], "is_ratio": true },
     { "id": "burn_slayer", "name_zh": "燼獵", "stat": "crit_vs_burn_bonus", "min": 0.08, "max": 0.18, "slots": ["weapon"], "is_ratio": true },
     { "id": "damage_bonus", "name_zh": "狂暴", "stat": "damage_bonus_ratio", "min": 0.05, "max": 0.16, "slots": ["weapon"], "is_ratio": true },
     { "id": "damage_reduction", "name_zh": "守護", "stat": "damage_reduction_ratio", "min": 0.04, "max": 0.12, "slots": ["armor"], "is_ratio": true },

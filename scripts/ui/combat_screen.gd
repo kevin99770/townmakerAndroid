@@ -746,14 +746,20 @@ func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -
 		return
 	var atype: String = str(action.get("type", ""))
 	if atype == "attack":
-		var dmg_info: Dictionary = res.get("damage", {})
-		var dmg: int = int(dmg_info.get("final_damage", 0))
-		var is_crit: bool = bool(dmg_info.get("is_crit", false))
-		var atk_elem: String = "physical" if is_hero else str(enemy_unit.get("element", "physical"))
-		AudioManager.play("crit" if is_crit else "hit")
-		var label_txt: String = ("暴擊 -%d!" % dmg) if is_crit else ("-%d" % dmg)
-		var col: Color = Color(1.0, 0.88, 0.30) if is_crit else (Color(1.0, 0.96, 0.85) if is_hero else Color(1.0, 0.45, 0.42))
-		_play_hit_fx(enemy_img if is_hero else hero_img, hero_img if is_hero else enemy_img, atk_elem, label_txt, col, is_crit)
+		if bool(res.get("dodged", false)):
+			AudioManager.play("step")
+			var d_target: TextureRect = enemy_img if is_hero else hero_img
+			if DisplayServer.get_name() != "headless" and d_target != null:
+				UIThemeHelperRef.spawn_floating_text(fx_layer, _card_fx_center(d_target, Vector2(500, 300)) + Vector2(0, -48), "閃避!", Color(0.75, 0.96, 1.0), 30)
+		else:
+			var dmg_info: Dictionary = res.get("damage", {})
+			var dmg: int = int(dmg_info.get("final_damage", 0))
+			var is_crit: bool = bool(dmg_info.get("is_crit", false))
+			var atk_elem: String = "physical" if is_hero else str(enemy_unit.get("element", "physical"))
+			AudioManager.play("crit" if is_crit else "hit")
+			var label_txt: String = ("暴擊 -%d!" % dmg) if is_crit else ("-%d" % dmg)
+			var col: Color = Color(1.0, 0.88, 0.30) if is_crit else (Color(1.0, 0.96, 0.85) if is_hero else Color(1.0, 0.45, 0.42))
+			_play_hit_fx(enemy_img if is_hero else hero_img, hero_img if is_hero else enemy_img, atk_elem, label_txt, col, is_crit)
 	elif atype == "skill":
 		var sk_elem: String = str(res.get("skill_element", DataDB.get_skill(str(action.get("skill_id", ""))).get("element", "physical")))
 		var restored_hp: int = int(res.get("restored_hp", 0))
@@ -767,6 +773,10 @@ func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -
 					UIThemeHelperRef.spawn_floating_text(fx_layer, pos + Vector2(0, -48), "+%d HP" % restored_hp, Color(0.45, 0.98, 0.65), 28)
 				if int(res.get("shield_added", 0)) > 0:
 					UIThemeHelperRef.spawn_floating_text(fx_layer, pos + Vector2(0, -14 if restored_hp > 0 else -42), "護盾 +%d" % int(res["shield_added"]), Color(0.55, 0.88, 1.0), 25)
+		elif bool(res.get("dodged", false)):
+			AudioManager.play("step")
+			if DisplayServer.get_name() != "headless" and enemy_img != null:
+				UIThemeHelperRef.spawn_floating_text(fx_layer, _card_fx_center(enemy_img, Vector2(500, 300)) + Vector2(0, -48), "閃避!", Color(0.75, 0.96, 1.0), 30)
 		else:
 			var sd: Dictionary = res.get("damage", {})
 			var sdmg: int = int(sd.get("final_damage", 0))
@@ -794,6 +804,18 @@ func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -
 				vfx_layer.spawn_hit_effect(hpos, "heal" if hp_r > 0 else "water", false, 0.90)
 			var htxt: String = ("+%d HP" % hp_r) if hp_r > 0 else ("+%d MP" % mp_r)
 			UIThemeHelperRef.spawn_floating_text(fx_layer, hpos + Vector2(0, -42), htxt, Color(0.45, 0.98, 0.65) if hp_r > 0 else Color(0.45, 0.80, 1.0), 27)
+
+	# 吸血與回合回血飄字提示
+	if DisplayServer.get_name() != "headless":
+		var actor_img: TextureRect = hero_img if is_hero else enemy_img
+		if actor_img != null:
+			var ls_hp: int = int(res.get("lifesteal_healed", 0))
+			var rg_hp: int = int(res.get("regen_hp", 0))
+			if ls_hp > 0:
+				var ls_tag: String = "物吸" if str(res.get("lifesteal_type", "physical")) == "physical" else "元吸"
+				UIThemeHelperRef.spawn_floating_text(fx_layer, _card_fx_center(actor_img, Vector2(400, 300)) + Vector2(40, -18), "%s +%d" % [ls_tag, ls_hp], Color(0.98, 0.48, 0.62), 22)
+			if rg_hp > 0:
+				UIThemeHelperRef.spawn_floating_text(fx_layer, _card_fx_center(actor_img, Vector2(400, 300)) + Vector2(-40, -14), "回血 +%d" % rg_hp, Color(0.45, 0.98, 0.65), 21)
 
 
 func _handle_victory() -> void:
@@ -963,13 +985,16 @@ func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary,
 	var atype: String = str(action.get("type", ""))
 	match atype:
 		"attack":
-			var dmg_info: Dictionary = res.get("damage", {})
-			var hit_info: Dictionary = res.get("hit", {})
-			var col_hex: String = "#FFE082" if bool(dmg_info.get("is_crit", false)) else ("#ECEFF1" if is_hero else "#FF8A80")
-			var crit_txt: String = "【暴擊】" if bool(dmg_info.get("is_crit", false)) else ""
-			_append_log("[color=%s]%s 普攻%s造成 %d 傷（護盾吸收 %d）[/color]" % [
-				col_hex, actor_name, crit_txt, int(dmg_info.get("final_damage", 0)), int(hit_info.get("absorbed", 0))
-			])
+			if bool(res.get("dodged", false)):
+				_append_log("[color=#B3E5FC]%s 普攻被閃避！[/color]" % actor_name)
+			else:
+				var dmg_info: Dictionary = res.get("damage", {})
+				var hit_info: Dictionary = res.get("hit", {})
+				var col_hex: String = "#FFE082" if bool(dmg_info.get("is_crit", false)) else ("#ECEFF1" if is_hero else "#FF8A80")
+				var crit_txt: String = "【暴擊】" if bool(dmg_info.get("is_crit", false)) else ""
+				_append_log("[color=%s]%s 普攻%s造成 %d 傷（護盾吸收 %d）[/color]" % [
+					col_hex, actor_name, crit_txt, int(dmg_info.get("final_damage", 0)), int(hit_info.get("absorbed", 0))
+				])
 		"skill":
 			var sk: Dictionary = DataDB.get_skill(str(action.get("skill_id", "")))
 			var restored_hp: int = int(res.get("restored_hp", 0))
@@ -980,6 +1005,8 @@ func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary,
 				if int(res.get("shield_added", 0)) > 0:
 					parts.append("獲得護盾 +%d" % int(res["shield_added"]))
 				_append_log("[color=#80DEEA]%s 施放【%s】，%s[/color]" % [actor_name, str(sk.get("name_zh", "")), "並".join(parts)])
+			elif bool(res.get("dodged", false)):
+				_append_log("[color=#B3E5FC]%s 施放【%s】，但被閃避！[/color]" % [actor_name, str(sk.get("name_zh", ""))])
 			else:
 				var sd: Dictionary = res.get("damage", {})
 				var mult: float = float(sd.get("matchup_multiplier", 1.0))
@@ -994,6 +1021,12 @@ func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary,
 			_append_log("[color=#80CBC4]%s 使用道具（消耗 1 回合）HP +%d / MP +%d[/color]" % [
 				actor_name, int(res.get("restored_hp", 0)), int(res.get("restored_mp", 0))
 			])
+
+	if int(res.get("lifesteal_healed", 0)) > 0:
+		var ls_lbl: String = "物理吸血" if str(res.get("lifesteal_type", "physical")) == "physical" else "元素吸血"
+		_append_log("[color=#F48FB1]  → %s 回復 %d HP[/color]" % [ls_lbl, int(res["lifesteal_healed"])])
+	if int(res.get("regen_hp", 0)) > 0 or int(res.get("regen_mp", 0)) > 0:
+		_append_log("[color=#A5D6A7]  → 回合再生：HP +%d / MP +%d[/color]" % [int(res.get("regen_hp", 0)), int(res.get("regen_mp", 0))])
 
 	if res.has("status_applied"):
 		var st_res: Dictionary = res["status_applied"]
@@ -1028,8 +1061,14 @@ func _refresh_ui() -> void:
 	_update_bar(hero_hp_bar, int(hero_unit["hp"]), int(hero_unit["max_hp"]), "HP")
 	_update_bar(hero_mp_bar, int(hero_unit["mp"]), int(hero_unit["max_mp"]), "MP")
 	hero_shield_label.text = "護盾：%d" % int(hero_unit.get("shield", 0))
-	hero_stats_label.text = "攻 %d｜防 %d｜速 %d\n狀態：%s" % [
+	hero_stats_label.text = "攻 %d｜防 %d｜速 %d\n暴率 %.0f%%（暴傷 %.0f%%）｜閃避 %.0f%%\n回血 +%d｜物吸 %.0f%%｜元吸 %.0f%%\n狀態：%s" % [
 		int(hero_unit["atk"]), int(hero_unit["def"]), int(hero_unit["speed"]),
+		float(hero_unit.get("total_crit_chance", 0.05)) * 100.0,
+		float(hero_unit.get("total_crit_multiplier", 1.5)) * 100.0,
+		float(hero_unit.get("dodge_chance", 0.0)) * 100.0,
+		int(hero_unit.get("hp_regen_per_turn", 0)),
+		float(hero_unit.get("physical_lifesteal", 0.0)) * 100.0,
+		float(hero_unit.get("elemental_lifesteal", 0.0)) * 100.0,
 		_format_statuses(hero_unit)
 	]
 

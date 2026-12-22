@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "基礎材料、元素碎片、消耗品與裝備基底範本（含 6 件進階與專屬技能裝備）",
+  "schema_version": 2,
+  "description": "基礎材料、元素碎片、消耗品與裝備基底範本（含武器基礎暴率與 6 件進階專屬技能裝備）",
   "items": [
     {
       "id": "gold",
@@ -95,7 +95,7 @@
       "category": "equipment",
       "slot": "weapon",
       "element": "physical",
-      "base_stats": { "atk": 10 },
+      "base_stats": { "atk": 10, "base_crit_chance": 0.08 },
       "stackable": false
     },
     {
@@ -113,7 +113,7 @@
       "category": "equipment",
       "slot": "weapon",
       "element": "physical",
-      "base_stats": { "atk": 14 },
+      "base_stats": { "atk": 14, "base_crit_chance": 0.09 },
       "stackable": false
     },
     {
@@ -140,7 +140,7 @@
       "category": "equipment",
       "slot": "weapon",
       "element": "fire",
-      "base_stats": { "atk": 20, "crit_chance_bonus": 0.05 },
+      "base_stats": { "atk": 20, "base_crit_chance": 0.06, "crit_multiplier_bonus": 0.15 },
       "granted_skill_id": "solar_burst",
       "icon_key": "eq_flame_greatsword",
       "stackable": false
@@ -151,7 +151,7 @@
       "category": "equipment",
       "slot": "weapon",
       "element": "water",
-      "base_stats": { "atk": 17, "speed": 3 },
+      "base_stats": { "atk": 17, "speed": 3, "base_crit_chance": 0.12 },
       "granted_skill_id": "glacier_lance",
       "icon_key": "eq_frost_spear",
       "stackable": false

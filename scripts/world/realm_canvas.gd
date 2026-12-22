@@ -29,6 +29,7 @@ var hover_cell := Vector2i(-1, -1)
 var hover_path: Array[Vector2i] = []
 var walkability_checker: Callable
 var _ripples: Array[Dictionary] = []
+var _particles: Array[Dictionary] = []
 var _anim_time: float = 0.0
 
 var _active_touches: Dictionary = {}
@@ -49,6 +50,16 @@ var input_locked: bool = false
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
+	var p_rng := RandomNumberGenerator.new()
+	p_rng.seed = 202608
+	for _i in range(28):
+		_particles.append({
+			"x": p_rng.randf(),
+			"y": p_rng.randf(),
+			"speed": p_rng.randf_range(0.03, 0.09),
+			"size": p_rng.randf_range(2.2, 5.2),
+			"phase": p_rng.randf_range(0.0, TAU)
+		})
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
 
@@ -283,12 +294,26 @@ func _draw_biome_backdrop(biome: Dictionary) -> void:
 	var top_col := Color(str(biome.get("bg_top", "#241730")))
 	var bot_col := Color(str(biome.get("bg_bot", "#100917")))
 	var glow_col := Color(str(biome.get("glow", "#9B58CC")))
-	var strips: int = 16
+	var strips: int = 18
 	for i in range(strips):
 		var t: float = float(i) / float(strips)
 		draw_rect(Rect2(0.0, size.y * t, size.x, (size.y / float(strips)) + 1.5), top_col.lerp(bot_col, t))
 	var pulse: float = 0.5 + 0.5 * sin(_anim_time * 1.4)
-	draw_circle(Vector2(size.x * 0.5, size.y * 0.46), minf(size.x, size.y) * (0.44 + 0.04 * pulse), Color(glow_col.r, glow_col.g, glow_col.b, 0.13))
+	draw_circle(Vector2(size.x * 0.5, size.y * 0.46), minf(size.x, size.y) * (0.45 + 0.05 * pulse), Color(glow_col.r, glow_col.g, glow_col.b, 0.16))
+	draw_circle(Vector2(size.x * 0.5, size.y * 0.46), minf(size.x, size.y) * 0.24, Color(glow_col.r, glow_col.g, glow_col.b, 0.09))
+
+	# 環境詞綴氛圍光暈（例：血月紅暈、地熱暖邊、迷霧淡層）
+	var affix: Dictionary = floor_state.get("floor_affix", {})
+	if not affix.is_empty():
+		var acol := Color(str(affix.get("color_hex", "#FFFFFF")))
+		var aid: String = str(affix.get("id", ""))
+		if aid == "blood_moon":
+			draw_circle(Vector2(size.x * 0.18, size.y * 0.18), minf(size.x, size.y) * 0.18, Color(acol.r, acol.g, acol.b, 0.15 + 0.05 * pulse))
+			draw_rect(Rect2(Vector2.ZERO, size), Color(0.55, 0.08, 0.15, 0.09))
+		elif aid == "scorching_ground":
+			draw_rect(Rect2(0.0, size.y * 0.72, size.x, size.y * 0.28), Color(acol.r, acol.g, acol.b, 0.08 + 0.05 * pulse))
+		elif aid == "thick_fog":
+			draw_rect(Rect2(Vector2.ZERO, size), Color(0.75, 0.82, 0.90, 0.06))
 
 
 func _draw() -> void:
@@ -305,12 +330,21 @@ func _draw() -> void:
 	var origin: Vector2 = _get_origin()
 	var font: Font = get_theme_default_font()
 
-	var floor_a := Color(str(biome.get("floor_a", "#B499C9")))
-	var floor_b := Color(str(biome.get("floor_b", "#A288B8")))
+	var floor_a := Color(str(biome.get("floor_a", "#7E6796")))
+	var floor_b := Color(str(biome.get("floor_b", "#6A5480")))
+	var floor_edge := Color(str(biome.get("floor_edge", "#362745")))
 	var wall_tint := Color(str(biome.get("wall_tint", "#9D80B8")))
+	var hazard_a := Color(str(biome.get("hazard_a", "#2B1045")))
+	var hazard_b := Color(str(biome.get("hazard_b", "#170728")))
+	var accent_col := Color(str(biome.get("accent_color", "#E0A8FF")))
+	var prop_style: String = str(biome.get("prop_style", "void_monolith"))
+	var particle_type: String = str(biome.get("particle_type", "runes"))
+	var biome_id: String = str(biome.get("id", "void_sanctum"))
 
 	var exit_arr: Array = floor_state.get("exit_cell", [-1, -1])
 	var exit_cell := Vector2i(int(exit_arr[0]), int(exit_arr[1]))
+	var start_arr: Array = floor_state.get("start_cell", [-1, -1])
+	var start_cell := Vector2i(int(start_arr[0]), int(start_arr[1]))
 
 	var chests_by_cell: Dictionary = {}
 	for ch_var: Variant in floor_state.get("chests", []):
@@ -323,13 +357,12 @@ func _draw() -> void:
 	for p_cell: Vector2i in hover_path:
 		path_set[p_cell] = true
 
-	var floor_tex: Texture2D = SpriteLibraryRef.get_tile("tower_stone")
-	var wall_tex: Texture2D = SpriteLibraryRef.get_tower_prop("wall_stone")
 	var chest_tex: Texture2D = SpriteLibraryRef.get_tower_prop("chest_closed")
 	var stairs_tex: Texture2D = SpriteLibraryRef.get_tower_prop("stairs_up")
 
-	# 1. 地板、傳送門脈動與路徑預覽
+	# 1. 程序等角地貌地板（厚層邊緣石板、主題紋理與動態岩漿／冰河／沼澤／深淵）
 	var portal_pulse: float = 0.5 + 0.5 * sin(_anim_time * 3.8)
+	var slab_h: float = 12.0 * zoom
 	for s in range(grid_size.x + grid_size.y):
 		for x in range(grid_size.x):
 			var y: int = s - x
@@ -337,36 +370,43 @@ func _draw() -> void:
 				continue
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
-			if floor_tex != null:
-				var f_tint: Color = floor_a if ((x + y) % 2 == 0) else floor_b
-				if c == exit_cell:
-					f_tint = Color(0.56, 1.08, 0.90).lerp(Color(0.85, 1.25, 1.05), portal_pulse)
-				elif c == hover_cell:
-					f_tint = f_tint.lightened(0.24)
-				SpriteLibraryRef.draw_diamond_tile(self, floor_tex, pos, tw, th, f_tint)
+			var tile_type: String = str(tiles.get("%d,%d" % [x, y], "wall"))
+			if tile_type == "chasm":
+				_draw_chasm_tile(c, pos, tw, th, biome_id, hazard_a, hazard_b, accent_col)
 			else:
-				var floor_col: Color = floor_a.darkened(0.45) if ((x + y) % 2 == 0) else floor_b.darkened(0.45)
+				var top_col: Color = floor_a if ((x + y) % 2 == 0) else floor_b
 				if c == exit_cell:
-					floor_col = Color(0.30, 0.88, 0.68)
+					top_col = Color(0.28, 0.86, 0.68).lerp(Color(0.62, 1.0, 0.88), portal_pulse)
 				elif c == hover_cell:
-					floor_col = floor_col.lightened(0.25)
-				IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.10, 0.14, 0.65), tw, th)
+					top_col = top_col.lightened(0.26)
+				# 畫出立體石板厚度，讓橋樑與祭壇有懸空／高低落差層次感
+				var left_p := pos + Vector2(-tw * 0.5, 0.0)
+				var bot_p := pos + Vector2(0.0, th * 0.5)
+				var right_p := pos + Vector2(tw * 0.5, 0.0)
+				draw_colored_polygon(PackedVector2Array([left_p, bot_p, bot_p + Vector2(0, slab_h), left_p + Vector2(0, slab_h)]), floor_edge.darkened(0.18))
+				draw_colored_polygon(PackedVector2Array([bot_p, right_p, right_p + Vector2(0, slab_h), bot_p + Vector2(0, slab_h)]), floor_edge.lightened(0.08))
+				IsoGridRef.draw_diamond(self, pos, top_col, floor_edge.lightened(0.25), tw, th)
+				if tile_type == "floor":
+					_draw_biome_floor_detail(c, pos, tw, th, biome_id, accent_col, top_col)
+					if c == start_cell:
+						IsoGridRef.draw_diamond(self, pos, Color(0.55, 0.85, 1.0, 0.14), Color(0.70, 0.92, 1.0, 0.45), tw * 0.72, th * 0.72)
+
 			if path_set.has(c):
 				var is_next_step: bool = (not hover_path.is_empty() and c == hover_path[0])
-				IsoGridRef.draw_diamond(self, pos, Color(0.95, 0.85, 0.42, 0.48 if is_next_step else 0.22), Color(1, 0.92, 0.55, 0.62), tw, th, 0.58)
+				IsoGridRef.draw_diamond(self, pos, Color(0.95, 0.85, 0.42, 0.48 if is_next_step else 0.22), Color(1, 0.92, 0.55, 0.65), tw, th, 0.58)
 			elif c == exit_cell and stairs_tex == null and font != null:
 				draw_string(font, pos + Vector2(-22, 6), "傳送門", HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(0.08, 0.16, 0.12))
 
-	# 點擊回饋漣漪（立刻讓玩家知道觸控已被接收）
+	# 點擊回饋漣漪
 	for rp: Dictionary in _ripples:
 		var rcell: Vector2i = rp["cell"]
 		var rt: float = clampf(float(rp["t"]), 0.0, 1.0)
 		var rcol: Color = rp["color"]
-		rcol.a = (1.0 - rt) * 0.9
+		rcol.a = (1.0 - rt) * 0.92
 		var rpos: Vector2 = IsoGridRef.cell_to_world(rcell, origin, tw, th)
 		IsoGridRef.draw_diamond(self, rpos, Color(rcol.r, rcol.g, rcol.b, (1.0 - rt) * 0.28), rcol, tw, th, 0.35 + rt * 0.65)
 
-	# 2. 靜態牆壁／寶箱／傳送門與動態實體依深度統一排序
+	# 2. 主題障礙／寶箱／傳送門與動態實體依深度排序
 	var actors: Array[Dictionary] = []
 	for e_var: Variant in floor_state.get("enemies", []):
 		var e: Dictionary = e_var
@@ -387,15 +427,12 @@ func _draw() -> void:
 				continue
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
-			var is_wall: bool = str(tiles.get("%d,%d" % [x, y], "wall")) == "wall"
-			if is_wall:
-				if wall_tex != null:
-					SpriteLibraryRef.draw_bottom_aligned(self, wall_tex, pos + Vector2(0, th * 0.48), tw * 0.88, wall_tint, 0.04)
-				else:
-					IsoGridRef.draw_iso_box(self, pos, tw * 0.96, th * 0.96, 36.0 * zoom, wall_tint, wall_tint.darkened(0.25), wall_tint.darkened(0.4))
+			var tile_type: String = str(tiles.get("%d,%d" % [x, y], "wall"))
+			if tile_type == "wall":
+				_draw_biome_obstacle(c, pos, tw, th, prop_style, wall_tint, accent_col, grid_size)
 			elif c == exit_cell:
-				var p_glow := Color(0.42, 0.98, 0.80, 0.25 + 0.16 * portal_pulse)
-				IsoGridRef.draw_diamond(self, pos, p_glow, Color(0.75, 1.0, 0.90, 0.85), tw * 0.88, th * 0.88)
+				var p_glow := Color(0.42, 0.98, 0.80, 0.28 + 0.18 * portal_pulse)
+				IsoGridRef.draw_diamond(self, pos, p_glow, Color(0.78, 1.0, 0.92, 0.92), tw * 0.88, th * 0.88)
 				if stairs_tex != null:
 					SpriteLibraryRef.draw_bottom_aligned(self, stairs_tex, pos + Vector2(0, th * 0.34), tw * 0.86, Color(0.84, 1.12, 0.96), 0.04)
 				if font != null:
@@ -414,6 +451,160 @@ func _draw() -> void:
 	while actor_idx < actors.size():
 		_draw_actor(actors[actor_idx], origin, tw, th, font)
 		actor_idx += 1
+
+	# 3. 動態環境粒子（飄雪／上升火星／孢子／岩塵／虛空符文）
+	_draw_ambient_particles(particle_type, accent_col)
+
+
+func _draw_chasm_tile(cell: Vector2i, pos: Vector2, tw: float, th: float, biome_id: String, haz_a: Color, haz_b: Color, accent: Color) -> void:
+	var depth_pos: Vector2 = pos + Vector2(0.0, 10.0 * zoom)
+	var phase: float = float(cell.x * 13 + cell.y * 7) * 0.65
+	var wave: float = 0.5 + 0.5 * sin(_anim_time * 2.6 + phase)
+	var base_c: Color = haz_a.lerp(haz_b, wave)
+	IsoGridRef.draw_diamond(self, depth_pos, base_c, base_c.darkened(0.28), tw * 0.98, th * 0.98)
+	if biome_id == "magma_rift":
+		# 冒泡熔岩裂紋
+		draw_circle(depth_pos + Vector2(sin(phase) * tw * 0.14, cos(phase) * th * 0.10), (3.5 + 2.5 * wave) * zoom, Color(1.0, 0.84, 0.25, 0.78))
+		draw_line(depth_pos + Vector2(-tw * 0.22, -th * 0.06), depth_pos + Vector2(tw * 0.20, th * 0.08), Color(1.0, 0.78, 0.20, 0.62), maxf(1.2, 2.0 * zoom))
+	elif biome_id == "frost_grotto":
+		# 冰河水波反光
+		draw_line(depth_pos + Vector2(-tw * 0.24, -th * 0.05 + wave * 3.0), depth_pos + Vector2(tw * 0.10, -th * 0.12 + wave * 3.0), Color(0.84, 0.96, 1.0, 0.52), maxf(1.2, 2.0 * zoom))
+		draw_line(depth_pos + Vector2(-tw * 0.06, th * 0.12 - wave * 2.0), depth_pos + Vector2(tw * 0.26, th * 0.04 - wave * 2.0), Color(0.75, 0.94, 1.0, 0.38), maxf(1.0, 1.5 * zoom))
+	elif biome_id == "moss_ruins":
+		# 沼澤氣泡
+		draw_arc(depth_pos + Vector2(sin(phase) * tw * 0.10, 0.0), (4.0 + 4.0 * wave) * zoom, 0.0, TAU, 10, Color(accent.r, accent.g, accent.b, 0.35), maxf(1.0, 1.5 * zoom))
+	elif biome_id == "void_sanctum":
+		# 虛空裂隙旋弧
+		draw_arc(depth_pos, (8.0 + 4.0 * wave) * zoom, _anim_time + phase, _anim_time + phase + 2.1, 10, Color(accent.r, accent.g, accent.b, 0.55), maxf(1.0, 1.8 * zoom))
+
+
+func _draw_biome_floor_detail(cell: Vector2i, pos: Vector2, tw: float, th: float, biome_id: String, accent: Color, floor_col: Color) -> void:
+	var h: int = abs((cell.x * 73 + cell.y * 197) % 11)
+	if h >= 6:
+		return
+	var pulse: float = 0.5 + 0.5 * sin(_anim_time * 2.2 + float(h))
+	match biome_id:
+		"moss_ruins":
+			# 青苔點綴與細小石縫
+			draw_circle(pos + Vector2((float(h) - 2.5) * 6.0 * zoom, (float(h % 3) - 1.0) * 4.5 * zoom), 4.5 * zoom, Color(0.24, 0.68, 0.30, 0.45))
+			if h == 1 or h == 4:
+				draw_circle(pos + Vector2(-tw * 0.14, th * 0.06), 2.3 * zoom, Color(0.95, 0.98, 0.55, 0.85))
+		"frost_grotto":
+			# 冰面反光斜線
+			draw_line(pos + Vector2(-tw * 0.18, th * 0.04), pos + Vector2(tw * 0.14, -th * 0.10), Color(0.92, 0.99, 1.0, 0.42), maxf(1.0, 1.6 * zoom))
+			if h <= 2:
+				draw_circle(pos + Vector2(tw * 0.12, th * 0.05), 2.0 * zoom, Color(1.0, 1.0, 1.0, 0.55))
+		"magma_rift":
+			# 暗玄武岩上微亮岩漿細裂紋
+			if h <= 3:
+				var glow_a: float = 0.35 + 0.35 * pulse
+				draw_line(pos + Vector2(-tw * 0.16, -th * 0.04), pos + Vector2(0.0, th * 0.05), Color(1.0, 0.55, 0.16, glow_a), maxf(1.0, 2.0 * zoom))
+				draw_line(pos + Vector2(0.0, th * 0.05), pos + Vector2(tw * 0.18, -th * 0.06), Color(1.0, 0.78, 0.25, glow_a), maxf(1.0, 1.5 * zoom))
+		"amber_chasm":
+			# 琥珀礦脈閃點
+			draw_line(pos + Vector2(-tw * 0.20, th * 0.06), pos + Vector2(tw * 0.16, -th * 0.06), floor_col.darkened(0.28), maxf(1.0, 1.4 * zoom))
+			if h <= 2:
+				draw_circle(pos + Vector2((float(h) - 1.0) * 8.0 * zoom, 2.0 * zoom), 3.0 * zoom, Color(accent.r, accent.g, accent.b, 0.65))
+		"void_sanctum":
+			# 符文星紋
+			if h <= 2:
+				draw_arc(pos, 10.0 * zoom, 0.0, TAU, 12, Color(accent.r, accent.g, accent.b, 0.26 + 0.20 * pulse), maxf(1.0, 1.4 * zoom))
+				draw_circle(pos, 2.2 * zoom, Color(accent.r, accent.g, accent.b, 0.65))
+
+
+func _draw_biome_obstacle(cell: Vector2i, pos: Vector2, tw: float, th: float, prop_style: String, wall_tint: Color, accent: Color, grid_size: Vector2i) -> void:
+	var is_border: bool = (cell.x == 0 or cell.y == 0 or cell.x == grid_size.x - 1 or cell.y == grid_size.y - 1)
+	var h: float = (26.0 if is_border else 42.0) * zoom
+	var w_scale: float = 0.88 if is_border else 0.72
+	var pulse: float = 0.5 + 0.5 * sin(_anim_time * 2.4 + float(cell.x + cell.y))
+
+	match prop_style:
+		"moss_pillar":
+			# 青苔藤蔓石柱
+			IsoGridRef.draw_iso_box(self, pos, tw * w_scale, th * w_scale, h, wall_tint.lightened(0.08), wall_tint.darkened(0.22), wall_tint.darkened(0.38))
+			draw_circle(pos + Vector2(0.0, -h - 2.0 * zoom), tw * (0.20 if is_border else 0.24), Color(0.22, 0.62, 0.30, 0.96))
+			draw_circle(pos + Vector2(-tw * 0.12, -h + 4.0 * zoom), tw * 0.14, Color(0.34, 0.78, 0.36, 0.95))
+			draw_circle(pos + Vector2(tw * 0.10, -h + 2.0 * zoom), tw * 0.12, Color(0.45, 0.88, 0.45, 0.90))
+		"ice_crystal":
+			# 透藍多面冰晶尖柱
+			var tip := pos + Vector2(0.0, -h * 1.28)
+			var base_l := pos + Vector2(-tw * 0.28 * w_scale, 2.0 * zoom)
+			var base_m := pos + Vector2(0.0, th * 0.36 * w_scale)
+			var base_r := pos + Vector2(tw * 0.28 * w_scale, 2.0 * zoom)
+			draw_colored_polygon(PackedVector2Array([base_l, base_m, tip]), Color(0.56, 0.86, 1.0, 0.92))
+			draw_colored_polygon(PackedVector2Array([base_m, base_r, tip]), Color(0.32, 0.66, 0.92, 0.92))
+			if not is_border:
+				var tip2 := pos + Vector2(tw * 0.18, -h * 0.82)
+				draw_colored_polygon(PackedVector2Array([base_m, pos + Vector2(tw * 0.34, -2.0 * zoom), tip2]), Color(0.76, 0.96, 1.0, 0.86))
+			draw_line(base_m, tip, Color(0.95, 1.0, 1.0, 0.78), maxf(1.2, 2.0 * zoom))
+		"magma_spire":
+			# 暗黑火山岩錐＋脈動橘紅岩漿裂紋
+			var m_tip := pos + Vector2(0.0, -h * 1.18)
+			var ml := pos + Vector2(-tw * 0.32 * w_scale, 4.0 * zoom)
+			var mm := pos + Vector2(0.0, th * 0.38 * w_scale)
+			var mr := pos + Vector2(tw * 0.32 * w_scale, 4.0 * zoom)
+			draw_colored_polygon(PackedVector2Array([ml, mm, m_tip]), Color(0.34, 0.22, 0.20, 0.98))
+			draw_colored_polygon(PackedVector2Array([mm, mr, m_tip]), Color(0.20, 0.13, 0.12, 0.98))
+			draw_line(pos + Vector2(-tw * 0.08, -h * 0.25), m_tip + Vector2(0.0, 4.0 * zoom), Color(1.0, 0.52 + 0.30 * pulse, 0.12, 0.92), maxf(1.5, 2.4 * zoom))
+			if not is_border:
+				draw_circle(m_tip, (4.5 + 2.0 * pulse) * zoom, Color(1.0, 0.72, 0.18, 0.55))
+		"amber_cluster":
+			# 琥珀結晶簇
+			IsoGridRef.draw_iso_box(self, pos, tw * w_scale * 0.82, th * w_scale * 0.82, h * 0.55, wall_tint, wall_tint.darkened(0.25), wall_tint.darkened(0.42))
+			var atip := pos + Vector2(-tw * 0.05, -h * 1.15)
+			draw_colored_polygon(PackedVector2Array([pos + Vector2(-tw * 0.20, -h * 0.35), pos + Vector2(0.0, -h * 0.18), atip]), Color(0.98, 0.80, 0.30, 0.94))
+			draw_colored_polygon(PackedVector2Array([pos + Vector2(0.0, -h * 0.18), pos + Vector2(tw * 0.16, -h * 0.35), atip]), Color(0.84, 0.56, 0.16, 0.94))
+			if not is_border:
+				draw_circle(atip, 3.8 * zoom, Color(1.0, 0.92, 0.52, 0.45 + 0.25 * pulse))
+		_:
+			# 虛空懸浮符文柱
+			IsoGridRef.draw_iso_box(self, pos, tw * w_scale * 0.78, th * w_scale * 0.78, h * 0.35, wall_tint.darkened(0.22), wall_tint.darkened(0.40), wall_tint.darkened(0.55))
+			var hover_y: float = (8.0 + 4.0 * pulse) * zoom if not is_border else 2.0 * zoom
+			var ob_base := pos + Vector2(0.0, -h * 0.32 - hover_y)
+			IsoGridRef.draw_iso_box(self, ob_base, tw * 0.38 * w_scale, th * 0.38 * w_scale, h * 0.78, Color(0.26, 0.16, 0.40), Color(0.18, 0.10, 0.30), Color(0.12, 0.06, 0.22))
+			draw_circle(ob_base + Vector2(0.0, -h * 0.44), (4.0 + 1.8 * pulse) * zoom, Color(accent.r, accent.g, accent.b, 0.82))
+
+
+func _draw_ambient_particles(particle_type: String, accent: Color) -> void:
+	if _particles.is_empty() or size.x <= 10.0 or size.y <= 10.0:
+		return
+	for p: Dictionary in _particles:
+		var spd: float = float(p["speed"])
+		var ph: float = float(p["phase"])
+		var sz: float = float(p["size"])
+		var px: float = float(p["x"])
+		var py: float = float(p["y"])
+		var draw_pos := Vector2.ZERO
+		var col := accent
+		match particle_type:
+			"snow":
+				var ny: float = fposmod(py + _anim_time * spd, 1.0)
+				var nx: float = fposmod(px + sin(_anim_time * 0.8 + ph) * 0.04 + _anim_time * spd * 0.18, 1.0)
+				draw_pos = Vector2(nx * size.x, ny * size.y)
+				col = Color(0.92, 0.98, 1.0, 0.55)
+			"embers":
+				var ny_e: float = fposmod(py - _anim_time * spd * 1.4, 1.0)
+				var nx_e: float = fposmod(px + sin(_anim_time * 1.7 + ph) * 0.025, 1.0)
+				draw_pos = Vector2(nx_e * size.x, ny_e * size.y)
+				col = Color(1.0, 0.62 + 0.30 * sin(_anim_time * 4.0 + ph), 0.18, 0.68)
+			"spores":
+				var ny_s: float = fposmod(py - _anim_time * spd * 0.45, 1.0)
+				var nx_s: float = fposmod(px + sin(_anim_time * 0.9 + ph) * 0.035, 1.0)
+				draw_pos = Vector2(nx_s * size.x, ny_s * size.y)
+				col = Color(0.62, 1.0, 0.66, 0.35 + 0.25 * sin(_anim_time * 2.2 + ph))
+			"runes":
+				var ny_r: float = fposmod(py - _anim_time * spd * 0.65, 1.0)
+				var nx_r: float = fposmod(px + cos(_anim_time * 0.7 + ph) * 0.02, 1.0)
+				draw_pos = Vector2(nx_r * size.x, ny_r * size.y)
+				col = Color(accent.r, accent.g, accent.b, 0.40 + 0.28 * sin(_anim_time * 3.0 + ph))
+				draw_rect(Rect2(draw_pos - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), col)
+				continue
+			_:
+				var ny_d: float = fposmod(py + _anim_time * spd * 0.25, 1.0)
+				var nx_d: float = fposmod(px + _anim_time * spd * 0.15, 1.0)
+				draw_pos = Vector2(nx_d * size.x, ny_d * size.y)
+				col = Color(accent.r, accent.g, accent.b, 0.32 + 0.20 * sin(_anim_time * 1.8 + ph))
+		draw_circle(draw_pos, sz * 0.65, col)
 
 
 func _draw_actor(entry: Dictionary, origin: Vector2, tw: float, th: float, font: Font) -> void:

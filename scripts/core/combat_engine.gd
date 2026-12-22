@@ -61,7 +61,8 @@ func calculate_damage(
 	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
 	var min_damage: int = int(dmg_cfg.get("min_damage", 1))
 	var max_res: float = float(dmg_cfg.get("max_element_resistance", 0.75))
-	var crit_mult: float = float(dmg_cfg.get("base_crit_multiplier", 1.5)) if is_crit else 1.0
+	var base_crit_mult: float = float(dmg_cfg.get("base_crit_multiplier", 1.5)) + float(attacker.get("crit_multiplier_bonus", 0.0))
+	var crit_mult: float = maxf(1.1, base_crit_mult) if is_crit else 1.0
 	var guard_mult: float = float(dmg_cfg.get("defend_damage_multiplier", 0.5)) if is_defender_guarding else 1.0
 
 	var atk_val: float = float(attacker.get("atk", 1)) * status_system.get_attack_multiplier(attacker)
@@ -91,7 +92,8 @@ func calculate_damage(
 		"matchup_multiplier": matchup_mult,
 		"resistance_multiplier": res_mult,
 		"shatter_multiplier": shatter_mult,
-		"is_crit": is_crit
+		"is_crit": is_crit,
+		"crit_multiplier": crit_mult
 	}
 
 
@@ -140,20 +142,29 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 	match action_type:
 		"attack":
 			var atk_elem: String = str(actor.get("attack_element", actor.get("element", "physical")))
-			var is_crit: bool = _roll_crit(actor, target)
-			var calc: Dictionary = calculate_damage(actor, target, atk_elem, 1.0, is_crit, bool(target.get("is_guarding", false)))
-			var hit_res: Dictionary = status_system.apply_damage_with_shield(target, int(calc["final_damage"]))
 			var mp_gain: int = int(dmg_cfg.get("basic_attack_mp_recovery", 4))
 			actor["mp"] = min(int(actor.get("max_mp", 50)), int(actor.get("mp", 0)) + mp_gain)
-			result["damage"] = calc
-			result["hit"] = hit_res
 			result["mp_recovered"] = mp_gain
+			if _roll_dodge(target):
+				result["dodged"] = true
+				result["damage"] = {"final_damage": 0, "is_crit": false, "dodged": true, "matchup_multiplier": 1.0}
+				result["hit"] = {"hp_damage": 0, "absorbed": 0, "dodged": true}
+			else:
+				var is_crit: bool = _roll_crit(actor, target)
+				var calc: Dictionary = calculate_damage(actor, target, atk_elem, 1.0, is_crit, bool(target.get("is_guarding", false)))
+				var hit_res: Dictionary = status_system.apply_damage_with_shield(target, int(calc["final_damage"]))
+				result["damage"] = calc
+				result["hit"] = hit_res
+				var ls: Dictionary = _apply_lifesteal(actor, atk_elem, int(hit_res.get("hp_damage", 0)))
+				if int(ls["healed"]) > 0:
+					result["lifesteal_healed"] = int(ls["healed"])
+					result["lifesteal_type"] = str(ls["type"])
 
-			var on_hit: Variant = actor.get("on_hit_status", null)
-			if typeof(on_hit) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
-				var on_hit_dict: Dictionary = on_hit
-				if rng.randf() <= float(on_hit_dict.get("chance", 0.0)):
-					result["status_applied"] = status_system.apply_status(target, str(on_hit_dict.get("id", "")), int(on_hit_dict.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+				var on_hit: Variant = actor.get("on_hit_status", null)
+				if typeof(on_hit) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
+					var on_hit_dict: Dictionary = on_hit
+					if rng.randf() <= float(on_hit_dict.get("chance", 0.0)):
+						result["status_applied"] = status_system.apply_status(target, str(on_hit_dict.get("id", "")), int(on_hit_dict.get("stacks", 1)), -1, float(actor.get("atk", 1)))
 
 		"skill":
 			var skill_id: String = str(action.get("skill_id", ""))
@@ -191,24 +202,33 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 					actor["shield"] = int(actor.get("shield", 0)) + shield_amt
 				result["shield_added"] = shield_amt
 			else:
-				var s_elem: String = str(skill_def.get("element", "physical"))
-				var s_mult: float = float(skill_def.get("damage_multiplier", 1.0))
-				var bonus_vs: Variant = skill_def.get("bonus_vs_status", null)
-				if typeof(bonus_vs) == TYPE_DICTIONARY:
-					var bv_dict: Dictionary = bonus_vs
-					var req_st: String = str(bv_dict.get("id", ""))
-					if not req_st.is_empty() and status_system.has_status(target, req_st):
-						s_mult += float(bv_dict.get("extra_multiplier", 0.0))
-						result["bonus_vs_status_triggered"] = req_st
-				var s_crit: bool = _roll_crit(actor, target)
-				var s_calc: Dictionary = calculate_damage(actor, target, s_elem, s_mult, s_crit, bool(target.get("is_guarding", false)))
-				var s_hit: Dictionary = status_system.apply_damage_with_shield(target, int(s_calc["final_damage"]))
-				result["damage"] = s_calc
-				result["hit"] = s_hit
-				if typeof(status_info) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
-					var st_enemy: Dictionary = status_info
-					if rng.randf() <= float(st_enemy.get("chance", 1.0)):
-						result["status_applied"] = status_system.apply_status(target, str(st_enemy.get("id", "")), int(st_enemy.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+				if _roll_dodge(target):
+					result["dodged"] = true
+					result["damage"] = {"final_damage": 0, "is_crit": false, "dodged": true, "matchup_multiplier": 1.0}
+					result["hit"] = {"hp_damage": 0, "absorbed": 0, "dodged": true}
+				else:
+					var s_elem: String = str(skill_def.get("element", "physical"))
+					var s_mult: float = float(skill_def.get("damage_multiplier", 1.0))
+					var bonus_vs: Variant = skill_def.get("bonus_vs_status", null)
+					if typeof(bonus_vs) == TYPE_DICTIONARY:
+						var bv_dict: Dictionary = bonus_vs
+						var req_st: String = str(bv_dict.get("id", ""))
+						if not req_st.is_empty() and status_system.has_status(target, req_st):
+							s_mult += float(bv_dict.get("extra_multiplier", 0.0))
+							result["bonus_vs_status_triggered"] = req_st
+					var s_crit: bool = _roll_crit(actor, target)
+					var s_calc: Dictionary = calculate_damage(actor, target, s_elem, s_mult, s_crit, bool(target.get("is_guarding", false)))
+					var s_hit: Dictionary = status_system.apply_damage_with_shield(target, int(s_calc["final_damage"]))
+					result["damage"] = s_calc
+					result["hit"] = s_hit
+					var s_ls: Dictionary = _apply_lifesteal(actor, s_elem, int(s_hit.get("hp_damage", 0)))
+					if int(s_ls["healed"]) > 0:
+						result["lifesteal_healed"] = int(s_ls["healed"])
+						result["lifesteal_type"] = str(s_ls["type"])
+					if typeof(status_info) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
+						var st_enemy: Dictionary = status_info
+						if rng.randf() <= float(st_enemy.get("chance", 1.0)):
+							result["status_applied"] = status_system.apply_status(target, str(st_enemy.get("id", "")), int(st_enemy.get("stacks", 1)), -1, float(actor.get("atk", 1)))
 
 		"defend":
 			actor["is_guarding"] = true
@@ -240,6 +260,20 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 		var cast_skill_id: String = str(action.get("skill_id", "")) if action_type == "skill" else ""
 		tick_cooldowns(actor, cast_skill_id)
 		result["end_tick"] = status_system.tick_turn_end(actor)
+		# 回合結束回血／回魔（角色仍存活時生效）
+		if int(actor.get("hp", 0)) > 0:
+			var hp_regen: int = max(0, int(actor.get("hp_regen_per_turn", 0)))
+			if hp_regen > 0:
+				var hp_b: int = int(actor.get("hp", 0))
+				var max_h: int = int(actor.get("max_hp", 120))
+				actor["hp"] = min(max_h, hp_b + hp_regen)
+				result["regen_hp"] = int(actor["hp"]) - hp_b
+			var mp_regen: int = max(0, int(actor.get("mp_regen_per_turn", 0)))
+			if mp_regen > 0:
+				var mp_b: int = int(actor.get("mp", 0))
+				var max_m: int = int(actor.get("max_mp", 50))
+				actor["mp"] = min(max_m, mp_b + mp_regen)
+				result["regen_mp"] = int(actor["mp"]) - mp_b
 		result["target_defeated"] = int(target.get("hp", 0)) <= 0
 
 	return result
@@ -256,10 +290,39 @@ func apply_battle_start_relics(actor: Dictionary) -> Dictionary:
 	return {"shield_added": shield_gain, "mp_recovered": mp_gain}
 
 
+func _roll_dodge(defender: Dictionary) -> bool:
+	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
+	var max_dodge: float = float(dmg_cfg.get("max_dodge_chance", 0.60))
+	var dodge_chance: float = clampf(float(defender.get("dodge_chance", 0.0)), 0.0, max_dodge)
+	if dodge_chance <= 0.0:
+		return false
+	return rng.randf() < dodge_chance
+
+
+func _apply_lifesteal(actor: Dictionary, attack_element: String, hp_damage: int) -> Dictionary:
+	if hp_damage <= 0 or int(actor.get("hp", 0)) <= 0:
+		return {"healed": 0, "type": ""}
+	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
+	var max_ls: float = float(dmg_cfg.get("max_lifesteal", 0.50))
+	var is_phys: bool = (attack_element == "physical")
+	var key: String = "physical_lifesteal" if is_phys else "elemental_lifesteal"
+	var ratio: float = clampf(float(actor.get(key, 0.0)), 0.0, max_ls)
+	if ratio <= 0.0:
+		return {"healed": 0, "type": ""}
+	var raw_heal: int = max(1, int(round(float(hp_damage) * ratio)))
+	var before: int = int(actor.get("hp", 0))
+	var max_hp_v: int = int(actor.get("max_hp", 120))
+	actor["hp"] = min(max_hp_v, before + raw_heal)
+	return {"healed": int(actor["hp"]) - before, "type": "physical" if is_phys else "elemental"}
+
+
 func _roll_crit(actor: Dictionary, target: Dictionary = {}) -> bool:
-	var base_crit: float = float(combat_balance.get("damage", {}).get("base_crit_chance", 0.05))
+	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
+	var default_crit: float = float(dmg_cfg.get("base_crit_chance", 0.05))
+	var base_crit: float = float(actor.get("base_crit_chance", default_crit))
 	var bonus: float = float(actor.get("crit_chance_bonus", 0.0))
 	if not target.is_empty() and status_system.has_status(target, "burn"):
 		bonus += float(actor.get("crit_vs_burn_bonus", 0.0))
-	var crit_chance: float = clampf(base_crit + bonus, 0.0, 1.0)
+	var max_crit: float = float(dmg_cfg.get("max_crit_chance", 0.85))
+	var crit_chance: float = clampf(base_crit + bonus, 0.0, max_crit)
 	return rng.randf() < crit_chance
