@@ -1,26 +1,68 @@
 class_name TowerCanvas
 extends Control
-## 2.5D 等角（2:1）固定主塔地城畫布（含路徑預覽、逐格平滑跳躍移動與影子）。
+## 2.5D 等角（2:1）固定主塔地城畫布：支援鏡頭跟隨勇者、雙指縮放拖曳平移、點擊回饋漣漪、逐格平滑跳躍與影子。
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 signal tile_clicked(cell: Vector2i)
+signal zoom_changed(new_zoom: float)
 
 const TILE_W: float = 128.0
 const TILE_H: float = 64.0
+const MIN_ZOOM: float = 0.72
+const MAX_ZOOM: float = 2.0
+const DRAG_THRESHOLD_TOUCH: float = 18.0
+const DRAG_THRESHOLD_MOUSE: float = 10.0
 
 var floor_data: Dictionary = {}
 var floor_delta: Dictionary = {}
 var player_cell := Vector2i(1, 7)
 var visual_player_cell := Vector2(1.0, 7.0)
+var camera_focus_cell := Vector2(1.0, 7.0)
+var follow_camera: bool = true
+var zoom: float = 1.12
+var pan_offset := Vector2.ZERO
 var player_hop_height: float = 0.0
 var hover_cell := Vector2i(-1, -1)
 var hover_path: Array[Vector2i] = []
 var walkability_checker: Callable
+var _ripples: Array[Dictionary] = []
+
+var _active_touches: Dictionary = {}
+var _touch_down_pos := Vector2.ZERO
+var _touch_moved: bool = false
+var _touch_ignored: bool = false
+var _pinch_active: bool = false
+var _pinch_prev_dist: float = 0.0
+var _pinch_prev_center := Vector2.ZERO
+
+var _mouse_down: bool = false
+var _mouse_down_pos := Vector2.ZERO
+var _mouse_last_pos := Vector2.ZERO
+var _mouse_dragged: bool = false
+var input_locked: bool = false
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true
+	if DisplayServer.get_name() == "headless":
+		set_process(false)
+
+
+func _process(delta: float) -> void:
+	var dirty: bool = false
+	if follow_camera and camera_focus_cell.distance_to(visual_player_cell) > 0.01:
+		camera_focus_cell = camera_focus_cell.lerp(visual_player_cell, minf(1.0, delta * 9.0))
+		dirty = true
+	for i in range(_ripples.size() - 1, -1, -1):
+		var rp: Dictionary = _ripples[i]
+		rp["t"] = float(rp["t"]) + delta / 0.34
+		if float(rp["t"]) >= 1.0:
+			_ripples.remove_at(i)
+		dirty = true
+	if dirty:
+		queue_redraw()
 
 
 func set_state(p_floor_data: Dictionary, p_delta: Dictionary, p_player_cell: Vector2i, snap_visual: bool = true) -> void:
@@ -29,6 +71,8 @@ func set_state(p_floor_data: Dictionary, p_delta: Dictionary, p_player_cell: Vec
 	player_cell = p_player_cell
 	if snap_visual:
 		visual_player_cell = Vector2(float(p_player_cell.x), float(p_player_cell.y))
+		if follow_camera and camera_focus_cell.distance_to(visual_player_cell) > 4.0:
+			camera_focus_cell = visual_player_cell
 		player_hop_height = 0.0
 	queue_redraw()
 
@@ -39,15 +83,48 @@ func set_visual_player(p_cell: Vector2, p_hop: float) -> void:
 	queue_redraw()
 
 
+func zoom_by(factor: float) -> void:
+	var next_zoom: float = clampf(zoom * factor, MIN_ZOOM, MAX_ZOOM)
+	if is_equal_approx(zoom, next_zoom):
+		return
+	zoom = next_zoom
+	zoom_changed.emit(zoom)
+	queue_redraw()
+
+
+func reset_camera() -> void:
+	zoom = 1.12
+	pan_offset = Vector2.ZERO
+	follow_camera = true
+	camera_focus_cell = visual_player_cell
+	zoom_changed.emit(zoom)
+	queue_redraw()
+
+
+func add_tap_ripple(cell: Vector2i, col: Color) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	_ripples.append({"cell": cell, "color": col, "t": 0.0})
+	queue_redraw()
+
+
 func _get_origin() -> Vector2:
-	return Vector2(size.x * 0.5, 130.0)
+	var tw: float = TILE_W * zoom
+	var th: float = TILE_H * zoom
+	var center: Vector2 = size * 0.5 + pan_offset + Vector2(0.0, 12.0)
+	return Vector2(
+		center.x - (camera_focus_cell.x - camera_focus_cell.y) * (tw * 0.5),
+		center.y - (camera_focus_cell.x + camera_focus_cell.y) * (th * 0.5)
+	)
 
 
 func cell_to_world_pos(cell: Vector2) -> Vector2:
+	var tw: float = TILE_W * zoom
+	var th: float = TILE_H * zoom
 	var origin: Vector2 = _get_origin()
 	return Vector2(
-		origin.x + (cell.x - cell.y) * (TILE_W * 0.5),
-		origin.y + (cell.x + cell.y) * (TILE_H * 0.5)
+		origin.x + (cell.x - cell.y) * (tw * 0.5),
+		origin.y + (cell.x + cell.y) * (th * 0.5)
 	)
 
 
@@ -61,13 +138,11 @@ func _update_hover_path() -> void:
 	hover_path = IsoGridRef.find_path(player_cell, hover_cell, Vector2i(int(gs[0]), int(gs[1])), walkability_checker)
 
 
-var _touch_down_pos := Vector2.ZERO
-var _touch_moved: bool = false
-var _touch_ignored: bool = false
-var _mouse_down: bool = false
-var _mouse_down_pos := Vector2.ZERO
-var _mouse_dragged: bool = false
-var input_locked: bool = false
+func _clamp_pan() -> void:
+	var max_x: float = 480.0 * zoom
+	var max_y: float = 340.0 * zoom
+	pan_offset.x = clampf(pan_offset.x, -max_x, max_x)
+	pan_offset.y = clampf(pan_offset.y, -max_y, max_y)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -77,52 +152,111 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	var gs: Array = floor_data.get("grid_size", [9, 9])
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
+	var tw: float = TILE_W * zoom
+	var th: float = TILE_H * zoom
 	var origin: Vector2 = _get_origin()
+
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			_touch_down_pos = event.position
-			_touch_moved = false
-			_touch_ignored = input_locked
+			_active_touches[event.index] = event.position
+			if _active_touches.size() == 1:
+				_touch_down_pos = event.position
+				_touch_moved = false
+				_pinch_active = false
+				_touch_ignored = input_locked
+			elif _active_touches.size() == 2:
+				_pinch_active = true
+				_touch_moved = true
+				var pts: Array = _active_touches.values()
+				_pinch_prev_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+				_pinch_prev_center = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
 		else:
-			if not _touch_moved and not _touch_ignored and not input_locked:
-				var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+			var was_tap: bool = (_active_touches.size() == 1 and not _touch_moved and not _pinch_active and not _touch_ignored and not input_locked)
+			_active_touches.erase(event.index)
+			if _active_touches.is_empty():
+				_pinch_active = false
+				_touch_ignored = false
+			elif _active_touches.size() == 1:
+				_pinch_prev_dist = 0.0
+			if was_tap:
+				var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, tw, th)
 				if IsoGridRef.is_in_bounds(c, grid_size):
 					hover_path.clear()
 					tile_clicked.emit(c)
-			_touch_ignored = false
-		accept_event()
-		return
-	if event is InputEventScreenDrag:
-		if event.position.distance_to(_touch_down_pos) > 14.0:
-			_touch_moved = true
 		accept_event()
 		return
 
-	if event.device == InputEvent.DEVICE_ID_EMULATION:
+	if event is InputEventScreenDrag:
+		_active_touches[event.index] = event.position
+		if _active_touches.size() >= 2:
+			_pinch_active = true
+			_touch_moved = true
+			var pts: Array = _active_touches.values()
+			var p0: Vector2 = pts[0]
+			var p1: Vector2 = pts[1]
+			var cur_dist: float = p0.distance_to(p1)
+			var cur_center: Vector2 = (p0 + p1) * 0.5
+			if _pinch_prev_dist > 10.0:
+				follow_camera = false
+				pan_offset += cur_center - _pinch_prev_center
+				_clamp_pan()
+				zoom_by(cur_dist / _pinch_prev_dist)
+			_pinch_prev_dist = cur_dist
+			_pinch_prev_center = cur_center
+		elif _active_touches.size() == 1 and not _pinch_active:
+			if event.position.distance_to(_touch_down_pos) > DRAG_THRESHOLD_TOUCH:
+				_touch_moved = true
+			if _touch_moved:
+				follow_camera = false
+				pan_offset += event.relative
+				_clamp_pan()
+				queue_redraw()
+		accept_event()
 		return
+
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+			zoom_by(1.12)
+			accept_event()
+			return
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+			zoom_by(0.89)
+			accept_event()
+			return
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_mouse_down = true
+				_mouse_down_pos = event.position
+				_mouse_last_pos = event.position
+				_mouse_dragged = false
+			else:
+				var was_tap: bool = _mouse_down and not _mouse_dragged and not input_locked
+				_mouse_down = false
+				if was_tap:
+					var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, tw, th)
+					if IsoGridRef.is_in_bounds(c, grid_size):
+						hover_path.clear()
+						tile_clicked.emit(c)
+			accept_event()
+			return
 
 	if event is InputEventMouseMotion:
-		if _mouse_down and event.position.distance_to(_mouse_down_pos) > 8.0:
-			_mouse_dragged = true
-		var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
+		if _mouse_down:
+			var delta: Vector2 = event.position - _mouse_last_pos
+			_mouse_last_pos = event.position
+			if event.position.distance_to(_mouse_down_pos) > DRAG_THRESHOLD_MOUSE:
+				_mouse_dragged = true
+			if _mouse_dragged:
+				follow_camera = false
+				pan_offset += delta
+				_clamp_pan()
+				queue_redraw()
+		var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, tw, th)
 		var next_hover: Vector2i = c if IsoGridRef.is_in_bounds(c, grid_size) else Vector2i(-1, -1)
 		if next_hover != hover_cell:
 			hover_cell = next_hover
 			_update_hover_path()
 			queue_redraw()
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			_mouse_down = true
-			_mouse_down_pos = event.position
-			_mouse_dragged = false
-		else:
-			var was_tap: bool = _mouse_down and not _mouse_dragged
-			_mouse_down = false
-			if was_tap:
-				var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, TILE_W, TILE_H)
-				if IsoGridRef.is_in_bounds(c, grid_size):
-					hover_path.clear()
-					tile_clicked.emit(c)
 
 
 func _draw_theme_backdrop(theme_id: String) -> void:
@@ -155,8 +289,11 @@ func _draw() -> void:
 	_draw_theme_backdrop(str(floor_data.get("theme", "forest")))
 	var gs: Array = floor_data.get("grid_size", [9, 9])
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
+	var tw: float = TILE_W * zoom
+	var th: float = TILE_H * zoom
 	var origin: Vector2 = _get_origin()
 	var font: Font = get_theme_default_font()
+	var fsz: int = clampi(int(round(16.0 * sqrt(zoom))), 13, 21)
 
 	var wall_set: Dictionary = {}
 	for w_var: Variant in floor_data.get("walls", []):
@@ -212,21 +349,21 @@ func _draw() -> void:
 	var chest_tex: Texture2D = SpriteLibraryRef.get_tower_prop("chest_closed")
 	var stairs_tex: Texture2D = SpriteLibraryRef.get_tower_prop("stairs_up")
 
-	# 1. 先繪製全部地板與路徑預覽點
+	# 1. 地板與路徑預覽
 	for s in range(grid_size.x + grid_size.y):
 		for x in range(grid_size.x):
 			var y: int = s - x
 			if y < 0 or y >= grid_size.y:
 				continue
 			var c := Vector2i(x, y)
-			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
+			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
 			if floor_tex != null:
 				var f_tint: Color = tile_tint if ((x + y) % 2 == 0) else tile_tint.darkened(0.08)
 				if c == down_cell:
 					f_tint = Color(0.68, 0.85, 1.05)
 				elif c == hover_cell:
 					f_tint = f_tint.lightened(0.24)
-				SpriteLibraryRef.draw_diamond_tile(self, floor_tex, pos, TILE_W, TILE_H, f_tint)
+				SpriteLibraryRef.draw_diamond_tile(self, floor_tex, pos, tw, th, f_tint)
 			else:
 				var floor_col: Color = floor_even if ((x + y) % 2 == 0) else floor_odd
 				if c == up_cell:
@@ -235,13 +372,22 @@ func _draw() -> void:
 					floor_col = Color(0.36, 0.56, 0.74)
 				elif c == hover_cell:
 					floor_col = floor_col.lightened(0.22)
-				IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.14, 0.18, 0.7), TILE_W, TILE_H)
+				IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.14, 0.18, 0.7), tw, th)
 			if path_set.has(c):
-				IsoGridRef.draw_diamond(self, pos, Color(0.95, 0.85, 0.42, 0.28 if c != hover_cell else 0.48), Color(1, 0.92, 0.55, 0.6), TILE_W, TILE_H, 0.55)
+				IsoGridRef.draw_diamond(self, pos, Color(0.95, 0.85, 0.42, 0.28 if c != hover_cell else 0.48), Color(1, 0.92, 0.55, 0.6), tw, th, 0.55)
 			elif c == down_cell and font != null:
-				draw_string(font, pos + Vector2(-20, 6), "下樓", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.95, 0.98, 1.0))
+				draw_string(font, pos + Vector2(-22, 6), "下樓", HORIZONTAL_ALIGNMENT_CENTER, 44, fsz, Color(0.95, 0.98, 1.0))
 
-	# 2. 依等角深度排序繪製牆壁／門／樓梯／道具／怪物與平滑移動中的勇者
+	# 點擊回饋漣漪
+	for rp: Dictionary in _ripples:
+		var rcell: Vector2i = rp["cell"]
+		var rt: float = clampf(float(rp["t"]), 0.0, 1.0)
+		var rcol: Color = rp["color"]
+		rcol.a = (1.0 - rt) * 0.9
+		var rpos: Vector2 = IsoGridRef.cell_to_world(rcell, origin, tw, th)
+		IsoGridRef.draw_diamond(self, rpos, Color(rcol.r, rcol.g, rcol.b, (1.0 - rt) * 0.28), rcol, tw, th, 0.35 + rt * 0.65)
+
+	# 2. 牆壁／門／樓梯／道具／怪物與平滑移動勇者
 	var hero_depth: int = int(floor(visual_player_cell.x + visual_player_cell.y + 0.5))
 	var hero_drawn: bool = false
 	for s in range(grid_size.x + grid_size.y):
@@ -250,26 +396,26 @@ func _draw() -> void:
 			if y < 0 or y >= grid_size.y:
 				continue
 			var c := Vector2i(x, y)
-			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, TILE_W, TILE_H)
+			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
 			if wall_set.has(c):
 				if wall_tex != null:
-					SpriteLibraryRef.draw_bottom_aligned(self, wall_tex, pos + Vector2(0, TILE_H * 0.48), TILE_W * 0.88, wall_tint, 0.04)
+					SpriteLibraryRef.draw_bottom_aligned(self, wall_tex, pos + Vector2(0, th * 0.48), tw * 0.88, wall_tint, 0.04)
 				else:
-					IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.96, TILE_H * 0.96, 44.0, wall_top, wall_left, wall_right)
+					IsoGridRef.draw_iso_box(self, pos, tw * 0.96, th * 0.96, 44.0 * zoom, wall_top, wall_left, wall_right)
 			elif c == up_cell:
 				if stairs_tex != null:
-					SpriteLibraryRef.draw_bottom_aligned(self, stairs_tex, pos + Vector2(0, TILE_H * 0.36), TILE_W * 0.88, Color(1, 1, 1), 0.04)
+					SpriteLibraryRef.draw_bottom_aligned(self, stairs_tex, pos + Vector2(0, th * 0.36), tw * 0.88, Color(1, 1, 1), 0.04)
 				elif font != null:
-					draw_string(font, pos + Vector2(-20, 6), "上樓", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.12, 0.1, 0.04))
+					draw_string(font, pos + Vector2(-22, 6), "上樓", HORIZONTAL_ALIGNMENT_CENTER, 44, fsz, Color(0.12, 0.1, 0.04))
 				if font != null:
-					draw_string(font, pos + Vector2(-18, -74), "上樓", HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(0.95, 0.96, 0.72))
+					draw_string(font, pos + Vector2(-24, -74 * zoom), "上樓", HORIZONTAL_ALIGNMENT_CENTER, 48, fsz, Color(0.95, 0.96, 0.72))
 			elif doors_by_cell.has(c):
 				if door_tex != null:
-					SpriteLibraryRef.draw_bottom_aligned(self, door_tex, pos + Vector2(0, TILE_H * 0.38), TILE_W * 0.86, Color(1, 1, 1), 0.04)
+					SpriteLibraryRef.draw_bottom_aligned(self, door_tex, pos + Vector2(0, th * 0.38), tw * 0.86, Color(1, 1, 1), 0.04)
 				else:
-					IsoGridRef.draw_iso_box(self, pos, TILE_W * 0.78, TILE_H * 0.78, 46.0, Color(0.92, 0.74, 0.26), Color(0.75, 0.55, 0.16), Color(0.58, 0.40, 0.10))
+					IsoGridRef.draw_iso_box(self, pos, tw * 0.78, th * 0.78, 46.0 * zoom, Color(0.92, 0.74, 0.26), Color(0.75, 0.55, 0.16), Color(0.58, 0.40, 0.10))
 				if font != null:
-					draw_string(font, pos + Vector2(-18, -68), "鎖門", HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(1, 0.95, 0.7))
+					draw_string(font, pos + Vector2(-24, -68 * zoom), "鎖門", HORIZONTAL_ALIGNMENT_CENTER, 48, fsz, Color(1, 0.95, 0.7))
 			elif pickups_by_cell.has(c):
 				var p_info: Dictionary = pickups_by_cell[c]
 				var ptype: String = str(p_info.get("type", ""))
@@ -283,55 +429,55 @@ func _draw() -> void:
 					p_tex = SpriteLibraryRef.get_icon(str(p_info.get("item_id", "")))
 				if p_tex != null:
 					var w_scale: float = 0.56 if ptype == "chest" else 0.42
-					SpriteLibraryRef.draw_bottom_aligned(self, p_tex, pos + Vector2(0, TILE_H * 0.18), TILE_W * w_scale, Color(1, 1, 1), 0.04)
+					SpriteLibraryRef.draw_bottom_aligned(self, p_tex, pos + Vector2(0, th * 0.18), tw * w_scale, Color(1, 1, 1), 0.04)
 				else:
 					var col: Color = Color(0.95, 0.78, 0.25) if ptype in ["key", "chest"] else Color(0.42, 0.85, 0.58)
 					if ptype == "consumable":
 						col = Color(0.95, 0.42, 0.48)
-					IsoGridRef.draw_iso_box(self, pos, 44.0, 22.0, 24.0, col, col.darkened(0.2), col.darkened(0.35))
+					IsoGridRef.draw_iso_box(self, pos, 44.0 * zoom, 22.0 * zoom, 24.0 * zoom, col, col.darkened(0.2), col.darkened(0.35))
 				if font != null:
-					draw_string(font, pos + Vector2(-18, -42), lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 15, Color(1, 1, 1))
+					draw_string(font, pos + Vector2(-24, -42 * zoom), lbl, HORIZONTAL_ALIGNMENT_CENTER, 48, fsz - 1, Color(1, 1, 1))
 			elif enemies_by_cell.has(c):
 				var e_info: Dictionary = enemies_by_cell[c]
 				var e_def: Dictionary = DataDB.get_enemy(str(e_info.get("enemy_id", "")))
 				var is_boss: bool = bool(e_def.get("is_boss", false))
 				var e_tex: Texture2D = SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", "")))
 				if is_boss:
-					IsoGridRef.draw_diamond(self, pos, Color(0.98, 0.78, 0.22, 0.32), Color(1.0, 0.88, 0.35, 0.9), TILE_W * 0.76, TILE_H * 0.76)
+					IsoGridRef.draw_diamond(self, pos, Color(0.98, 0.78, 0.22, 0.34), Color(1.0, 0.88, 0.35, 0.94), tw * 0.78, th * 0.78)
 				else:
-					IsoGridRef.draw_diamond(self, pos, Color(0, 0, 0, 0.28), Color(0, 0, 0, 0), 56.0, 28.0)
+					IsoGridRef.draw_diamond(self, pos, Color(0, 0, 0, 0.28), Color(0, 0, 0, 0), tw * 0.45, th * 0.45)
 				if e_tex != null:
-					SpriteLibraryRef.draw_bottom_aligned(self, e_tex, pos + Vector2(0, TILE_H * 0.22), TILE_W * (0.94 if is_boss else 0.72), Color(1, 1, 1), 0.04)
+					SpriteLibraryRef.draw_bottom_aligned(self, e_tex, pos + Vector2(0, th * 0.22), tw * (0.94 if is_boss else 0.72), Color(1, 1, 1), 0.04)
 				else:
 					var elem_col := Color(DataDB.get_element(str(e_def.get("element", "physical"))).get("color_hex", "#CCCCCC"))
-					IsoGridRef.draw_iso_box(self, pos, 58.0, 29.0, 40.0, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
+					IsoGridRef.draw_iso_box(self, pos, 58.0 * zoom, 29.0 * zoom, 40.0 * zoom, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
 				if font != null:
 					var e_name: String = str(e_info.get("name_override", e_def.get("name_zh", "怪"))).left(4)
-					draw_string(font, pos + Vector2(-24, -82 if is_boss else -66), e_name, HORIZONTAL_ALIGNMENT_CENTER, -1, 17, Color(1, 0.95, 0.72) if is_boss else Color(1, 1, 1))
+					draw_string(font, pos + Vector2(-42, (-82 if is_boss else -66) * zoom), e_name, HORIZONTAL_ALIGNMENT_CENTER, 84, fsz, Color(1, 0.95, 0.72) if is_boss else Color(1, 1, 1))
 		if not hero_drawn and s == hero_depth:
-			_draw_hero(origin, font)
+			_draw_hero(origin, tw, th, font, fsz)
 			hero_drawn = true
 
 	if not hero_drawn:
-		_draw_hero(origin, font)
+		_draw_hero(origin, tw, th, font, fsz)
 
 
-func _draw_hero(origin: Vector2, font: Font) -> void:
+func _draw_hero(origin: Vector2, tw: float, th: float, font: Font, fsz: int) -> void:
 	var base_pos := Vector2(
-		origin.x + (visual_player_cell.x - visual_player_cell.y) * (TILE_W * 0.5),
-		origin.y + (visual_player_cell.x + visual_player_cell.y) * (TILE_H * 0.5)
+		origin.x + (visual_player_cell.x - visual_player_cell.y) * (tw * 0.5),
+		origin.y + (visual_player_cell.x + visual_player_cell.y) * (th * 0.5)
 	)
-	IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0.32), Color(0, 0, 0, 0), 54.0, 27.0)
-	var body_pos: Vector2 = base_pos + Vector2(0.0, -player_hop_height)
+	IsoGridRef.draw_diamond(self, base_pos, Color(0.35, 0.75, 1.0, 0.22), Color(0.72, 0.92, 1.0, 0.6), tw * 0.46, th * 0.46)
+	var body_pos: Vector2 = base_pos + Vector2(0.0, -player_hop_height * zoom)
 	var hero_tex: Texture2D = SpriteLibraryRef.get_hero()
 	if hero_tex != null:
-		SpriteLibraryRef.draw_bottom_aligned(self, hero_tex, body_pos + Vector2(0, 12.0), TILE_W * 0.66, Color(1, 1, 1), 0.04)
+		SpriteLibraryRef.draw_bottom_aligned(self, hero_tex, body_pos + Vector2(0, 12.0 * zoom), tw * 0.66, Color(1, 1, 1), 0.04)
 		if font != null:
-			draw_string(font, body_pos + Vector2(-18, -76), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 17, Color(0.95, 0.98, 1.0))
+			draw_string(font, body_pos + Vector2(-24, -76 * zoom), "勇者", HORIZONTAL_ALIGNMENT_CENTER, 48, fsz, Color(0.95, 0.98, 1.0))
 	else:
-		IsoGridRef.draw_iso_box(self, body_pos, 50.0, 25.0, 48.0, Color(0.38, 0.72, 1.0), Color(0.22, 0.52, 0.85), Color(0.16, 0.38, 0.68))
+		IsoGridRef.draw_iso_box(self, body_pos, 50.0 * zoom, 25.0 * zoom, 48.0 * zoom, Color(0.38, 0.72, 1.0), Color(0.22, 0.52, 0.85), Color(0.16, 0.38, 0.68))
 		if font != null:
-			draw_string(font, body_pos + Vector2(-18, -56), "勇者", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(0.9, 0.98, 1.0))
+			draw_string(font, body_pos + Vector2(-24, -56 * zoom), "勇者", HORIZONTAL_ALIGNMENT_CENTER, 48, fsz, Color(0.9, 0.98, 1.0))
 
 
 func _theme_colors(theme_id: String) -> Dictionary:

@@ -29,10 +29,11 @@ func get_allowed_drop_elements(empowered_element: String) -> Array[String]:
 	return result
 
 
-## 結算擊殺單隻隨機秘境怪物的材料掉落。
-func resolve_realm_enemy_drops(enemy_def: Dictionary, empowered_element: String, rng: RandomNumberGenerator = null) -> Dictionary:
+## 結算擊殺單隻隨機秘境怪物的材料掉落（支援菁英／小黃王／層數倍率，仍嚴格遵守逆向排除）。
+func resolve_realm_enemy_drops(enemy_def: Dictionary, empowered_element: String, rng: RandomNumberGenerator = null, drop_multiplier: float = 1.0) -> Dictionary:
 	var generator := rng if rng != null else RandomNumberGenerator.new()
 	var drops: Dictionary = {}
+	var mult: float = maxf(1.0, drop_multiplier)
 
 	# 1. 基礎中立材料（木／石／金幣）固定正常掉落，不受逆向排除限制
 	var neutral_list: Array = enemy_def.get("neutral_drops", [])
@@ -44,7 +45,7 @@ func resolve_realm_enemy_drops(enemy_def: Dictionary, empowered_element: String,
 			var item_id: String = str(entry.get("item_id", ""))
 			var min_amt: int = int(entry.get("min", 1))
 			var max_amt: int = int(entry.get("max", min_amt))
-			var amt: int = generator.randi_range(min_amt, max_amt)
+			var amt: int = max(1, int(round(float(generator.randi_range(min_amt, max_amt)) * mult)))
 			if amt > 0 and not item_id.is_empty():
 				drops[item_id] = int(drops.get(item_id, 0)) + amt
 
@@ -53,7 +54,7 @@ func resolve_realm_enemy_drops(enemy_def: Dictionary, empowered_element: String,
 	if generator.randf() <= float(elem_cfg.get("chance", 0.0)):
 		var min_rolls: int = int(elem_cfg.get("min", 1))
 		var max_rolls: int = int(elem_cfg.get("max", min_rolls))
-		var rolls: int = generator.randi_range(min_rolls, max_rolls)
+		var rolls: int = max(1, int(round(float(generator.randi_range(min_rolls, max_rolls)) * mult)))
 		var mat_map: Dictionary = realm_rules.get("reverse_drop", {}).get("element_material_map", {})
 		var allowed_elements: Array[String] = get_allowed_drop_elements(empowered_element)
 		for _i in range(rolls):

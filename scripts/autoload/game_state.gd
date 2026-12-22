@@ -213,7 +213,21 @@ func start_realm_run(custom_seed: int = 0) -> void:
 			"equipment": []
 		}
 	}
+	if int(player.get("best_realm_floor", 0)) < 1:
+		player["best_realm_floor"] = 1
 	state_changed.emit()
+
+
+func advance_realm_next_floor() -> int:
+	var next_floor: int = int(realm.get("floor_index", 1)) + 1
+	realm["floor_index"] = next_floor
+	realm["floor_state"] = {}
+	realm["player_cell"] = [0, 0]
+	var prev_best: int = int(player.get("best_realm_floor", 0))
+	if next_floor > prev_best:
+		player["best_realm_floor"] = next_floor
+	state_changed.emit()
+	return next_floor
 
 
 func add_realm_pending_material(item_id: String, amount: int) -> void:

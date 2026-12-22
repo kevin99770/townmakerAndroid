@@ -1,5 +1,5 @@
 extends Control
-## 隨機秘境可玩介面：11x11 2.5D 等角原格回合戰鬥、逆向掉落、怪物情資、經驗升級、撤退確認與儲物空間。
+## 隨機秘境可玩介面（D3 式多層推進）：地形轉變、藍光菁英／金色小黃王、傳送門深潛／撤離二選一、鏡頭跟隨縮放與等角虛擬方向鍵。
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
 const DropResolverRef = preload("res://scripts/core/drop_resolver.gd")
@@ -8,12 +8,16 @@ const RealmGeneratorRef = preload("res://scripts/core/realm_generator.gd")
 const RealmCanvasRef = preload("res://scripts/world/realm_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const CombatVFXRef = preload("res://scripts/ui/combat_vfx.gd")
+const IsoDPadRef = preload("res://scripts/ui/iso_dpad.gd")
 
-const STEP_DURATION: float = 0.15
-const ENEMY_STEP_DURATION: float = 0.13
+const STEP_DURATION: float = 0.14
+const ENEMY_STEP_DURATION: float = 0.12
 
 var root_margin: MarginContainer
+var title_label: Label
+var zoom_label: Label
 var canvas: RealmCanvasRef
+var dpad: IsoDPadRef
 var fx_layer: Control
 var vfx_layer: CombatVFXRef
 var info_label: Label
@@ -23,6 +27,7 @@ var mp_bar: ProgressBar
 var exp_bar: ProgressBar
 var engine: CombatEngineRef
 var drop_resolver: DropResolverRef
+var realm_gen: RealmGeneratorRef
 var hero_unit: Dictionary = {}
 var floor_state: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -40,23 +45,9 @@ func _ready() -> void:
 		rng
 	)
 	drop_resolver = DropResolverRef.new(DataDB.realm_rules)
+	realm_gen = RealmGeneratorRef.new(DataDB.realm_rules, DataDB.enemies_by_id)
 
-	var is_fresh_floor: bool = false
-	if GameState.realm.get("floor_state", {}).is_empty():
-		var gen := RealmGeneratorRef.new(DataDB.realm_rules, DataDB.enemies_by_id)
-		floor_state = gen.generate_floor(
-			int(GameState.realm.get("seed", 1)),
-			int(GameState.realm.get("floor_index", 1)),
-			GameState.realm.get("env_snapshot", {})
-		)
-		floor_state["relics_applied"] = false
-		GameState.realm["floor_state"] = floor_state
-		var sc: Array = floor_state.get("start_cell", [1, 5])
-		GameState.realm["player_cell"] = [int(sc[0]), int(sc[1])]
-		is_fresh_floor = true
-	else:
-		floor_state = GameState.realm["floor_state"]
-
+	var is_fresh_floor: bool = _ensure_floor_loaded()
 	hero_unit = GameState.build_player_combat_unit()
 	var relic_notice := ""
 	if not bool(floor_state.get("relics_applied", false)):
@@ -77,16 +68,33 @@ func _ready() -> void:
 		SaveManager.save_game()
 
 	_build_ui()
-	UIThemeHelperRef.apply_safe_margins(root_margin, 28, 20, 28, 20)
+	UIThemeHelperRef.apply_safe_margins(root_margin, 20, 14, 20, 14)
 	if not relic_notice.is_empty():
 		status_label.text += relic_notice
 	SceneRouter.transition_blocked.connect(_on_transition_blocked)
 	_refresh()
+	canvas.snap_camera_to_player()
+
+
+func _ensure_floor_loaded() -> bool:
+	if GameState.realm.get("floor_state", {}).is_empty():
+		floor_state = realm_gen.generate_floor(
+			int(GameState.realm.get("seed", 1)),
+			int(GameState.realm.get("floor_index", 1)),
+			GameState.realm.get("env_snapshot", {})
+		)
+		floor_state["relics_applied"] = false
+		GameState.realm["floor_state"] = floor_state
+		var sc: Array = floor_state.get("start_cell", [1, 5])
+		GameState.realm["player_cell"] = [int(sc[0]), int(sc[1])]
+		return true
+	floor_state = GameState.realm["floor_state"]
+	return false
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		for mname: String in ["RealmStorageModal", "RealmEnemyInspectModal", "RealmRetreatConfirmModal"]:
+		for mname: String in ["RealmStorageModal", "RealmEnemyInspectModal", "RealmRetreatConfirmModal", "RealmPortalModal"]:
 			var modal: Node = get_node_or_null(mname)
 			if modal != null:
 				modal.queue_free()
@@ -96,95 +104,167 @@ func _notification(what: int) -> void:
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color(0.11, 0.08, 0.14, 1.0)
+	bg.color = Color(0.09, 0.07, 0.12, 1.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
 	root_margin = MarginContainer.new()
 	root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root_margin.add_theme_constant_override("margin_left", 28)
-	root_margin.add_theme_constant_override("margin_right", 28)
-	root_margin.add_theme_constant_override("margin_top", 20)
-	root_margin.add_theme_constant_override("margin_bottom", 20)
+	root_margin.add_theme_constant_override("margin_left", 20)
+	root_margin.add_theme_constant_override("margin_right", 20)
+	root_margin.add_theme_constant_override("margin_top", 14)
+	root_margin.add_theme_constant_override("margin_bottom", 14)
 	add_child(root_margin)
 
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 12)
+	root.add_theme_constant_override("separation", 8)
 	root_margin.add_child(root)
 
+	# 精簡頂部列
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 12)
+	top_bar.add_theme_constant_override("separation", 10)
 	root.add_child(top_bar)
 
-	var title := Label.new()
-	title.text = "隨機秘境（原格回合制｜逆向掉落｜不可中途回家）"
-	title.add_theme_font_size_override("font_size", 28)
-	title.modulate = Color(0.95, 0.78, 1.0)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_bar.add_child(title)
+	title_label = Label.new()
+	title_label.add_theme_font_size_override("font_size", 25)
+	title_label.modulate = Color(0.98, 0.86, 1.0)
+	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(title_label)
 
 	var blocked_home_btn := Button.new()
-	blocked_home_btn.text = "回家園（鎖定）"
-	blocked_home_btn.custom_minimum_size = Vector2(160, 52)
+	blocked_home_btn.text = "回家(鎖定)"
+	blocked_home_btn.custom_minimum_size = Vector2(130, 44)
 	blocked_home_btn.pressed.connect(func() -> void: SceneRouter.go_to_homeland())
 	top_bar.add_child(blocked_home_btn)
 
 	var retreat_btn := Button.new()
-	retreat_btn.text = "主動撤退 (70%材料+新裝)"
-	retreat_btn.custom_minimum_size = Vector2(266, 52)
+	retreat_btn.text = "主動撤退(70%)"
+	retreat_btn.custom_minimum_size = Vector2(174, 44)
 	retreat_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		_open_retreat_confirm_modal()
 	)
 	top_bar.add_child(retreat_btn)
 
+	# 中央主區（盡量放大地圖視野，右側欄精簡到 296px）
 	var middle := HBoxContainer.new()
 	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	middle.add_theme_constant_override("separation", 18)
+	middle.add_theme_constant_override("separation", 12)
 	root.add_child(middle)
 
+	var map_container := Control.new()
+	map_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle.add_child(map_container)
+
 	var frame := PanelContainer.new()
-	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.62, 0.45, 0.76, 0.78), 0.92, 4, 4))
-	middle.add_child(frame)
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.62, 0.45, 0.76, 0.78), 0.94, 2, 2))
+	map_container.add_child(frame)
 
 	canvas = RealmCanvasRef.new()
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	canvas.clip_contents = true
 	canvas.tile_clicked.connect(_on_tile_clicked)
+	canvas.zoom_changed.connect(func(z: float) -> void:
+		if zoom_label != null:
+			zoom_label.text = "%d%%" % int(round(z * 100.0))
+	)
 	frame.add_child(canvas)
 
+	# 左下懸浮等角虛擬方向鍵（左手拇指零誤觸移動＋撞怪開打）
+	dpad = IsoDPadRef.new()
+	dpad.set_center_label("⚔")
+	dpad.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	dpad.offset_left = 12
+	dpad.offset_bottom = -12
+	dpad.offset_top = -208
+	dpad.offset_right = 228
+	dpad.direction_pressed.connect(_on_dpad_dir)
+	dpad.action_pressed.connect(_on_dpad_center_action)
+	map_container.add_child(dpad)
+
+	# 右上懸浮縮放與回中控制條
+	var zoom_panel := PanelContainer.new()
+	zoom_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.84, 14, 8, 5))
+	zoom_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	zoom_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	zoom_panel.offset_right = -12
+	zoom_panel.offset_top = 12
+	map_container.add_child(zoom_panel)
+
+	var z_row := HBoxContainer.new()
+	z_row.add_theme_constant_override("separation", 4)
+	zoom_panel.add_child(z_row)
+
+	var zout := Button.new()
+	zout.text = "－"
+	zout.custom_minimum_size = Vector2(44, 40)
+	zout.focus_mode = Control.FOCUS_NONE
+	zout.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		canvas.zoom_by(0.86)
+	)
+	z_row.add_child(zout)
+
+	zoom_label = Label.new()
+	zoom_label.text = "%d%%" % int(round(canvas.zoom * 100.0))
+	zoom_label.custom_minimum_size = Vector2(54, 0)
+	zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zoom_label.add_theme_font_size_override("font_size", 16)
+	z_row.add_child(zoom_label)
+
+	var zin := Button.new()
+	zin.text = "＋"
+	zin.custom_minimum_size = Vector2(44, 40)
+	zin.focus_mode = Control.FOCUS_NONE
+	zin.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		canvas.zoom_by(1.16)
+	)
+	z_row.add_child(zin)
+
+	var zreset := Button.new()
+	zreset.text = "◎"
+	zreset.custom_minimum_size = Vector2(44, 40)
+	zreset.focus_mode = Control.FOCUS_NONE
+	zreset.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		canvas.reset_camera()
+	)
+	z_row.add_child(zreset)
+
+	# 精簡右側資訊欄
 	var side := PanelContainer.new()
-	side.custom_minimum_size = Vector2(400, 0)
-	side.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.76, 0.56, 0.86, 0.78), 0.88, 16, 14))
+	side.custom_minimum_size = Vector2(296, 0)
+	side.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.76, 0.56, 0.86, 0.78), 0.88, 12, 10))
 	middle.add_child(side)
 
 	var side_vbox := VBoxContainer.new()
-	side_vbox.add_theme_constant_override("separation", 10)
+	side_vbox.add_theme_constant_override("separation", 8)
 	side.add_child(side_vbox)
 
-	hp_bar = _make_bar(UIThemeHelperRef.make_bar_style(Color(0.18, 0.08, 0.08, 0.9), Color(0.32, 0.82, 0.44, 1.0), 8), 24)
+	hp_bar = _make_bar(UIThemeHelperRef.make_bar_style(Color(0.18, 0.08, 0.08, 0.9), Color(0.32, 0.82, 0.44, 1.0), 8), 22)
 	side_vbox.add_child(hp_bar)
-	mp_bar = _make_bar(UIThemeHelperRef.make_bar_style(Color(0.08, 0.12, 0.22, 0.9), Color(0.28, 0.64, 0.98, 1.0), 8), 22)
+	mp_bar = _make_bar(UIThemeHelperRef.make_bar_style(Color(0.08, 0.12, 0.22, 0.9), Color(0.28, 0.64, 0.98, 1.0), 8), 20)
 	side_vbox.add_child(mp_bar)
-	exp_bar = _make_bar(UIThemeHelperRef.make_bar_style(Color(0.18, 0.15, 0.08, 0.9), Color(0.95, 0.78, 0.28, 1.0), 8), 20)
+	exp_bar = _make_bar(UIThemeHelperRef.make_bar_style(Color(0.18, 0.15, 0.08, 0.9), Color(0.95, 0.78, 0.28, 1.0), 8), 18)
 	side_vbox.add_child(exp_bar)
 
 	info_label = Label.new()
-	info_label.add_theme_font_size_override("font_size", 19)
+	info_label.add_theme_font_size_override("font_size", 17)
 	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side_vbox.add_child(info_label)
 
+	# 底部技能與補給列
 	var action_scroll := ScrollContainer.new()
 	action_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	action_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	root.add_child(action_scroll)
 
 	var action_row := HBoxContainer.new()
-	action_row.add_theme_constant_override("separation", 10)
+	action_row.add_theme_constant_override("separation", 8)
 	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	action_scroll.add_child(action_row)
 
@@ -194,7 +274,7 @@ func _build_ui() -> void:
 		var is_eq: bool = str(sk.get("source_type", "base")) == "equipment"
 		var btn := Button.new()
 		btn.text = "%s%s (MP:%d)" % ["★" if is_eq else "", str(sk.get("name_zh", sid)), int(sk.get("mp_cost", 0))]
-		btn.custom_minimum_size = Vector2(174, 58)
+		btn.custom_minimum_size = Vector2(166, 54)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if is_eq:
 			btn.modulate = Color(1.0, 0.92, 0.58)
@@ -202,26 +282,26 @@ func _build_ui() -> void:
 		action_row.add_child(btn)
 
 	var def_btn := Button.new()
-	def_btn.text = "防禦 (+8MP)"
-	def_btn.custom_minimum_size = Vector2(146, 58)
+	def_btn.text = "防禦(+8MP)"
+	def_btn.custom_minimum_size = Vector2(132, 54)
 	def_btn.pressed.connect(func() -> void: _perform_turn_action({"type": "defend"}, null))
 	action_row.add_child(def_btn)
 
 	var hp_btn := Button.new()
-	hp_btn.text = "HP藥(耗1T)"
-	hp_btn.custom_minimum_size = Vector2(138, 58)
+	hp_btn.text = "HP藥(1T)"
+	hp_btn.custom_minimum_size = Vector2(118, 54)
 	hp_btn.pressed.connect(func() -> void: _drink_potion("hp_potion_small"))
 	action_row.add_child(hp_btn)
 
 	var mp_btn := Button.new()
-	mp_btn.text = "MP藥(耗1T)"
-	mp_btn.custom_minimum_size = Vector2(138, 58)
+	mp_btn.text = "MP藥(1T)"
+	mp_btn.custom_minimum_size = Vector2(118, 54)
 	mp_btn.pressed.connect(func() -> void: _drink_potion("mp_potion_small"))
 	action_row.add_child(mp_btn)
 
 	var storage_btn := Button.new()
 	storage_btn.text = "儲物空間"
-	storage_btn.custom_minimum_size = Vector2(132, 58)
+	storage_btn.custom_minimum_size = Vector2(124, 54)
 	storage_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		_open_storage_modal()
@@ -229,9 +309,9 @@ func _build_ui() -> void:
 	action_row.add_child(storage_btn)
 
 	status_label = Label.new()
-	status_label.add_theme_font_size_override("font_size", 20)
-	status_label.modulate = Color(0.98, 0.80, 0.50)
-	status_label.text = "點擊地板移動；點遠處怪物檢視逆向掉落情資；相鄰點擊開打！抵達「出口」帶出 100% 戰利品。"
+	status_label.add_theme_font_size_override("font_size", 18)
+	status_label.modulate = Color(0.98, 0.84, 0.52)
+	status_label.text = "可用左下方向鍵或點擊格子移動／打怪；抵達「傳送門」可選擇繼續深潛下一層或 100% 撤離！"
 	root.add_child(status_label)
 
 	vfx_layer = CombatVFXRef.new()
@@ -242,6 +322,28 @@ func _build_ui() -> void:
 	fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fx_layer.z_index = 45
 	add_child(fx_layer)
+
+
+func _on_dpad_dir(delta: Vector2i) -> void:
+	if is_animating:
+		return
+	var target: Vector2i = _get_player_cell() + delta
+	var gs: Array = floor_state.get("grid_size", [11, 11])
+	if not IsoGridRef.is_in_bounds(target, Vector2i(int(gs[0]), int(gs[1]))):
+		AudioManager.play("error")
+		status_label.text = "已達邊界。"
+		return
+	_on_tile_clicked(target)
+
+
+func _on_dpad_center_action() -> void:
+	if is_animating:
+		return
+	var adj_idx: int = _find_adjacent_enemy_index(_get_player_cell())
+	if adj_idx >= 0:
+		_perform_turn_action({"type": "attack"}, floor_state["enemies"][adj_idx])
+	else:
+		_perform_turn_action({"type": "defend"}, null)
 
 
 func _make_bar(styles: Dictionary, height: int) -> ProgressBar:
@@ -255,7 +357,7 @@ func _make_bar(styles: Dictionary, height: int) -> ProgressBar:
 	val_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	val_lbl.add_theme_font_size_override("font_size", 15)
+	val_lbl.add_theme_font_size_override("font_size", 14)
 	val_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	val_lbl.add_theme_constant_override("outline_size", 3)
 	bar.add_child(val_lbl)
@@ -268,7 +370,7 @@ func _update_bar(bar: ProgressBar, cur: int, max_v: int, prefix: String) -> void
 	bar.value = clampi(cur, 0, safe_max)
 	var lbl: Label = bar.get_node_or_null("ValueLabel")
 	if lbl != null:
-		lbl.text = "%s %d / %d" % [prefix, max(0, cur), safe_max]
+		lbl.text = "%s %d/%d" % [prefix, max(0, cur), safe_max]
 
 
 func _spawn_cell_popup(cell: Vector2i, text_val: String, col: Color, font_size: int = 23) -> void:
@@ -277,6 +379,122 @@ func _spawn_cell_popup(cell: Vector2i, text_val: String, col: Color, font_size: 
 	var local_pos: Vector2 = canvas.cell_to_world_pos(Vector2(float(cell.x), float(cell.y)))
 	var fx_pos: Vector2 = canvas.get_global_rect().position + local_pos - fx_layer.get_global_rect().position + Vector2(0, -34)
 	UIThemeHelperRef.spawn_floating_text(fx_layer, fx_pos, text_val, col, font_size, 52.0, 0.90)
+
+
+func _open_portal_decision_modal() -> void:
+	var old_m: Node = get_node_or_null("RealmPortalModal")
+	if old_m != null:
+		old_m.queue_free()
+
+	var cur_floor: int = int(GameState.realm.get("floor_index", 1))
+	var next_floor: int = cur_floor + 1
+	var next_biome: Dictionary = realm_gen.pick_biome(int(GameState.realm.get("seed", 1)), next_floor)
+	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": []})
+	var p_mats: Dictionary = pending.get("materials", {})
+	var p_eq_cnt: int = (pending.get("equipment", []) as Array).size()
+	var alive_gold_boss: int = 0
+	for e_var: Variant in floor_state.get("enemies", []):
+		var e: Dictionary = e_var
+		if bool(e.get("alive", true)) and str(e.get("rarity_tier", "")) == "gold_boss":
+			alive_gold_boss += 1
+
+	var layer := CanvasLayer.new()
+	layer.name = "RealmPortalModal"
+	layer.layer = 28
+	add_child(layer)
+
+	var dimmer := ColorRect.new()
+	dimmer.color = Color(0.03, 0.03, 0.07, 0.80)
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dimmer)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(720, 330)
+	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.46, 0.98, 0.80, 0.95), 0.96, 30, 24))
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	card.add_child(vbox)
+
+	var t := Label.new()
+	t.text = "秘境傳送門 — 第 %d 層突破！" % cur_floor
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_font_size_override("font_size", 32)
+	t.modulate = Color(0.75, 1.0, 0.88)
+	vbox.add_child(t)
+
+	var warn_line: String = ("\n⚠ 注意：本層仍有 %d 隻小黃王未擊殺（必掉高階裝備）！" % alive_gold_boss) if alive_gold_boss > 0 else "\n★ 本層首領已清除，狀態已準備就緒！"
+	var body := Label.new()
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_font_size_override("font_size", 19)
+	body.text = (
+		"累積臨時材料：%s\n累積新裝備：%d 件%s\n\n"
+		+ "下一層預告：第 %d 層【%s】\n（怪物更強，且必出小黃王、掉率與稀有度再提升！）"
+	) % [DataDB.format_materials(p_mats), p_eq_cnt, warn_line, next_floor, str(next_biome.get("name_zh", "未知秘境"))]
+	vbox.add_child(body)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 18)
+	vbox.add_child(btn_row)
+
+	var stay_btn := Button.new()
+	stay_btn.text = "繼續探索本層"
+	stay_btn.custom_minimum_size = Vector2(150, 56)
+	stay_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		layer.queue_free()
+	)
+	btn_row.add_child(stay_btn)
+
+	var deep_btn := Button.new()
+	deep_btn.text = "深潛 → 第 %d 層" % next_floor
+	deep_btn.custom_minimum_size = Vector2(210, 56)
+	deep_btn.modulate = Color(1.0, 0.90, 0.42)
+	deep_btn.pressed.connect(func() -> void:
+		layer.queue_free()
+		_descend_to_next_floor()
+	)
+	btn_row.add_child(deep_btn)
+
+	var clear_btn := Button.new()
+	clear_btn.text = "安全撤離 (100%)"
+	clear_btn.custom_minimum_size = Vector2(210, 56)
+	clear_btn.modulate = Color(0.62, 1.0, 0.78)
+	clear_btn.pressed.connect(func() -> void:
+		AudioManager.play("victory")
+		layer.queue_free()
+		GameState.sync_player_after_combat(hero_unit)
+		SceneRouter.exit_realm("clear")
+	)
+	btn_row.add_child(clear_btn)
+
+
+func _descend_to_next_floor() -> void:
+	is_animating = false
+	canvas.input_locked = false
+	GameState.sync_player_after_combat(hero_unit)
+	var next_floor: int = GameState.advance_realm_next_floor()
+	_ensure_floor_loaded()
+	floor_state["relics_applied"] = true
+	floor_state["cached_start_shield"] = int(hero_unit.get("shield", 0))
+	SaveManager.save_game()
+	AudioManager.play("door")
+	_refresh()
+	canvas.snap_camera_to_player()
+	var b_name: String = str(floor_state.get("biome", {}).get("name_zh", "秘境"))
+	status_label.text = "已進入第 %d 層【%s】！黃王×%d｜藍菁英×%d，小心迎戰！" % [
+		next_floor, b_name,
+		int(floor_state.get("gold_boss_count", 0)),
+		int(floor_state.get("elite_count", 0))
+	]
+	_spawn_cell_popup(_get_player_cell(), "第 %d 層：%s" % [next_floor, b_name], Color(1.0, 0.90, 0.42), 26)
 
 
 func _open_retreat_confirm_modal() -> void:
@@ -357,8 +575,9 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 		old_m.queue_free()
 
 	var emp_elem: String = str(enemy.get("empowered_element", enemy.get("element", "wood")))
+	var r_tier: String = str(enemy.get("rarity_tier", "normal"))
 	var elem_def: Dictionary = DataDB.get_element(emp_elem)
-	var elem_col := Color(str(elem_def.get("color_hex", "#ECEFF1")))
+	var border_col: Color = Color(1.0, 0.85, 0.22) if r_tier == "gold_boss" else (Color(0.38, 0.78, 1.0) if r_tier == "elite" else Color(str(elem_def.get("color_hex", "#ECEFF1"))))
 	var weak_names: PackedStringArray = []
 	for w: Variant in elem_def.get("weak_to", []):
 		weak_names.append(DataDB.get_element_display_name(str(w)))
@@ -386,8 +605,8 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(580, 280)
-	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(elem_col, 0.96, 26, 22))
+	card.custom_minimum_size = Vector2(580, 300)
+	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(border_col, 0.96, 26, 22))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -395,18 +614,23 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	card.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "[%s強化] %s" % [DataDB.get_element_display_name(emp_elem), str(enemy.get("name_zh", "秘境怪"))]
-	title.add_theme_font_size_override("font_size", 28)
-	title.modulate = elem_col.lightened(0.28)
+	title.text = "[%s] %s" % [DataDB.get_element_display_name(emp_elem), str(enemy.get("name_zh", "秘境怪"))]
+	title.add_theme_font_size_override("font_size", 26)
+	title.modulate = border_col.lightened(0.25)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(title)
 
+	var equip_pct: int = int(round(float(enemy.get("equip_chance", 0.35)) * 100.0))
+	var min_rar: String = str(enemy.get("min_rarity", ""))
+	var min_rar_note: String = ("（保底%s以上）" % DataDB.get_rarity_display_name(min_rar)) if not min_rar.is_empty() else ""
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size", 20)
-	body.text = "HP：%d / %d　｜　攻：%d　｜　防：%d\n弱點屬性：%s（克制 ×1.35）\n\n【逆向掉落提示】\n✖ 排除掉落：%s\n✔ 可能掉落：%s\n（走至相鄰格後點擊即可攻擊！）" % [
+	body.add_theme_font_size_override("font_size", 19)
+	body.text = "HP：%d / %d　｜　攻：%d　｜　防：%d　｜　速：%d\n弱點屬性：%s（克制 ×1.35）\n掉落倍率：×%.2f｜掉裝率：%d%%%s\n\n【逆向掉落提示】\n✖ 排除掉落：%s\n✔ 可能掉落：%s" % [
 		int(enemy.get("hp", 0)), int(enemy.get("max_hp", 1)),
-		int(enemy.get("atk", 10)), int(enemy.get("def", 4)),
+		int(enemy.get("atk", 10)), int(enemy.get("def", 4)), int(enemy.get("speed", 10)),
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
+		float(enemy.get("drop_mult", 1.0)), equip_pct, min_rar_note,
 		excluded_mat,
 		"、".join(drop_names)
 	]
@@ -463,7 +687,7 @@ func _open_storage_modal() -> void:
 	var hdr := HBoxContainer.new()
 	vbox.add_child(hdr)
 	var title := Label.new()
-	title.text = "秘境儲物空間（藥水／臨時戰利品／已穿戴裝備）"
+	title.text = "秘境儲物空間（藥水／累積臨時戰利品／裝備）"
 	title.add_theme_font_size_override("font_size", 28)
 	title.modulate = Color(1.0, 0.90, 0.62)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -515,7 +739,7 @@ func _open_storage_modal() -> void:
 	var p_mats: Dictionary = pending.get("materials", {})
 	var p_eqs: Array = pending.get("equipment", [])
 	var pend_hdr := Label.new()
-	pend_hdr.text = "\n【本次秘境臨時背包（出口100% / 撤退70%+新裝 / 死20%失新裝）】"
+	pend_hdr.text = "\n【本次秘境累積背包（傳送門撤離100% / 主動70%+新裝 / 死20%失新裝）】"
 	pend_hdr.add_theme_font_size_override("font_size", 22)
 	pend_hdr.modulate = Color(1.0, 0.88, 0.48)
 	body.add_child(pend_hdr)
@@ -539,45 +763,6 @@ func _open_storage_modal() -> void:
 			pel.text = "• [新][%s] %s（詞綴 %d）" % [DataDB.get_rarity_display_name(p_rid), str(pe.get("name_zh", "")), (pe.get("affixes", []) as Array).size()]
 			body.add_child(pel)
 
-	var eq_hdr := Label.new()
-	eq_hdr.text = "\n【目前穿戴裝備（秘境中鎖定）】"
-	eq_hdr.add_theme_font_size_override("font_size", 22)
-	body.add_child(eq_hdr)
-	var equip: Dictionary = GameState.player.get("equipment", {})
-	var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
-	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
-		var ev: Variant = equip.get(sk, null)
-		var elbl := Label.new()
-		elbl.add_theme_font_size_override("font_size", 19)
-		if typeof(ev) == TYPE_DICTIONARY:
-			var ed: Dictionary = ev
-			var e_rid: String = str(ed.get("rarity", "common"))
-			elbl.modulate = DataDB.get_rarity_color(e_rid).lightened(0.15)
-			elbl.text = "• %s：[%s] %s（符文 %d）" % [slot_labels[sk], DataDB.get_rarity_display_name(e_rid), str(ed.get("name_zh", "")), (ed.get("socketed_runes", []) as Array).size()]
-		else:
-			elbl.text = "• %s：（空）" % slot_labels[sk]
-		body.add_child(elbl)
-
-	var inv: Array = GameState.player.get("inventory_equipment", [])
-	var inv_hdr := Label.new()
-	inv_hdr.text = "\n【既有背包裝備（受保護，共 %d 件）】" % inv.size()
-	inv_hdr.add_theme_font_size_override("font_size", 22)
-	body.add_child(inv_hdr)
-	if inv.is_empty():
-		var ei := Label.new()
-		ei.text = "目前背包尚未存放額外裝備。"
-		ei.add_theme_font_size_override("font_size", 19)
-		body.add_child(ei)
-	else:
-		for eq_var: Variant in inv:
-			var eq: Dictionary = eq_var
-			var q_rid: String = str(eq.get("rarity", "common"))
-			var ql := Label.new()
-			ql.add_theme_font_size_override("font_size", 19)
-			ql.modulate = DataDB.get_rarity_color(q_rid).lightened(0.15)
-			ql.text = "• [%s] %s（詞綴 %d）" % [DataDB.get_rarity_display_name(q_rid), str(eq.get("name_zh", "")), (eq.get("affixes", []) as Array).size()]
-			body.add_child(ql)
-
 
 func _get_player_cell() -> Vector2i:
 	var arr: Array = GameState.realm.get("player_cell", [1, 5])
@@ -591,17 +776,23 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 	var enemy_idx: int = _find_alive_enemy_index(cell)
 	if enemy_idx >= 0:
 		if IsoGridRef.manhattan(player_cell, cell) == 1:
+			canvas.add_tap_ripple(cell, Color(1.0, 0.56, 0.25))
 			_perform_turn_action({"type": "attack"}, floor_state["enemies"][enemy_idx])
 		else:
+			canvas.add_tap_ripple(cell, Color(0.62, 0.85, 1.0))
 			AudioManager.play("tap")
 			_open_enemy_inspect_modal(floor_state["enemies"][enemy_idx])
-			status_label.text = "已開啟秘境怪物情資：請留意逆向掉落排除屬性！"
+			status_label.text = "已開啟怪物情資：移動至相鄰格或用方向鍵即可開戰！"
 		return
 
 	if str(floor_state.get("tiles", {}).get("%d,%d" % [cell.x, cell.y], "wall")) == "wall":
+		canvas.add_tap_ripple(cell, Color(1.0, 0.36, 0.32))
+		AudioManager.play("error")
+		status_label.text = "此格為牆壁，無法通行。"
 		return
 
 	if IsoGridRef.manhattan(player_cell, cell) == 1:
+		canvas.add_tap_ripple(cell, Color(1.0, 0.90, 0.45))
 		_step_player_to(cell)
 		return
 
@@ -613,7 +804,12 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 		func(p: Vector2i) -> bool: return _is_realm_cell_walkable(p)
 	)
 	if not path.is_empty():
+		canvas.add_tap_ripple(path[0], Color(1.0, 0.90, 0.45))
 		_step_player_to(path[0])
+	else:
+		canvas.add_tap_ripple(cell, Color(1.0, 0.40, 0.36))
+		AudioManager.play("error")
+		status_label.text = "無法到達該格（可能被怪物或牆壁阻擋）。"
 
 
 func _is_realm_cell_walkable(p: Vector2i) -> bool:
@@ -625,6 +821,7 @@ func _is_realm_cell_walkable(p: Vector2i) -> bool:
 func _step_player_to(cell: Vector2i) -> void:
 	is_animating = true
 	canvas.input_locked = true
+	canvas.follow_camera = true
 	var actual_cell: Vector2i = _get_player_cell()
 	var start_vec: Vector2 = canvas.visual_player_cell
 	if start_vec.distance_to(Vector2(float(actual_cell.x), float(actual_cell.y))) > 1.5:
@@ -646,7 +843,6 @@ func _step_player_to(cell: Vector2i) -> void:
 	GameState.realm["player_cell"] = [cell.x, cell.y]
 	canvas.set_state(floor_state, cell, true)
 
-	# 開啟寶箱
 	for ch_var: Variant in floor_state.get("chests", []):
 		var ch: Dictionary = ch_var
 		if bool(ch.get("opened", false)):
@@ -666,11 +862,11 @@ func _step_player_to(cell: Vector2i) -> void:
 		is_animating = false
 		canvas.input_locked = false
 		AudioManager.play("victory")
-		GameState.sync_player_after_combat(hero_unit)
-		SceneRouter.exit_realm("clear")
+		_refresh()
+		_open_portal_decision_modal()
 		return
 
-	await get_tree().create_timer(0.05).timeout
+	await get_tree().create_timer(0.04).timeout
 	if not is_inside_tree():
 		return
 	await _advance_enemies_turn_animated()
@@ -708,6 +904,19 @@ func _compute_env_total() -> int:
 	return total
 
 
+func _roll_equipment_rarity_with_floor(min_rarity: String) -> String:
+	var rarity_bonus: float = float(floor_state.get("rarity_bonus", 0.0))
+	var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
+	var rolled_id: String = str(loot_gen.roll_rarity(rarity_bonus, rng).get("id", "common"))
+	var order := ["common", "magic", "rare", "unique"]
+	if not min_rarity.is_empty():
+		var min_i: int = order.find(min_rarity)
+		var cur_i: int = order.find(rolled_id)
+		if min_i >= 0 and cur_i < min_i:
+			return min_rarity
+	return rolled_id
+
+
 func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 	if is_animating:
 		return
@@ -720,6 +929,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 
 	is_animating = true
 	canvas.input_locked = true
+	canvas.follow_camera = true
 	if typeof(target_enemy) == TYPE_DICTIONARY:
 		var target_ec: Array = (target_enemy as Dictionary).get("cell", [0, 0])
 		var from_px: Vector2 = canvas.cell_to_world_pos(Vector2(float(_get_player_cell().x), float(_get_player_cell().y)))
@@ -729,7 +939,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		lunge_tw.tween_method(func(t: float) -> void:
 			canvas.player_lunge_offset = lunge_dir * sin(t * PI)
 			canvas.queue_redraw()
-		, 0.0, 1.0, 0.16)
+		, 0.0, 1.0, 0.14)
 		await lunge_tw.finished
 		if not is_inside_tree():
 			return
@@ -747,31 +957,38 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		AudioManager.play("crit" if is_crit else ("skill" if str(action.get("type", "")) == "skill" else "hit"))
 		if DisplayServer.get_name() != "headless" and vfx_layer != null:
 			var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
-			vfx_layer.spawn_hit_effect(e_px, fx_elem, is_crit, 0.92 if is_crit else 0.72)
+			vfx_layer.spawn_hit_effect(e_px, fx_elem, is_crit, 0.96 if is_crit else 0.74)
 		var bonus_tag: String = " 追擊!" if res.has("bonus_vs_status_triggered") else ""
 		_spawn_cell_popup(ec, ("暴擊 -%d!%s" % [dmg_amt, bonus_tag]) if is_crit else ("-%d%s" % [dmg_amt, bonus_tag]), Color(1.0, 0.88, 0.30) if is_crit else Color(1.0, 0.95, 0.82), 27 if is_crit else 23)
 		msg = "對[%s]%s%s 造成 %d 傷害！" % [DataDB.get_element_display_name(str(e.get("empowered_element", "physical"))), str(e.get("name_zh", "")), bonus_tag, dmg_amt]
 		if int(e.get("hp", 0)) <= 0:
+			var is_gold_boss: bool = (str(e.get("rarity_tier", "")) == "gold_boss")
 			if DisplayServer.get_name() != "headless":
 				if vfx_layer != null:
 					var ko_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
-					vfx_layer.spawn_hit_effect(ko_px, str(e.get("empowered_element", "fire")), true, 1.05)
-				await get_tree().create_timer(0.32).timeout
+					vfx_layer.spawn_hit_effect(ko_px, "fire" if is_gold_boss else str(e.get("empowered_element", "fire")), true, 1.32 if is_gold_boss else 1.05)
+				await get_tree().create_timer(0.42 if is_gold_boss else 0.30).timeout
 				if not is_inside_tree():
 					return
 			e["alive"] = false
 			var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
 			var emp_elem: String = str(e.get("empowered_element", e.get("element", "wood")))
-			var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops(e_def, emp_elem, rng)
+			var drop_mult: float = float(e.get("drop_mult", 1.0))
+			var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops(e_def, emp_elem, rng, drop_mult)
 			for mid: String in drops.keys():
 				GameState.add_realm_pending_material(mid, int(drops[mid]))
 			var loot_note := ""
-			if rng.randf() < 0.35:
+			var eq_chance: float = float(e.get("equip_chance", 0.35))
+			if rng.randf() < eq_chance:
 				var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
-				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)), rng)
+				var force_rar: String = _roll_equipment_rarity_with_floor(str(e.get("min_rarity", "")))
+				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)), rng, force_rar)
 				GameState.add_realm_pending_equipment(rolled_eq)
-				loot_note = "＋[%s]%s" % [DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common"))), str(rolled_eq.get("name_zh", ""))]
-			var exp_gain: int = int(e_def.get("base_exp", 18)) + _compute_env_total() * 2
+				var r_zh: String = DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common")))
+				loot_note = "＋[%s]%s" % [r_zh, str(rolled_eq.get("name_zh", ""))]
+				_spawn_cell_popup(ec, "★[%s]%s" % [r_zh, str(rolled_eq.get("name_zh", "")).left(5)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 22)
+			var exp_mult: float = float(e.get("exp_mult", 1.0))
+			var exp_gain: int = max(1, int(round(float(int(e_def.get("base_exp", 18)) + _compute_env_total() * 2) * exp_mult)))
 			GameState.sync_player_after_combat(hero_unit)
 			var lv_res: Dictionary = GameState.add_exp(exp_gain)
 			var lv_note := ""
@@ -782,7 +999,9 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				AudioManager.play("level_up")
 				_spawn_cell_popup(_get_player_cell(), "升級 Lv.%d!" % int(lv_res["new_level"]), Color(1.0, 0.90, 0.32), 28)
 				lv_note = " ★升級 Lv.%d(全回復!)" % int(lv_res["new_level"])
-			msg += " 擊殺！EXP+%d、逆向掉落 %s %s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, lv_note]
+			elif is_gold_boss:
+				AudioManager.play("chest")
+			msg += " 擊殺！EXP+%d、掉落 %s %s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, lv_note]
 	elif int(res.get("restored_hp", 0)) > 0 or res.has("shield_added"):
 		var hp_s: int = int(res.get("restored_hp", 0))
 		var sh_s: int = int(res.get("shield_added", 0))
@@ -810,7 +1029,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		msg = "進入防禦架勢（MP +%d）" % int(res.get("mp_recovered", 0))
 
 	status_label.text = msg
-	await get_tree().create_timer(0.18 if DisplayServer.get_name() != "headless" else 0.01).timeout
+	await get_tree().create_timer(0.16 if DisplayServer.get_name() != "headless" else 0.01).timeout
 	if not is_inside_tree():
 		return
 	await _advance_enemies_turn_animated()
@@ -904,34 +1123,50 @@ func _find_adjacent_enemy_index(cell: Vector2i) -> int:
 func _refresh() -> void:
 	canvas.walkability_checker = func(p: Vector2i) -> bool: return _is_realm_cell_walkable(p)
 	canvas.set_state(floor_state, _get_player_cell(), not is_animating)
+
+	var cur_floor: int = int(GameState.realm.get("floor_index", 1))
+	var best_floor: int = max(cur_floor, int(GameState.player.get("best_realm_floor", 1)))
+	var biome: Dictionary = floor_state.get("biome", {})
+	title_label.text = "隨機秘境 第 %d 層 — %s（最高 %dF）" % [cur_floor, str(biome.get("name_zh", "秘境")), best_floor]
+
 	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": []})
 	var snap: Dictionary = GameState.realm.get("env_snapshot", {})
 	var alive_count: int = 0
+	var alive_elite: int = 0
+	var alive_gold: int = 0
 	for e_var: Variant in floor_state.get("enemies", []):
-		if bool((e_var as Dictionary).get("alive", true)):
+		var ed: Dictionary = e_var
+		if bool(ed.get("alive", true)):
 			alive_count += 1
+			var rt: String = str(ed.get("rarity_tier", "normal"))
+			if rt == "gold_boss":
+				alive_gold += 1
+			elif rt == "elite":
+				alive_elite += 1
 	var lv: int = int(GameState.player.get("level", 1))
 	var cons: Dictionary = GameState.player.get("consumables", {})
 	_update_bar(hp_bar, int(hero_unit.get("hp", 0)), int(hero_unit.get("max_hp", 120)), "HP")
 	_update_bar(mp_bar, int(hero_unit.get("mp", 0)), int(hero_unit.get("max_mp", 50)), "MP")
 	_update_bar(exp_bar, int(GameState.player.get("exp", 0)), GameState.get_exp_to_next_level(lv), "Lv.%d EXP" % lv)
 
+	if dpad != null:
+		dpad.set_center_label("⚔" if _find_adjacent_enemy_index(_get_player_cell()) >= 0 else "盾")
+
 	info_label.text = (
-		"護盾：%d　｜　Seed：%d\n"
-		+ "剩餘怪物：%d　｜　稀有加成：+%.0f%%\n"
+		"護盾：%d｜稀有加成 +%.0f%%\n"
+		+ "本層怪：%d（★王%d / ◆菁%d）\n"
 		+ "環境：木%d 水%d 火%d 土%d\n"
-		+ "HP藥：小×%d/大×%d｜MP藥：小×%d/大×%d\n\n"
-		+ "【待結算臨時背包】\n"
+		+ "藥水：HP %d/%d｜MP %d/%d\n\n"
+		+ "【累積臨時背包】\n"
 		+ "材料：%s\n"
-		+ "新裝備：%d 件\n\n"
-		+ "• 出口：100%% 材料＋新裝\n"
-		+ "• 撤退：70%% 材料＋新裝\n"
-		+ "• 死亡：20%% 材料、失新裝"
+		+ "新裝：%d 件\n\n"
+		+ "• 傳送門：深潛或 100% 撤離\n"
+		+ "• 主動撤退：70% 材料＋新裝\n"
+		+ "• 死亡：20% 材料、失新裝"
 	) % [
 		int(hero_unit.get("shield", 0)),
-		int(GameState.realm.get("seed", 0)),
-		alive_count,
 		float(floor_state.get("rarity_bonus", 0.0)) * 100.0,
+		alive_count, alive_gold, alive_elite,
 		int(snap.get("wood", 0)), int(snap.get("water", 0)),
 		int(snap.get("fire", 0)), int(snap.get("earth", 0)),
 		int(cons.get("hp_potion_small", 0)), int(cons.get("hp_potion_large", 0)),

@@ -8,7 +8,7 @@ const TalentTreeCanvasRef = preload("res://scripts/world/talent_tree_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
-const APP_VERSION_TEXT := "v0.6.0-test"
+const APP_VERSION_TEXT := "v0.7.0-test"
 
 signal message_emitted(text: String)
 
@@ -1032,10 +1032,13 @@ func _build_settings() -> void:
 	var unlocked_res: int = (GameState.player.get("residents", []) as Array).size()
 	var total_res: int = DataDB.get_all_residents().size()
 	var max_fl: int = int(GameState.tower.get("unlocked_max_floor", 1))
-	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜主塔最高解鎖 %dF｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
+	var best_realm: int = int(GameState.player.get("best_realm_floor", 0))
+	var best_realm_text: String = ("%dF" % best_realm) if best_realm > 0 else "尚未挑戰"
+	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜主塔最高解鎖 %dF｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
 		APP_VERSION_TEXT,
 		int(GameState.player.get("level", 1)),
 		max_fl,
+		best_realm_text,
 		unlocked_relics, total_relics,
 		unlocked_res, total_res,
 		"存在" if FileAccess.file_exists(SaveManager.DEFAULT_SAVE_PATH) else "尚未建立",

@@ -176,6 +176,86 @@ func _run_all() -> void:
 	var vfx_scr: Script = load("res://scripts/ui/combat_vfx.gd")
 	_assert_true(vfx_scr != null, "CombatVFX 腳本應可正確載入")
 
+	# 9. v0.7.0 D3 式多層秘境、地形主題輪替、藍光菁英／小黃王、掉落倍率與 IsoDPad
+	var dpad_scr: Script = load("res://scripts/ui/iso_dpad.gd")
+	_assert_true(dpad_scr != null, "IsoDPad 虛擬方向鍵腳本應可正確載入")
+	_assert_eq(int(data_db.realm_rules.get("schema_version", 0)), 2, "realm_rules.json schema_version 應升級為 2")
+	_assert_eq((data_db.realm_rules.get("biomes", []) as Array).size(), 5, "應定義 5 個秘境地形主題")
+
+	var RealmGenRef: GDScript = load("res://scripts/core/realm_generator.gd")
+	var IsoGridRef: GDScript = load("res://scripts/world/iso_grid.gd")
+	var DropResRef: GDScript = load("res://scripts/core/drop_resolver.gd")
+	var rgen: RefCounted = RealmGenRef.new(data_db.realm_rules, data_db.enemies_by_id)
+	var env_snap := {"wood": 2, "water": 1, "fire": 3, "earth": 0}
+	var prev_biome_id: String = ""
+	var f1_avg_hp: float = 0.0
+	var f5_avg_hp: float = 0.0
+	for fl in range(1, 6):
+		var fst: Dictionary = rgen.generate_floor(20261221, fl, env_snap)
+		var biome_d: Dictionary = fst.get("biome", {})
+		var bid: String = str(biome_d.get("id", ""))
+		_assert_true(not bid.is_empty(), "第 %d 層應有合法地形主題 ID" % fl)
+		if fl > 1:
+			_assert_true(bid != prev_biome_id, "第 %d 層地形主題 (%s) 不應與前一層重複 (%s)" % [fl, bid, prev_biome_id])
+		prev_biome_id = bid
+		_assert_true(fst.has("elite_count") and fst.has("gold_boss_count"), "第 %d 層應回傳 elite_count 與 gold_boss_count" % fl)
+		if fl >= 2:
+			_assert_true(int(fst.get("gold_boss_count", 0)) >= 1, "第 %d 層（2F+）應必出至少 1 隻金色小黃王" % fl)
+		var gs_arr: Array = fst.get("grid_size", [11, 11])
+		var st_arr: Array = fst.get("start_cell", [1, 5])
+		var ex_arr: Array = fst.get("exit_cell", [9, 5])
+		var tiles_d: Dictionary = fst.get("tiles", {})
+		var path_check: Array[Vector2i] = IsoGridRef.find_path(
+			Vector2i(int(st_arr[0]), int(st_arr[1])),
+			Vector2i(int(ex_arr[0]), int(ex_arr[1])),
+			Vector2i(int(gs_arr[0]), int(gs_arr[1])),
+			func(p: Vector2i) -> bool: return str(tiles_d.get("%d,%d" % [p.x, p.y], "wall")) != "wall"
+		)
+		_assert_true(not path_check.is_empty(), "第 %d 層起點到傳送門必須連通" % fl)
+		var e_list: Array = fst.get("enemies", [])
+		var hp_sum: float = 0.0
+		for e_v: Variant in e_list:
+			var ed: Dictionary = e_v
+			hp_sum += float(ed.get("max_hp", 0))
+			if str(ed.get("rarity_tier", "")) == "gold_boss":
+				_assert_eq(float(ed.get("equip_chance", 0.0)), 1.0, "小黃王應 100%% 必掉裝備")
+				_assert_eq(str(ed.get("min_rarity", "")), "rare", "小黃王應保底 rare 稀有以上")
+		if fl == 1 and not e_list.is_empty():
+			f1_avg_hp = hp_sum / float(e_list.size())
+		elif fl == 5 and not e_list.is_empty():
+			f5_avg_hp = hp_sum / float(e_list.size())
+	_assert_true(f5_avg_hp > f1_avg_hp, "秘境 5F 平均怪物 HP (%.1f) 應高於 1F (%.1f)" % [f5_avg_hp, f1_avg_hp])
+
+	# DropResolver 倍率縮放且嚴格遵守 Q4 逆向排除自身屬性（火怪絕不掉火碎片）
+	var dr: RefCounted = DropResRef.new(data_db.realm_rules)
+	var sample_edef: Dictionary = data_db.enemies_by_id[data_db.enemies_by_id.keys()[0]]
+	var dr_rng := RandomNumberGenerator.new()
+	dr_rng.seed = 999
+	var fire_shard_seen: bool = false
+	var scaled_total_drops: int = 0
+	for _k in range(40):
+		var d_out: Dictionary = dr.resolve_realm_enemy_drops(sample_edef, "fire", dr_rng, 2.5)
+		if d_out.has("fire_shard"):
+			fire_shard_seen = true
+		for dk: Variant in d_out.keys():
+			scaled_total_drops += int(d_out[dk])
+	_assert_true(not fire_shard_seen, "掉落倍率 2.5× 下火屬性強化怪仍絕不可掉落 fire_shard")
+	_assert_true(scaled_total_drops > 0, "掉落倍率 2.5× 應產出正數掉落物")
+
+	# GameState.advance_realm_next_floor() 保留累積戰利品並更新 best_realm_floor
+	game_state.reset_new_game()
+	game_state.start_realm_run(777)
+	game_state.realm["floor_state"] = {"dummy": true}
+	game_state.add_realm_pending_material("gold", 55)
+	game_state.add_realm_pending_equipment({"item_id": "element_blade", "name_zh": "元素劍", "rarity": "rare", "affixes": []})
+	var next_fl: int = game_state.advance_realm_next_floor()
+	_assert_eq(next_fl, 2, "advance_realm_next_floor() 應遞增至第 2 層")
+	_assert_eq(int(game_state.realm.get("floor_index", 0)), 2, "realm.floor_index 應為 2")
+	_assert_eq(int(game_state.player.get("best_realm_floor", 0)), 2, "best_realm_floor 應同步更新為 2")
+	_assert_true((game_state.realm.get("floor_state", {}) as Dictionary).is_empty(), "進入下一層時舊 floor_state 應清空")
+	_assert_eq(int(game_state.realm.get("pending_loot", {}).get("materials", {}).get("gold", 0)), 55, "進入下一層應保留累積金幣")
+	_assert_eq((game_state.realm.get("pending_loot", {}).get("equipment", []) as Array).size(), 1, "進入下一層應保留累積新裝備")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

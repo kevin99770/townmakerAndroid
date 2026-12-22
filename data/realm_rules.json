@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "隨機秘境生成、家園環境強化與逆向掉落結算規則",
+  "schema_version": 2,
+  "description": "隨機秘境（D3 式多層遞增）生成、地形轉變、菁英與小黃王、家園環境強化與逆向掉落結算規則",
   "allow_mid_run_home_visit": false,
   "protect_equipped_gear_on_death": true,
   "reverse_drop": {
@@ -22,6 +22,122 @@
     "rarity_bonus_per_weight": 0.01,
     "max_env_bonus_resistance": 0.5
   },
+  "floor_scaling": {
+    "enemy_hp_per_floor": 0.18,
+    "enemy_atk_per_floor": 0.12,
+    "enemy_def_per_floor": 0.08,
+    "rarity_bonus_per_floor": 0.12,
+    "equip_drop_bonus_per_floor": 0.08,
+    "max_equip_drop_chance": 0.72,
+    "chest_material_per_floor": 0.25,
+    "max_enemies_cap": 12,
+    "max_chests_cap": 4,
+    "map_size_step_every": 3,
+    "max_map_size": 13
+  },
+  "elite_rules": {
+    "elite_base_chance": 0.25,
+    "elite_chance_per_floor": 0.08,
+    "elite_max_chance": 0.55,
+    "gold_boss_first_floor_chance": 0.65,
+    "gold_boss_guaranteed_from_floor": 2,
+    "gold_boss_extra_from_floor": 4,
+    "gold_boss_extra_chance": 0.35,
+    "multipliers": {
+      "elite": {
+        "hp": 1.45,
+        "atk": 1.18,
+        "def": 1.15,
+        "drop_mult": 1.6,
+        "exp_mult": 1.7,
+        "equip_chance": 0.65,
+        "min_rarity": "magic"
+      },
+      "gold_boss": {
+        "hp": 2.05,
+        "atk": 1.30,
+        "def": 1.25,
+        "drop_mult": 2.5,
+        "exp_mult": 2.8,
+        "equip_chance": 1.0,
+        "min_rarity": "rare"
+      }
+    }
+  },
+  "elite_affixes": [
+    { "id": "frenzied", "name_zh": "狂暴", "atk_mult": 1.22, "hp_mult": 1.0, "def_mult": 1.0, "speed_add": 1 },
+    { "id": "armored", "name_zh": "堅甲", "atk_mult": 1.0, "hp_mult": 1.18, "def_mult": 1.35, "speed_add": 0 },
+    { "id": "swift", "name_zh": "迅影", "atk_mult": 1.08, "hp_mult": 1.0, "def_mult": 1.0, "speed_add": 4 },
+    { "id": "juggernaut", "name_zh": "重裝", "atk_mult": 1.12, "hp_mult": 1.28, "def_mult": 1.12, "speed_add": 0 },
+    { "id": "arcane", "name_zh": "強韌", "atk_mult": 1.14, "hp_mult": 1.14, "def_mult": 1.14, "speed_add": 2 }
+  ],
+  "biomes": [
+    {
+      "id": "moss_ruins",
+      "name_zh": "苔石遺跡",
+      "layout": "pillars",
+      "min_floor": 1,
+      "preferred_elements": ["wood", "earth"],
+      "bg_top": "#16261E",
+      "bg_bot": "#0B1310",
+      "glow": "#4C9C62",
+      "floor_a": "#8FB28C",
+      "floor_b": "#7EA07C",
+      "wall_tint": "#7C9B7A"
+    },
+    {
+      "id": "frost_grotto",
+      "name_zh": "霜泉冰窟",
+      "layout": "corridors",
+      "min_floor": 1,
+      "preferred_elements": ["water", "wood"],
+      "bg_top": "#142738",
+      "bg_bot": "#0A141E",
+      "glow": "#45A7E2",
+      "floor_a": "#8CB8D6",
+      "floor_b": "#7BA4C2",
+      "wall_tint": "#76A4C4"
+    },
+    {
+      "id": "magma_rift",
+      "name_zh": "熔岩裂隙",
+      "layout": "rooms",
+      "min_floor": 2,
+      "preferred_elements": ["fire", "earth"],
+      "bg_top": "#331814",
+      "bg_bot": "#170B09",
+      "glow": "#E56534",
+      "floor_a": "#C98D7B",
+      "floor_b": "#B57B6B",
+      "wall_tint": "#B87462"
+    },
+    {
+      "id": "amber_chasm",
+      "name_zh": "岩晶深穴",
+      "layout": "cross",
+      "min_floor": 2,
+      "preferred_elements": ["earth", "fire"],
+      "bg_top": "#2D2518",
+      "bg_bot": "#14100A",
+      "glow": "#D9A84E",
+      "floor_a": "#C7B28E",
+      "floor_b": "#B49F7C",
+      "wall_tint": "#B59C74"
+    },
+    {
+      "id": "void_sanctum",
+      "name_zh": "虛空幽境",
+      "layout": "rooms",
+      "min_floor": 4,
+      "preferred_elements": ["water", "fire", "wood", "earth"],
+      "bg_top": "#241730",
+      "bg_bot": "#100917",
+      "glow": "#9B58CC",
+      "floor_a": "#B499C9",
+      "floor_b": "#A288B8",
+      "wall_tint": "#9D80B8"
+    }
+  ],
   "exit_retention": {
     "clear": {
       "materials": 1.0,
@@ -39,8 +155,8 @@
   "map_generation": {
     "default_size": [11, 11],
     "min_enemies": 4,
-    "max_enemies": 8,
+    "max_enemies": 7,
     "min_chests": 1,
-    "max_chests": 3
+    "max_chests": 2
   }
 }
