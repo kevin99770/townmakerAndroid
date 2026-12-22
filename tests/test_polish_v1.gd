@@ -422,6 +422,96 @@ func _run_all() -> void:
 	if saw_realm_gold and saw_realm_normal:
 		_assert_true(min_gold_af > min_normal_af, "秘境 3F 小黃王層數強化詞綴數應多於一般怪")
 
+	# 12. v1.0.0 裝備套裝共鳴、技能 Lv.1~5 升級、裝飾繁榮度、居民職能、委託派遣、環境預設與 BGM
+	_assert_eq(data_db.get_all_sets().size(), 4, "sets.json 應定義 4 套雙件裝備共鳴")
+	_assert_eq(data_db.get_all_expeditions().size(), 3, "expeditions.json 應定義 3 條村莊委託路線")
+	_assert_eq(data_db.buildings_by_id.size(), 13, "buildings.json 應有 13 種物件（5 功能＋4 環境＋4 裝飾）")
+
+	# 套裝共鳴測試：同時穿戴熾焰大劍＋紅玉徽戒啟動熾焰之心
+	game_state.reset_new_game()
+	var base_u_noset: Dictionary = game_state.build_player_combat_unit()
+	game_state.player["equipment"]["weapon"] = {"item_id": "flame_greatsword", "name_zh": "熾焰大劍", "rarity": "rare", "item_level": 1, "req_level": 1, "affixes": []}
+	game_state.player["equipment"]["accessory_1"] = {"item_id": "ruby_signet", "name_zh": "紅玉徽戒", "rarity": "rare", "item_level": 1, "req_level": 1, "affixes": []}
+	var set_u: Dictionary = game_state.build_player_combat_unit()
+	_assert_true((set_u.get("active_sets", []) as Array).has("flame_set"), "穿戴熾焰大劍＋紅玉徽戒應啟動 flame_set 套裝")
+	_assert_true(float(set_u["damage_bonus_ratio"]) >= 0.12 - 0.0001, "flame_set 應提供 +12% 總傷害加成")
+	_assert_true(float(set_u["crit_vs_burn_bonus"]) >= 0.12 - 0.0001, "flame_set 應提供 +12% 對燃燒暴率")
+	_assert_true(int(set_u["atk"]) > int(base_u_noset["atk"]) + 20, "flame_set 應額外提供 +12 攻擊")
+
+	# 雙套裝混搭：森語法袍＋翡翠護符＋熾焰大劍＋紅玉徽戒
+	game_state.player["equipment"]["armor"] = {"item_id": "sylvan_robe", "name_zh": "森語法袍", "rarity": "rare", "item_level": 1, "req_level": 1, "affixes": []}
+	game_state.player["equipment"]["accessory_2"] = {"item_id": "emerald_pendant", "name_zh": "翡翠護符", "rarity": "rare", "item_level": 1, "req_level": 1, "affixes": []}
+	var dual_u: Dictionary = game_state.build_player_combat_unit()
+	_assert_true((dual_u.get("active_sets", []) as Array).has("flame_set") and (dual_u.get("active_sets", []) as Array).has("sylvan_set"), "混搭 4 件應可同時觸發雙套裝共鳴")
+	_assert_true(int(dual_u["hp_regen_per_turn"]) >= 6, "sylvan_set 應提供至少 +6 回合回血")
+
+	# 主動技能升級（Lv.1 -> Lv.3）與 CombatEngine MP 減免／倍率提升
+	game_state.reset_new_game()
+	game_state.player["materials"]["gold"] = 500
+	game_state.player["materials"]["fire_shard"] = 20
+	_assert_eq(game_state.get_skill_level("ember_slash"), 1, "餘燼斬初始等級應為 Lv.1")
+	_assert_true(game_state.upgrade_skill("ember_slash"), "應可升級餘燼斬至 Lv.2")
+	_assert_true(game_state.upgrade_skill("ember_slash"), "應可升級餘燼斬至 Lv.3")
+	_assert_eq(game_state.get_skill_level("ember_slash"), 3, "連續升級 2 次後應為 Lv.3")
+	var eff_es: Dictionary = CombatEngineRef.get_effective_skill_stats(data_db.get_skill("ember_slash"), 3, data_db.combat_balance)
+	_assert_eq(int(eff_es["mp_cost"]), 9, "餘燼斬 Lv.3 MP 消耗應從 10 降至 9")
+	_assert_true(absf(float(eff_es["damage_multiplier"]) - 1.59) < 0.001, "餘燼斬 Lv.3 倍率應為 1.35 + 0.24 = 1.59")
+	var sk_up_hero: Dictionary = game_state.build_player_combat_unit()
+	sk_up_hero["mp"] = 50
+	var sk_up_res: Dictionary = eng_ls.execute_action(sk_up_hero, dummy_e, {"type": "skill", "skill_id": "ember_slash"}, "tower")
+	_assert_eq(int(sk_up_res.get("skill_level", 0)), 3, "CombatEngine 應套用 skill_levels=3")
+	_assert_eq(int(sk_up_hero["mp"]), 41, "餘燼斬 Lv.3 施放後應只扣 9 MP（50 -> 41）")
+
+	# 零威脅裝飾與繁榮度（含阿明 +15% 繁榮加成）
+	game_state.reset_new_game()
+	var pros_before: Dictionary = game_state.compute_homeland_prosperity()
+	_assert_true(game_state.place_homeland_object("decor_fountain", Vector2i(3, 3)), "應可擺放村莊小噴泉")
+	_assert_eq(int(game_state.homeland["computed_env_weights"].get("water", 99)), 0, "裝飾噴泉不可增加秘境水屬性威脅")
+	var pros_after: Dictionary = game_state.compute_homeland_prosperity()
+	_assert_true(int(pros_after["score"]) > int(pros_before["score"]), "擺放噴泉後村莊繁榮度應上升")
+	_assert_eq(int(pros_after["decor_count"]), 1, "裝飾數量應為 1")
+
+	# 居民職能折扣與村莊委託派遣／領取
+	game_state.check_and_unlock_residents(20)
+	_assert_true(game_state.get_resident_perk_value("forge_discount") > 0.14, "解鎖阿火後應有 15% 鍛造折扣")
+	_assert_true(game_state.get_resident_perk_value("shop_sell_bonus") > 0.19, "解鎖石叔後應有 20% 出售價格加成")
+	var base_sell: int = int(data_db.get_equipment_sell_value({"rarity": "rare", "affixes": [{}, {}]}))
+	_assert_true(game_state.get_equipment_sell_value_with_perks({"rarity": "rare", "affixes": [{}, {}]}) > base_sell, "石叔加成應提高實際裝備售價")
+	_assert_true(game_state.start_expedition("exp_timber"), "應可派遣林地伐木委託")
+	_assert_true(not game_state.start_expedition("exp_quarry"), "已有進行中委託時不可重複派遣")
+	game_state.advance_expedition_battle(1)
+	var exp_rng := RandomNumberGenerator.new()
+	exp_rng.seed = 123
+	var claim_res: Dictionary = game_state.claim_expedition(false, exp_rng)
+	_assert_true(bool(claim_res.get("ok", false)), "完成 1 場戰鬥後應可領取林地伐木報酬")
+	_assert_true(int((claim_res.get("rewards", {}) as Dictionary).get("wood_log", 0)) > 6, "居民滿編＋陳伯小艾加成應提升伐木收益")
+
+	# 環境預設儲存／套用（不影響功能建築與裝飾）
+	game_state.reset_new_game()
+	game_state.place_homeland_object("forge", Vector2i(4, 5))
+	game_state.place_homeland_object("decor_lantern", Vector2i(2, 2))
+	game_state.place_homeland_object("env_fire_crystal", Vector2i(1, 1))
+	game_state.place_homeland_object("env_fire_crystal", Vector2i(1, 2))
+	_assert_true(game_state.save_env_preset(0, "純火測試"), "應可儲存環境預設槽 0")
+	_assert_eq(int(game_state.homeland["computed_env_weights"]["fire"]), 20, "預設槽儲存時火權重應為 20")
+	game_state.remove_homeland_object_at(Vector2i(1, 1))
+	game_state.place_homeland_object("env_water_spring", Vector2i(1, 1))
+	_assert_eq(int(game_state.homeland["computed_env_weights"]["water"]), 10, "改放冰泉後水權重應為 10")
+	var apply_p: Dictionary = game_state.apply_env_preset(0)
+	_assert_true(bool(apply_p.get("ok", false)), "應可套用環境預設槽 0")
+	_assert_eq(int(game_state.homeland["computed_env_weights"]["fire"]), 20, "套用後火權重應恢復為 20")
+	_assert_eq(int(game_state.homeland["computed_env_weights"]["water"]), 0, "套用後原本水設施應被移除")
+	_assert_eq(game_state.count_homeland_building("forge"), 1, "套用環境預設不可移除鐵匠鋪")
+	_assert_eq(game_state.count_homeland_building("decor_lantern"), 1, "套用環境預設不可移除石燈籠")
+
+	# AudioManager BGM 獨立開關與音量無頭安全測試
+	var prev_bgm_on: bool = audio_mgr.is_bgm_enabled()
+	audio_mgr.set_bgm_volume(0.6)
+	audio_mgr.play_bgm("homeland")
+	audio_mgr.toggle_bgm()
+	_assert_eq(audio_mgr.is_bgm_enabled(), not prev_bgm_on, "toggle_bgm() 應切換 BGM 開關狀態")
+	audio_mgr.set_bgm_enabled(prev_bgm_on)
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

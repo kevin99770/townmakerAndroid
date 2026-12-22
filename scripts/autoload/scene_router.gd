@@ -87,4 +87,6 @@ func _change_scene_immediate(scene_key: String) -> bool:
 	if err != OK:
 		push_error("切換場景失敗：%s (error=%d)" % [scene_key, err])
 		return false
+	var bgm_track: String = "tower" if scene_key == "combat" else scene_key
+	AudioManager.play_bgm(bgm_track)
 	return true

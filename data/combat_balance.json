@@ -138,5 +138,14 @@
     "stat_points_per_level": 5,
     "talent_points_per_level": 1,
     "full_heal_on_level_up": true
+  },
+  "skill_upgrade": {
+    "max_level": 5,
+    "damage_mult_per_level": 0.12,
+    "heal_shield_ratio_per_level": 0.18,
+    "mp_reduction_levels": [3, 5],
+    "base_gold_cost": 35,
+    "gold_per_level": 25,
+    "shard_per_level": 1
   }
 }

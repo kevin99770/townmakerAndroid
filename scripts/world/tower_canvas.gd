@@ -3,6 +3,7 @@ extends Control
 ## 2.5D 等角（2:1）固定主塔地城畫布：支援鏡頭跟隨勇者、雙指縮放拖曳平移、點擊回饋漣漪、逐格平滑跳躍與影子。
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
+const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 
 signal tile_clicked(cell: Vector2i)
 signal zoom_changed(new_zoom: float)
@@ -453,13 +454,58 @@ func _draw() -> void:
 					IsoGridRef.draw_iso_box(self, pos, 58.0 * zoom, 29.0 * zoom, 40.0 * zoom, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
 				if font != null:
 					var e_name: String = str(e_info.get("name_override", e_def.get("name_zh", "怪"))).left(4)
-					draw_string(font, pos + Vector2(-42, (-82 if is_boss else -66) * zoom), e_name, HORIZONTAL_ALIGNMENT_CENTER, 84, fsz, Color(1, 0.95, 0.72) if is_boss else Color(1, 1, 1))
+					var lbl_y: float = (-82 if is_boss else -66) * zoom
+					draw_string(font, pos + Vector2(-42, lbl_y), e_name, HORIZONTAL_ALIGNMENT_CENTER, 84, fsz, Color(1, 0.95, 0.72) if is_boss else Color(1, 1, 1))
+					var fl_num: int = int(floor_data.get("floor", GameState.tower.get("current_floor", 1)))
+					var eid_t: String = str(e_info.get("enemy_id", ""))
+					var det_seed: int = fl_num * 997 + str(e_info.get("id", eid_t)).hash()
+					var prev_u := {"max_hp": 100, "hp": 100, "atk": 10, "def": 5, "speed": 10}
+					EnemyScalerRef.new(DataDB.combat_balance).apply_floor_scaling_and_affixes(prev_u, fl_num, "tower", "boss" if is_boss else "normal", det_seed)
+					_draw_affix_badges(prev_u.get("floor_affixes", []), pos + Vector2(0.0, lbl_y - 22.0), font)
 		if not hero_drawn and s == hero_depth:
 			_draw_hero(origin, tw, th, font, fsz)
 			hero_drawn = true
 
 	if not hero_drawn:
 		_draw_hero(origin, tw, th, font, fsz)
+
+
+func _draw_affix_badges(affixes: Array, center_pos: Vector2, font: Font) -> void:
+	if affixes.is_empty():
+		return
+	var chip_w: float = 20.0 * clampf(zoom, 0.85, 1.35)
+	var gap: float = 3.0
+	var total_w: float = float(affixes.size()) * chip_w + float(max(0, affixes.size() - 1)) * gap
+	var start_x: float = center_pos.x - total_w * 0.5
+	var fsz_b: int = clampi(int(round(11.0 * sqrt(zoom))), 10, 14)
+	for i in range(affixes.size()):
+		var af: Dictionary = affixes[i]
+		var st: String = str(af.get("stat", ""))
+		var short_t: String = "強"
+		var bcol := Color(0.95, 0.65, 0.35)
+		match st:
+			"max_hp_inc":
+				short_t = "生"
+				bcol = Color(0.92, 0.34, 0.34)
+			"damage_inc":
+				short_t = "傷"
+				bcol = Color(0.96, 0.56, 0.22)
+			"crit_chance_inc":
+				short_t = "暴"
+				bcol = Color(0.96, 0.84, 0.24)
+			"def_inc":
+				short_t = "甲"
+				bcol = Color(0.42, 0.80, 0.96)
+			"speed_inc":
+				short_t = "速"
+				bcol = Color(0.48, 0.92, 0.66)
+			"physical_lifesteal":
+				short_t = "血"
+				bcol = Color(0.88, 0.42, 0.82)
+		var r := Rect2(start_x + float(i) * (chip_w + gap), center_pos.y - chip_w * 0.5, chip_w, chip_w * 0.92)
+		draw_rect(r, Color(0.08, 0.06, 0.10, 0.86))
+		draw_rect(r, bcol, false, 1.8)
+		draw_string(font, Vector2(r.position.x, r.position.y + r.size.y - 3.0), short_t, HORIZONTAL_ALIGNMENT_CENTER, chip_w, fsz_b, bcol.lightened(0.32))
 
 
 func _draw_hero(origin: Vector2, tw: float, th: float, font: Font, fsz: int) -> void:

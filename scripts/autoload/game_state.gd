@@ -69,17 +69,21 @@ func reset_new_game() -> void:
 			"key_gold": 1
 		},
 		"unlocked_skills": ["ember_slash", "frost_wave", "thorn_dart", "stone_guard"],
+		"skill_levels": {},
 		"allocated_talents": [],
 		"runes": {},
 		"relics": [],
-		"residents": _get_starter_resident_ids()
+		"residents": _get_starter_resident_ids(),
+		"homeland_tutorial_done": false
 	}
 
 	homeland = {
 		"grid_size": [16, 16],
 		"placed_objects": [],
 		"roads": [],
-		"computed_env_weights": {}
+		"computed_env_weights": {},
+		"env_presets": [],
+		"expedition": {}
 	}
 	recompute_env_weights()
 
@@ -353,10 +357,18 @@ func from_save_dict(data: Dictionary) -> void:
 		for ak2: String in ["str", "agi", "int", "vit"]:
 			invested += max(0, int((player["attributes"] as Dictionary).get(ak2, 10)) - 10)
 		player["unspent_stat_points"] = max(0, (lv_cur - 1) * pts_per - invested)
+	if not player.has("skill_levels") or typeof(player["skill_levels"]) != TYPE_DICTIONARY:
+		player["skill_levels"] = {}
+	if not player.has("homeland_tutorial_done"):
+		player["homeland_tutorial_done"] = false
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
 		homeland["roads"] = []
+	if not homeland.has("env_presets") or typeof(homeland["env_presets"]) != TYPE_ARRAY:
+		homeland["env_presets"] = []
+	if not homeland.has("expedition") or typeof(homeland["expedition"]) != TYPE_DICTIONARY:
+		homeland["expedition"] = {}
 	if data.has("tower") and typeof(data["tower"]) == TYPE_DICTIONARY:
 		tower = (data["tower"] as Dictionary).duplicate(true)
 	if data.has("realm") and typeof(data["realm"]) == TYPE_DICTIONARY:
@@ -589,6 +601,15 @@ func build_player_combat_unit() -> Dictionary:
 		if not relic_def.is_empty():
 			_accumulate_effect_dict(bonus_acc, relic_def.get("effects", {}))
 
+	# 彙總裝備套裝共鳴加成（v1.0.0）
+	var active_set_entries: Array[Dictionary] = get_active_equipment_sets()
+	var active_set_ids: Array[String] = []
+	for s_entry: Dictionary in active_set_entries:
+		if bool(s_entry.get("active", false)):
+			var s_def: Dictionary = s_entry["def"]
+			active_set_ids.append(str(s_def.get("id", "")))
+			_accumulate_effect_dict(bonus_acc, s_def.get("effects", {}))
+
 	# 換算超過基本 10 點的四大基礎屬性（STR/AGI/INT/VIT）加成
 	var attr_cfg: Dictionary = DataDB.combat_balance.get("attributes", {})
 	var base_attr_val: int = int(attr_cfg.get("base_value", 10))
@@ -671,6 +692,8 @@ func build_player_combat_unit() -> Dictionary:
 		"element": "physical",
 		"attack_element": "physical",
 		"resistances": resistances,
+		"skill_levels": (player.get("skill_levels", {}) as Dictionary).duplicate(true),
+		"active_sets": active_set_ids,
 		"statuses": {},
 		"cooldowns": {},
 		"shield": 0,
@@ -1158,7 +1181,7 @@ func set_active_skill_slot(slot_idx: int, skill_id: String) -> bool:
 	return true
 
 
-## 非戰鬥狀態出售背包裝備換取金幣。
+## 非戰鬥狀態出售背包裝備換取金幣（套用石叔商店加成）。
 func sell_inventory_equipment(inv_index: int) -> int:
 	if is_in_combat:
 		return 0
@@ -1166,12 +1189,326 @@ func sell_inventory_equipment(inv_index: int) -> int:
 	if inv_index < 0 or inv_index >= inv.size():
 		return 0
 	var eq: Dictionary = inv[inv_index]
-	var value: int = DataDB.get_equipment_sell_value(eq)
+	var value: int = get_equipment_sell_value_with_perks(eq)
 	inv.remove_at(inv_index)
 	player["inventory_equipment"] = inv
 	add_material("gold", value)
 	state_changed.emit()
 	return value
+
+
+## ─── v1.0.0 裝備套裝共鳴、主動技能升級、居民職能、委託與環境預設 ───
+
+func get_active_equipment_sets() -> Array[Dictionary]:
+	var worn_ids: Dictionary = {}
+	var equip: Dictionary = player.get("equipment", {})
+	for slot_key: Variant in equip.keys():
+		var ev: Variant = equip[slot_key]
+		if typeof(ev) == TYPE_DICTIONARY:
+			var iid: String = str((ev as Dictionary).get("item_id", ""))
+			if not iid.is_empty():
+				worn_ids[iid] = true
+	var result: Array[Dictionary] = []
+	for s_var: Variant in DataDB.get_all_sets():
+		if typeof(s_var) != TYPE_DICTIONARY:
+			continue
+		var s_def: Dictionary = s_var
+		var cnt: int = 0
+		for req_id_v: Variant in s_def.get("item_ids", []):
+			if worn_ids.has(str(req_id_v)):
+				cnt += 1
+		var req_cnt: int = max(1, int(s_def.get("required_count", 2)))
+		result.append({
+			"def": s_def,
+			"count": cnt,
+			"required": req_cnt,
+			"active": cnt >= req_cnt
+		})
+	return result
+
+
+func get_item_set_badges(item_id: String) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for s_entry: Dictionary in get_active_equipment_sets():
+		var s_def: Dictionary = s_entry["def"]
+		if (s_def.get("item_ids", []) as Array).has(item_id):
+			var mark: String = "★" if bool(s_entry["active"]) else ""
+			out.append("%s%s(%d/%d)" % [str(s_def.get("name_zh", "")), mark, int(s_entry["count"]), int(s_entry["required"])])
+	return out
+
+
+func get_skill_level(skill_id: String) -> int:
+	var lv_map: Dictionary = player.get("skill_levels", {})
+	var max_lv: int = max(1, int(DataDB.get_skill_upgrade_config().get("max_level", 5)))
+	return clampi(int(lv_map.get(skill_id, 1)), 1, max_lv)
+
+
+func get_skill_upgrade_cost(skill_id: String) -> Dictionary:
+	var sk: Dictionary = DataDB.get_skill(skill_id)
+	if sk.is_empty():
+		return {}
+	var cfg: Dictionary = DataDB.get_skill_upgrade_config()
+	var cur_lv: int = get_skill_level(skill_id)
+	var max_lv: int = max(1, int(cfg.get("max_level", 5)))
+	if cur_lv >= max_lv:
+		return {}
+	var gold_raw: int = int(cfg.get("base_gold_cost", 35)) + (cur_lv - 1) * int(cfg.get("gold_per_level", 25))
+	var elem: String = str(sk.get("element", "physical"))
+	var shard_amt: int = max(1, cur_lv * int(cfg.get("shard_per_level", 1)))
+	var cost: Dictionary = {"gold": gold_raw}
+	if elem in ["wood", "water", "fire", "earth"]:
+		cost["%s_shard" % elem] = shard_amt
+	else:
+		cost["stone_chunk"] = shard_amt + 1
+	return get_discounted_cost(cost, "skill_upgrade_discount")
+
+
+func upgrade_skill(skill_id: String) -> bool:
+	if is_in_combat:
+		return false
+	var cost: Dictionary = get_skill_upgrade_cost(skill_id)
+	if cost.is_empty() or not spend_materials(cost):
+		return false
+	var lv_map: Dictionary = (player.get("skill_levels", {}) as Dictionary).duplicate(true)
+	lv_map[skill_id] = get_skill_level(skill_id) + 1
+	player["skill_levels"] = lv_map
+	state_changed.emit()
+	return true
+
+
+func get_resident_perk_value(stat_key: String) -> float:
+	var total: float = 0.0
+	for rid_v: Variant in player.get("residents", []):
+		var r_def: Dictionary = DataDB.get_resident(str(rid_v))
+		var perk: Dictionary = r_def.get("perk", {})
+		if str(perk.get("stat", "")) == stat_key:
+			total += float(perk.get("value", 0.0))
+	return total
+
+
+func get_discounted_cost(raw_cost: Dictionary, discount_stat: String) -> Dictionary:
+	var disc: float = clampf(get_resident_perk_value(discount_stat), 0.0, 0.50)
+	var out: Dictionary = {}
+	for k: Variant in raw_cost.keys():
+		var amt: int = int(raw_cost[k])
+		if amt <= 0:
+			continue
+		out[str(k)] = max(1, int(round(float(amt) * (1.0 - disc))))
+	return out
+
+
+func get_material_sell_value_with_perks(base_val: int) -> int:
+	var bonus: float = get_resident_perk_value("shop_sell_bonus")
+	return max(1, int(round(float(base_val) * (1.0 + bonus))))
+
+
+func get_equipment_sell_value_with_perks(eq: Dictionary) -> int:
+	var base_val: int = DataDB.get_equipment_sell_value(eq)
+	var bonus: float = get_resident_perk_value("shop_sell_bonus")
+	return max(1, int(round(float(base_val) * (1.0 + bonus))))
+
+
+func compute_homeland_prosperity() -> Dictionary:
+	var decor_cnt: int = 0
+	var bldg_cnt: int = 0
+	var env_cnt: int = 0
+	var score: int = 0
+	for obj_v: Variant in homeland.get("placed_objects", []):
+		if typeof(obj_v) != TYPE_DICTIONARY:
+			continue
+		var b_def: Dictionary = DataDB.get_building(str((obj_v as Dictionary).get("building_id", "")))
+		var cat: String = str(b_def.get("category", ""))
+		if cat == "decor":
+			decor_cnt += 1
+			score += int(b_def.get("prosperity", 10))
+		elif cat == "functional":
+			bldg_cnt += 1
+			score += 20
+		elif cat == "environment":
+			env_cnt += 1
+			score += 8
+	var road_cnt: int = (homeland.get("roads", []) as Array).size()
+	var res_cnt: int = (player.get("residents", []) as Array).size()
+	score += min(40, road_cnt) * 2 + res_cnt * 15
+	var pros_bonus: float = get_resident_perk_value("prosperity_bonus_ratio")
+	score = int(round(float(score) * (1.0 + pros_bonus)))
+	var rank_zh: String = "拓荒營地"
+	if score >= 360:
+		rank_zh = "璀璨聖都"
+	elif score >= 260:
+		rank_zh = "繁華商鎮"
+	elif score >= 180:
+		rank_zh = "溫馨聚落"
+	elif score >= 100:
+		rank_zh = "初興小村"
+	return {
+		"score": score,
+		"rank_zh": rank_zh,
+		"decor_count": decor_cnt,
+		"road_count": road_cnt,
+		"building_count": bldg_cnt,
+		"env_count": env_cnt,
+		"resident_count": res_cnt
+	}
+
+
+func start_expedition(exp_id: String) -> bool:
+	var active_exp: Dictionary = homeland.get("expedition", {})
+	if not active_exp.is_empty():
+		return false
+	var def: Dictionary = DataDB.get_expedition(exp_id)
+	if def.is_empty():
+		return false
+	homeland["expedition"] = {
+		"id": exp_id,
+		"progress": 0,
+		"required": max(1, int(def.get("battles_required", 1)))
+	}
+	state_changed.emit()
+	return true
+
+
+func advance_expedition_battle(count: int = 1) -> void:
+	var active_exp: Dictionary = homeland.get("expedition", {})
+	if active_exp.is_empty() or count <= 0:
+		return
+	var req: int = max(1, int(active_exp.get("required", 1)))
+	var next_prog: int = min(req, int(active_exp.get("progress", 0)) + count)
+	if next_prog != int(active_exp.get("progress", 0)):
+		active_exp["progress"] = next_prog
+		homeland["expedition"] = active_exp
+		state_changed.emit()
+
+
+func get_expedition_speedup_cost() -> int:
+	var active_exp: Dictionary = homeland.get("expedition", {})
+	if active_exp.is_empty():
+		return 0
+	var def: Dictionary = DataDB.get_expedition(str(active_exp.get("id", "")))
+	var base_cost: int = int(def.get("speedup_gold_cost", 20))
+	var disc: float = clampf(get_resident_perk_value("expedition_speedup_discount"), 0.0, 0.50)
+	return max(5, int(round(float(base_cost) * (1.0 - disc))))
+
+
+func claim_expedition(speedup_with_gold: bool = false, rng: RandomNumberGenerator = null) -> Dictionary:
+	var active_exp: Dictionary = homeland.get("expedition", {})
+	if active_exp.is_empty():
+		return {"ok": false, "error": "no_active_expedition"}
+	var def: Dictionary = DataDB.get_expedition(str(active_exp.get("id", "")))
+	if def.is_empty():
+		homeland["expedition"] = {}
+		return {"ok": false, "error": "unknown_expedition"}
+	var prog: int = int(active_exp.get("progress", 0))
+	var req: int = max(1, int(active_exp.get("required", 1)))
+	if prog < req:
+		if not speedup_with_gold:
+			return {"ok": false, "error": "not_ready"}
+		var gold_cost: int = get_expedition_speedup_cost()
+		if not spend_materials({"gold": gold_cost}):
+			return {"ok": false, "error": "insufficient_gold"}
+
+	var use_rng: RandomNumberGenerator = rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		use_rng.randomize()
+	var res_cnt: int = max(1, (player.get("residents", []) as Array).size())
+	var bonus_mult: float = 1.0 + get_resident_perk_value("expedition_bonus_ratio") + get_resident_perk_value("realm_material_bonus") + float(res_cnt - 3) * 0.05
+	var rewards: Dictionary = {}
+	var base_r: Dictionary = def.get("base_rewards", {})
+	for k: Variant in base_r.keys():
+		var iid: String = str(k)
+		var amt: int = max(1, int(round(float(base_r[k]) * maxf(1.0, bonus_mult))))
+		rewards[iid] = amt
+		add_material(iid, amt)
+
+	var shards_pool: Array[String] = ["wood_shard", "water_shard", "fire_shard", "earth_shard"]
+	var guaranteed: int = int(def.get("guaranteed_shards", 0))
+	for _s in range(guaranteed):
+		var sh: String = shards_pool[use_rng.randi_range(0, shards_pool.size() - 1)]
+		rewards[sh] = int(rewards.get(sh, 0)) + 1
+		add_material(sh, 1)
+	if guaranteed == 0 and use_rng.randf() < float(def.get("random_shard_chance", 0.0)):
+		var sh_b: String = shards_pool[use_rng.randi_range(0, shards_pool.size() - 1)]
+		rewards[sh_b] = int(rewards.get(sh_b, 0)) + 1
+		add_material(sh_b, 1)
+
+	homeland["expedition"] = {}
+	state_changed.emit()
+	return {"ok": true, "name_zh": str(def.get("name_zh", "")), "rewards": rewards}
+
+
+func save_env_preset(slot_idx: int, preset_name: String = "") -> bool:
+	if slot_idx < 0 or slot_idx >= 3:
+		return false
+	var presets: Array = homeland.get("env_presets", [])
+	while presets.size() < 3:
+		presets.append({})
+	var env_objs: Array = []
+	for obj_v: Variant in homeland.get("placed_objects", []):
+		if typeof(obj_v) != TYPE_DICTIONARY:
+			continue
+		var obj: Dictionary = obj_v
+		var b_def: Dictionary = DataDB.get_building(str(obj.get("building_id", "")))
+		if str(b_def.get("category", "")) == "environment":
+			var c_arr: Array = obj.get("cell", [0, 0])
+			env_objs.append({"building_id": str(obj.get("building_id", "")), "cell": [int(c_arr[0]), int(c_arr[1])]})
+	var label: String = preset_name.strip_edges()
+	if label.is_empty():
+		var w: Dictionary = homeland.get("computed_env_weights", {})
+		label = "木%d 水%d 火%d 土%d" % [int(w.get("wood", 0)), int(w.get("water", 0)), int(w.get("fire", 0)), int(w.get("earth", 0))]
+	presets[slot_idx] = {
+		"name": label,
+		"objects": env_objs,
+		"weights": (homeland.get("computed_env_weights", {}) as Dictionary).duplicate(true)
+	}
+	homeland["env_presets"] = presets
+	state_changed.emit()
+	return true
+
+
+func apply_env_preset(slot_idx: int) -> Dictionary:
+	var presets: Array = homeland.get("env_presets", [])
+	if slot_idx < 0 or slot_idx >= presets.size() or typeof(presets[slot_idx]) != TYPE_DICTIONARY:
+		return {"ok": false, "placed": 0, "skipped": 0}
+	var p: Dictionary = presets[slot_idx]
+	if p.is_empty() or not p.has("objects"):
+		return {"ok": false, "placed": 0, "skipped": 0}
+	# 僅替換 category=="environment"，保留全部功能建築、房屋、裝飾與道路
+	var kept: Array = []
+	for obj_v: Variant in homeland.get("placed_objects", []):
+		if typeof(obj_v) != TYPE_DICTIONARY:
+			continue
+		var obj: Dictionary = obj_v
+		var b_def: Dictionary = DataDB.get_building(str(obj.get("building_id", "")))
+		if str(b_def.get("category", "")) != "environment":
+			kept.append(obj)
+	homeland["placed_objects"] = kept
+
+	var placed_cnt: int = 0
+	var skipped_cnt: int = 0
+	for entry_v: Variant in p.get("objects", []):
+		var entry: Dictionary = entry_v
+		var bid: String = str(entry.get("building_id", ""))
+		var c_arr: Array = entry.get("cell", [0, 0])
+		var cell := Vector2i(int(c_arr[0]), int(c_arr[1]))
+		if can_place_homeland_object(bid, cell):
+			place_homeland_object(bid, cell)
+			placed_cnt += 1
+		else:
+			skipped_cnt += 1
+	recompute_env_weights()
+	state_changed.emit()
+	return {"ok": true, "placed": placed_cnt, "skipped": skipped_cnt}
+
+
+func clear_env_preset(slot_idx: int) -> bool:
+	var presets: Array = homeland.get("env_presets", [])
+	if slot_idx < 0 or slot_idx >= presets.size():
+		return false
+	presets[slot_idx] = {}
+	homeland["env_presets"] = presets
+	state_changed.emit()
+	return true
+
 
 
 

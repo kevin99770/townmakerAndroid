@@ -294,8 +294,11 @@ func _build_ui() -> void:
 		var sid: String = skill_id
 		var sk: Dictionary = DataDB.get_skill(sid)
 		var is_eq: bool = str(sk.get("source_type", "base")) == "equipment"
+		var sk_lv: int = GameState.get_skill_level(sid)
+		var eff_sk: Dictionary = CombatEngineRef.get_effective_skill_stats(sk, sk_lv, DataDB.combat_balance)
+		var lv_tag: String = ("Lv.%d " % sk_lv) if sk_lv > 1 else ""
 		var btn := Button.new()
-		btn.text = "%s%s (MP:%d)" % ["★" if is_eq else "", str(sk.get("name_zh", sid)), int(sk.get("mp_cost", 0))]
+		btn.text = "%s%s%s (MP:%d)" % ["★" if is_eq else "", lv_tag, str(sk.get("name_zh", sid)), int(eff_sk["mp_cost"])]
 		btn.custom_minimum_size = Vector2(166, 54)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if is_eq:
@@ -895,11 +898,15 @@ func _step_player_to(cell: Vector2i) -> void:
 		if int(chc[0]) == cell.x and int(chc[1]) == cell.y:
 			ch["opened"] = true
 			var mats: Dictionary = ch.get("materials", {})
+			var m_bonus: float = 1.0 + GameState.get_resident_perk_value("realm_material_bonus")
+			var final_mats: Dictionary = {}
 			for mid: String in mats.keys():
-				GameState.add_realm_pending_material(mid, int(mats[mid]))
+				var amt: int = max(1, int(round(float(mats[mid]) * m_bonus)))
+				final_mats[mid] = amt
+				GameState.add_realm_pending_material(mid, amt)
 			AudioManager.play("chest")
 			_spawn_cell_popup(cell, "秘境寶箱!", Color(1.0, 0.85, 0.30))
-			status_label.text = "開啟秘境寶箱（暫存臨時背包）：%s" % DataDB.format_materials(mats)
+			status_label.text = "開啟秘境寶箱（暫存臨時背包）：%s" % DataDB.format_materials(final_mats)
 
 	var exit_arr: Array = floor_state.get("exit_cell", [-1, -1])
 	if int(exit_arr[0]) == cell.x and int(exit_arr[1]) == cell.y:
@@ -1045,6 +1052,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 			var exp_gain: int = max(1, int(round(float(int(e_def.get("base_exp", 18)) + _compute_env_total() * 2) * exp_mult)))
 			GameState.sync_player_after_combat(hero_unit)
 			var lv_res: Dictionary = GameState.add_exp(exp_gain)
+			GameState.advance_expedition_battle(1)
 			var lv_note := ""
 			if bool(lv_res.get("leveled_up", false)):
 				var keep_shield: int = int(hero_unit.get("shield", 0))
@@ -1053,7 +1061,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				hero_unit["shield"] = keep_shield
 				AudioManager.play("level_up")
 				_spawn_cell_popup(_get_player_cell(), "升級 Lv.%d!" % int(lv_res["new_level"]), Color(1.0, 0.90, 0.32), 28)
-				lv_note = " ★升級 Lv.%d(全回復!)" % int(lv_res["new_level"])
+				lv_note = " ★升級 Lv.%d(屬性+%d 天賦+%d)" % [int(lv_res["new_level"]), int(lv_res.get("stat_points_gained", 5)), int(lv_res.get("talent_points_gained", 1))]
 			elif is_gold_boss:
 				AudioManager.play("chest")
 			msg += " 擊殺！EXP+%d、掉落 %s %s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, lv_note]

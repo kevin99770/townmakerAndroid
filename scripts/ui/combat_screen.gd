@@ -853,6 +853,7 @@ func _handle_victory() -> void:
 
 	var exp_gain: int = int(enemy_def.get("base_exp", 15))
 	var lv_res: Dictionary = GameState.add_exp(exp_gain)
+	GameState.advance_expedition_battle(1)
 
 	var bonus_notes: PackedStringArray = []
 	if bool(lv_res.get("leveled_up", false)):
@@ -1115,7 +1116,10 @@ func _refresh_ui() -> void:
 		var sk: Dictionary = DataDB.get_skill(skill_id)
 		var btn: Button = skill_buttons[skill_id]
 		var cd_left: int = int(cds.get(skill_id, 0))
-		var mp_cost: int = int(sk.get("mp_cost", 0))
+		var sk_lv: int = GameState.get_skill_level(skill_id)
+		var eff_sk: Dictionary = CombatEngineRef.get_effective_skill_stats(sk, sk_lv, DataDB.combat_balance)
+		var mp_cost: int = int(eff_sk["mp_cost"])
+		var lv_tag: String = ("Lv.%d " % sk_lv) if sk_lv > 1 else ""
 		var sk_elem: String = str(sk.get("element", "physical"))
 		var el_name: String = DataDB.get_element_display_name(sk_elem)
 		var is_eq_sk: bool = str(sk.get("source_type", "base")) == "equipment"
@@ -1124,11 +1128,11 @@ func _refresh_ui() -> void:
 		var matchup: Dictionary = {"tag": "", "color": Color(1.0, 0.90, 0.55) if is_eq_sk else Color(1, 1, 1)} if is_self else _get_matchup_info(sk_elem, elem_id)
 		var tag_str: String = (" " + str(matchup["tag"])) if not str(matchup["tag"]).is_empty() else ""
 		if cd_left > 0:
-			btn.text = "%s%s\n[%s｜CD:%d]" % [prefix, str(sk.get("name_zh", "")), el_name, cd_left]
+			btn.text = "%s%s%s\n[%s｜CD:%d]" % [prefix, lv_tag, str(sk.get("name_zh", "")), el_name, cd_left]
 			btn.disabled = true
 			btn.modulate = Color(0.76, 0.76, 0.80)
 		else:
-			btn.text = "%s%s\n[%s｜MP:%d]%s" % [prefix, str(sk.get("name_zh", "")), el_name, mp_cost, tag_str]
+			btn.text = "%s%s%s\n[%s｜MP:%d]%s" % [prefix, lv_tag, str(sk.get("name_zh", "")), el_name, mp_cost, tag_str]
 			btn.disabled = locked or int(hero_unit["mp"]) < mp_cost
 			btn.modulate = (matchup["color"] if not is_eq_sk or str(matchup["tag"]).contains("克") else Color(1.0, 0.92, 0.58)) if not btn.disabled else Color(0.76, 0.76, 0.80)
 

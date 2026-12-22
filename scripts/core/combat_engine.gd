@@ -34,6 +34,36 @@ func _init(
 	rng = p_rng if p_rng != null else RandomNumberGenerator.new()
 
 
+static func get_effective_skill_stats(skill_def: Dictionary, level: int, p_combat_balance: Dictionary = {}) -> Dictionary:
+	var up_cfg: Dictionary = p_combat_balance.get("skill_upgrade", {
+		"max_level": 5,
+		"damage_mult_per_level": 0.12,
+		"heal_shield_ratio_per_level": 0.18,
+		"mp_reduction_levels": [3, 5]
+	})
+	var max_lv: int = max(1, int(up_cfg.get("max_level", 5)))
+	var lv: int = clampi(level, 1, max_lv)
+	var base_mp: int = int(skill_def.get("mp_cost", 0))
+	var mp_red: int = 0
+	for thr_v: Variant in up_cfg.get("mp_reduction_levels", [3, 5]):
+		if lv >= int(thr_v):
+			mp_red += 1
+	var eff_mp: int = max(1, base_mp - mp_red) if base_mp > 0 else 0
+	var base_mult: float = float(skill_def.get("damage_multiplier", 1.0))
+	var eff_mult: float = base_mult + float(lv - 1) * float(up_cfg.get("damage_mult_per_level", 0.12)) if base_mult > 0.0 else 0.0
+	var ratio: float = 1.0 + float(lv - 1) * float(up_cfg.get("heal_shield_ratio_per_level", 0.18))
+	var eff_heal: int = int(round(float(skill_def.get("heal_hp", 0)) * ratio))
+	var eff_shield: int = int(round(float(skill_def.get("shield_amount", 0)) * ratio))
+	return {
+		"level": lv,
+		"max_level": max_lv,
+		"mp_cost": eff_mp,
+		"damage_multiplier": eff_mult,
+		"heal_hp": eff_heal,
+		"shield_amount": eff_shield
+	}
+
+
 func get_element_multiplier(attack_element: String, target_element: String) -> float:
 	if attack_element == "physical" or target_element == "physical":
 		return float(element_multipliers.get("neutral", 1.0))
@@ -174,7 +204,9 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 			var cds: Dictionary = actor.get("cooldowns", {})
 			if int(cds.get(skill_id, 0)) > 0:
 				return {"ok": false, "consumes_turn": false, "error": "skill_on_cooldown"}
-			var mp_cost: int = int(skill_def.get("mp_cost", 0))
+			var sk_lv: int = int((actor.get("skill_levels", {}) as Dictionary).get(skill_id, 1))
+			var eff_sk: Dictionary = CombatEngine.get_effective_skill_stats(skill_def, sk_lv, combat_balance)
+			var mp_cost: int = int(eff_sk["mp_cost"])
 			if int(actor.get("mp", 0)) < mp_cost:
 				return {"ok": false, "consumes_turn": false, "error": "insufficient_mp"}
 
@@ -187,14 +219,15 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 			var target_mode: String = str(skill_def.get("target", "enemy"))
 			var status_info: Variant = skill_def.get("apply_status", null)
 			result["skill_element"] = str(skill_def.get("element", "physical"))
+			result["skill_level"] = int(eff_sk["level"])
 			if target_mode == "self":
-				var heal_amt: int = int(skill_def.get("heal_hp", 0))
+				var heal_amt: int = int(eff_sk["heal_hp"])
 				if heal_amt > 0:
 					var hp_before: int = int(actor.get("hp", 0))
 					var max_hp_v: int = int(actor.get("max_hp", 120))
 					actor["hp"] = min(max_hp_v, hp_before + heal_amt)
 					result["restored_hp"] = int(actor["hp"]) - hp_before
-				var shield_amt: int = int(skill_def.get("shield_amount", 0))
+				var shield_amt: int = int(eff_sk["shield_amount"])
 				if typeof(status_info) == TYPE_DICTIONARY:
 					var st: Dictionary = status_info
 					result["status_applied"] = status_system.apply_status(actor, str(st.get("id", "")), int(st.get("stacks", 1)), -1, float(actor.get("atk", 1)), shield_amt)
@@ -208,7 +241,7 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 					result["hit"] = {"hp_damage": 0, "absorbed": 0, "dodged": true}
 				else:
 					var s_elem: String = str(skill_def.get("element", "physical"))
-					var s_mult: float = float(skill_def.get("damage_multiplier", 1.0))
+					var s_mult: float = float(eff_sk["damage_multiplier"])
 					var bonus_vs: Variant = skill_def.get("bonus_vs_status", null)
 					if typeof(bonus_vs) == TYPE_DICTIONARY:
 						var bv_dict: Dictionary = bonus_vs

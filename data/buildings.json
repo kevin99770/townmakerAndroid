@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "家園功能建築與環境屬性設施定義（環境設施不加成主角，僅轉嫁強化至隨機秘境怪物）",
+  "schema_version": 2,
+  "description": "家園功能建築、環境屬性設施與零威脅溫馨裝飾定義（環境設施不加成主角，僅轉嫁強化至隨機秘境怪物）",
   "buildings": [
     {
       "id": "forge",
@@ -101,6 +101,50 @@
       "env_weights": { "earth": 10 },
       "removable_free": true,
       "sprite_hint": "env_pillar_earth"
+    },
+    {
+      "id": "decor_flower_bed",
+      "name_zh": "向日葵花圃",
+      "category": "decor",
+      "footprint": [1, 1],
+      "prosperity": 12,
+      "cost": { "wood_log": 2, "gold": 10 },
+      "env_weights": {},
+      "removable_free": true,
+      "sprite_hint": "decor_flower_bed"
+    },
+    {
+      "id": "decor_lantern",
+      "name_zh": "暖光石燈籠",
+      "category": "decor",
+      "footprint": [1, 1],
+      "prosperity": 14,
+      "cost": { "stone_chunk": 2, "gold": 12 },
+      "env_weights": {},
+      "removable_free": true,
+      "sprite_hint": "decor_lantern"
+    },
+    {
+      "id": "decor_fountain",
+      "name_zh": "村莊小噴泉",
+      "category": "decor",
+      "footprint": [1, 1],
+      "prosperity": 24,
+      "cost": { "stone_chunk": 5, "gold": 25 },
+      "env_weights": {},
+      "removable_free": true,
+      "sprite_hint": "decor_fountain"
+    },
+    {
+      "id": "decor_bench",
+      "name_zh": "木造休憩長椅",
+      "category": "decor",
+      "footprint": [1, 1],
+      "prosperity": 10,
+      "cost": { "wood_log": 3, "gold": 8 },
+      "env_weights": {},
+      "removable_free": true,
+      "sprite_hint": "decor_bench"
     }
   ]
 }

@@ -672,3 +672,43 @@ func _draw_actor(entry: Dictionary, origin: Vector2, tw: float, th: float, font:
 			var tag_prefix: String = "★王 " if is_gold_boss else ("◆菁 " if is_elite else "")
 			var tag_col: Color = Color(1.0, 0.90, 0.28) if is_gold_boss else (Color(0.60, 0.90, 1.0) if is_elite else elem_col.lightened(0.35))
 			draw_string(font, e_pos + Vector2(-56, bar_y - 5.0), "%s[%s]%d" % [tag_prefix, el_zh, hp_cur], HORIZONTAL_ALIGNMENT_CENTER, 112, fsz, tag_col)
+			_draw_affix_badges(e.get("floor_affixes", []), e_pos + Vector2(0.0, bar_y - 22.0), font)
+
+
+func _draw_affix_badges(affixes: Array, center_pos: Vector2, font: Font) -> void:
+	if affixes.is_empty():
+		return
+	var chip_w: float = 20.0 * clampf(zoom, 0.85, 1.35)
+	var gap: float = 3.0
+	var total_w: float = float(affixes.size()) * chip_w + float(max(0, affixes.size() - 1)) * gap
+	var start_x: float = center_pos.x - total_w * 0.5
+	var fsz_b: int = clampi(int(round(11.0 * sqrt(zoom))), 10, 14)
+	for i in range(affixes.size()):
+		var af: Dictionary = affixes[i]
+		var st: String = str(af.get("stat", ""))
+		var short_t: String = "強"
+		var bcol := Color(0.95, 0.65, 0.35)
+		match st:
+			"max_hp_inc":
+				short_t = "生"
+				bcol = Color(0.92, 0.34, 0.34)
+			"damage_inc":
+				short_t = "傷"
+				bcol = Color(0.96, 0.56, 0.22)
+			"crit_chance_inc":
+				short_t = "暴"
+				bcol = Color(0.96, 0.84, 0.24)
+			"def_inc":
+				short_t = "甲"
+				bcol = Color(0.42, 0.80, 0.96)
+			"speed_inc":
+				short_t = "速"
+				bcol = Color(0.48, 0.92, 0.66)
+			"physical_lifesteal":
+				short_t = "血"
+				bcol = Color(0.88, 0.42, 0.82)
+		var r := Rect2(start_x + float(i) * (chip_w + gap), center_pos.y - chip_w * 0.5, chip_w, chip_w * 0.92)
+		draw_rect(r, Color(0.08, 0.06, 0.10, 0.86))
+		draw_rect(r, bcol, false, 1.8)
+		draw_string(font, Vector2(r.position.x, r.position.y + r.size.y - 3.0), short_t, HORIZONTAL_ALIGNMENT_CENTER, chip_w, fsz_b, bcol.lightened(0.32))
+

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "description": "家園居民簡易委託派遣路線（完成戰鬥場次推進進度，或花費少量金幣立即完成）",
+  "expeditions": [
+    {
+      "id": "exp_timber",
+      "name_zh": "晨霧林地伐木",
+      "battles_required": 1,
+      "speedup_gold_cost": 18,
+      "base_rewards": { "wood_log": 6, "gold": 24 },
+      "random_shard_chance": 0.25,
+      "desc": "派遣村民採集木材與林間拾遺（需完成 1 場戰鬥或加速領取）"
+    },
+    {
+      "id": "exp_quarry",
+      "name_zh": "溪谷岩脈採礦",
+      "battles_required": 1,
+      "speedup_gold_cost": 20,
+      "base_rewards": { "stone_chunk": 6, "gold": 26 },
+      "random_shard_chance": 0.30,
+      "desc": "開採石材並整理礦脈邊緣（需完成 1 場戰鬥或加速領取）"
+    },
+    {
+      "id": "exp_ruins",
+      "name_zh": "古道秘寶巡查",
+      "battles_required": 2,
+      "speedup_gold_cost": 35,
+      "base_rewards": { "gold": 48, "wood_log": 3, "stone_chunk": 3 },
+      "guaranteed_shards": 2,
+      "desc": "沿著舊商道搜尋元素碎片與遺落物資（需完成 2 場戰鬥或加速領取）"
+    }
+  ]
+}

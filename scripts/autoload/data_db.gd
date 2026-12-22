@@ -20,6 +20,8 @@ var talent_tree_data: Dictionary = {}
 var runes_raw: Dictionary = {}
 var relics_raw: Dictionary = {}
 var residents_raw: Dictionary = {}
+var sets_raw: Dictionary = {}
+var expeditions_raw: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -30,6 +32,8 @@ var skills_by_id: Dictionary = {}
 var runes_by_id: Dictionary = {}
 var relics_by_id: Dictionary = {}
 var residents_by_id: Dictionary = {}
+var sets_by_id: Dictionary = {}
+var expeditions_by_id: Dictionary = {}
 var tower_floors_by_number: Dictionary = {}
 
 
@@ -53,6 +57,8 @@ func load_all() -> bool:
 	runes_raw = _load_json("runes.json")
 	relics_raw = _load_json("relics.json")
 	residents_raw = _load_json("residents.json")
+	sets_raw = _load_json("sets.json")
+	expeditions_raw = _load_json("expeditions.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
@@ -63,6 +69,8 @@ func load_all() -> bool:
 	runes_by_id = _index_array(runes_raw.get("runes", []))
 	relics_by_id = _index_array(relics_raw.get("relics", []))
 	residents_by_id = _index_array(residents_raw.get("residents", []))
+	sets_by_id = _index_array(sets_raw.get("sets", []))
+	expeditions_by_id = _index_array(expeditions_raw.get("expeditions", []))
 	tower_floors_by_number = _load_tower_floors()
 
 	is_loaded = load_errors.is_empty()
@@ -133,6 +141,34 @@ func get_all_residents() -> Array:
 
 func get_base_housing_capacity() -> int:
 	return int(residents_raw.get("base_housing_capacity", 3))
+
+
+func get_set(set_id: String) -> Dictionary:
+	return sets_by_id.get(set_id, {})
+
+
+func get_all_sets() -> Array:
+	return sets_raw.get("sets", [])
+
+
+func get_expedition(exp_id: String) -> Dictionary:
+	return expeditions_by_id.get(exp_id, {})
+
+
+func get_all_expeditions() -> Array:
+	return expeditions_raw.get("expeditions", [])
+
+
+func get_skill_upgrade_config() -> Dictionary:
+	return combat_balance.get("skill_upgrade", {
+		"max_level": 5,
+		"damage_mult_per_level": 0.12,
+		"heal_shield_ratio_per_level": 0.18,
+		"mp_reduction_levels": [3, 5],
+		"base_gold_cost": 35,
+		"gold_per_level": 25,
+		"shard_per_level": 1
+	})
 
 
 func get_rarity_def(rarity_id: String) -> Dictionary:

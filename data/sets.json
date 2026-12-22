@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "description": "裝備套裝共鳴效果（2 件同時穿戴即啟動；單件裝備可參與不同元素共鳴）",
+  "sets": [
+    {
+      "id": "flame_set",
+      "name_zh": "熾焰之心",
+      "element": "fire",
+      "required_count": 2,
+      "item_ids": ["flame_greatsword", "ruby_signet"],
+      "effects": {
+        "atk": 12,
+        "damage_bonus_ratio": 0.12,
+        "crit_vs_burn_bonus": 0.12
+      },
+      "desc": "（2件）攻擊 +12、總傷害 +12%、對燃燒目標暴率 +12%"
+    },
+    {
+      "id": "frost_set",
+      "name_zh": "霜潮共鳴",
+      "element": "water",
+      "required_count": 2,
+      "item_ids": ["frost_spear", "copper_ring"],
+      "effects": {
+        "speed": 4,
+        "dodge_chance": 0.10,
+        "elemental_lifesteal": 0.10
+      },
+      "desc": "（2件）速度 +4、閃避 +10%、元素吸血 +10%"
+    },
+    {
+      "id": "sylvan_set",
+      "name_zh": "森語庇護",
+      "element": "wood",
+      "required_count": 2,
+      "item_ids": ["sylvan_robe", "emerald_pendant"],
+      "effects": {
+        "max_hp": 55,
+        "hp_regen_per_turn": 6,
+        "mp_regen_per_turn": 3
+      },
+      "desc": "（2件）HP上限 +55、回合回血 +6、回合回魔 +3"
+    },
+    {
+      "id": "obsidian_set",
+      "name_zh": "磐岩堡壘",
+      "element": "earth",
+      "required_count": 2,
+      "item_ids": ["obsidian_plate", "ruby_signet"],
+      "effects": {
+        "def": 10,
+        "first_turn_shield": 35,
+        "damage_reduction_ratio": 0.10
+      },
+      "desc": "（2件）防禦 +10、開戰護盾 +35、減傷 +10%"
+    }
+  ]
+}
