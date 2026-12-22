@@ -8,7 +8,7 @@ const TalentTreeCanvasRef = preload("res://scripts/world/talent_tree_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
-const APP_VERSION_TEXT := "v0.8.0-test"
+const APP_VERSION_TEXT := "v0.9.0-test"
 
 signal message_emitted(text: String)
 
@@ -20,6 +20,7 @@ var feedback_label: Label
 var current_tab: String = ""
 var selected_equip_slot: String = "weapon"
 var selected_skill_slot: int = 0
+var selected_talent_node_id: String = ""
 var confirm_new_game_armed: bool = false
 var loot_gen: LootGeneratorRef
 var rng := RandomNumberGenerator.new()
@@ -965,9 +966,9 @@ func _build_talent_tree() -> void:
 		)
 		pool_row.add_child(sk_btn)
 
-	# ── 類 PoE 天賦樹 ──
+	# ── 類 PoE 四分支被動天賦樹（點擊預覽／再點一次或按確認點亮） ──
 	var tree_hdr := Label.new()
-	tree_hdr.text = "\n【天賦石碑（點擊相鄰節點配置）】"
+	tree_hdr.text = "\n【天賦石碑（4 分支 29 節點｜首點預覽、再點或按確認點亮）】"
 	tree_hdr.add_theme_font_size_override("font_size", 22)
 	tree_hdr.modulate = Color(1.0, 0.90, 0.62)
 	body_container.add_child(tree_hdr)
@@ -982,45 +983,108 @@ func _build_talent_tree() -> void:
 	top.add_theme_constant_override("separation", 18)
 	body_container.add_child(top)
 
+	var hp_reg_txt: String = "禁回" if int(bonus.get("disable_hp_regen", 0)) > 0 else ("+%d" % int(bonus.get("hp_regen_per_turn", 0)))
 	var stat_lbl := Label.new()
-	stat_lbl.text = "Lv.%d｜剩餘天賦點：%d ｜ 加成：攻+%d 防+%d HP+%d MP+%d 速+%d 暴+%.0f%% 增傷+%.0f%% 減傷+%.0f%%" % [
+	stat_lbl.text = (
+		"Lv.%d｜剩餘天賦點：%d ｜ 加成：力+%d 敏+%d 智+%d 體+%d｜攻+%d 防+%d HP+%d MP+%d 速+%d\n"
+		+ "進階：暴率相對+%.0f%% 固定+%.0f%% 暴傷+%.0f%%｜增傷+%.0f%% 減傷+%.0f%% 閃避+%.0f%%｜物吸+%.0f%% 元吸+%.0f%%｜回血%s 回魔+%d"
+	) % [
 		lvl, remain,
+		int(bonus.get("str", 0)), int(bonus.get("agi", 0)), int(bonus.get("int", 0)), int(bonus.get("vit", 0)),
 		int(bonus["atk"]), int(bonus["def"]), int(bonus["max_hp"]), int(bonus["max_mp"]), int(bonus["speed"]),
+		float(bonus.get("crit_chance_increased_ratio", 0.0)) * 100.0,
 		float(bonus["crit_chance_bonus"]) * 100.0,
+		float(bonus.get("crit_multiplier_bonus", 0.0)) * 100.0,
 		float(bonus["damage_bonus_ratio"]) * 100.0,
-		float(bonus["damage_reduction_ratio"]) * 100.0
+		float(bonus["damage_reduction_ratio"]) * 100.0,
+		float(bonus.get("dodge_chance", 0.0)) * 100.0,
+		float(bonus.get("physical_lifesteal", 0.0)) * 100.0,
+		float(bonus.get("elemental_lifesteal", 0.0)) * 100.0,
+		hp_reg_txt,
+		int(bonus.get("mp_regen_per_turn", 0))
 	]
 	stat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stat_lbl.add_theme_font_size_override("font_size", 19)
+	stat_lbl.add_theme_font_size_override("font_size", 18)
 	stat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top.add_child(stat_lbl)
 
 	var reset_btn := Button.new()
 	reset_btn.text = "免費重置天賦"
-	reset_btn.custom_minimum_size = Vector2(170, 48)
+	reset_btn.custom_minimum_size = Vector2(170, 50)
 	reset_btn.pressed.connect(func() -> void:
 		GameState.reset_talents()
+		selected_talent_node_id = ""
 		SaveManager.save_game()
 		AudioManager.play("tap")
-		feedback_label.text = "已重置全部天賦點。"
+		feedback_label.text = "已免費重置全部天賦點。"
 		_rebuild_content()
 	)
 	top.add_child(reset_btn)
 
+	# ── 節點預覽與確認列（置於畫布上方免捲動） ──
+	var preview_card := PanelContainer.new()
+	preview_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.84, 0.45, 0.78), 0.84, 16, 10))
+	body_container.add_child(preview_card)
+	var prev_row := HBoxContainer.new()
+	prev_row.add_theme_constant_override("separation", 14)
+	preview_card.add_child(prev_row)
+	var prev_lbl := Label.new()
+	prev_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prev_lbl.add_theme_font_size_override("font_size", 18)
+	prev_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prev_row.add_child(prev_lbl)
+
+	var start_id: String = str(DataDB.talent_tree_data.get("starting_node_id", "origin_core"))
+	if selected_talent_node_id.is_empty() or tc.get_node_def(selected_talent_node_id).is_empty():
+		prev_lbl.text = "點擊下方任一天賦節點即可預覽效果；可配置的節點再點一次或按右側按鈕即可點亮。"
+	else:
+		var sel_def: Dictionary = tc.get_node_def(selected_talent_node_id)
+		var ntype: String = str(sel_def.get("type", "minor"))
+		var type_zh: String = "核心大點" if ntype == "keystone" else ("顯著被動" if ntype == "notable" else ("起點" if ntype == "start" else "基礎節點"))
+		var is_act: bool = (selected_talent_node_id == start_id) or allocated.has(selected_talent_node_id)
+		var can_alloc: bool = tc.can_allocate(selected_talent_node_id, allocated, lvl)
+		var st_zh: String = "已點亮" if is_act else ("可配置" if can_alloc else ("點數不足" if remain <= 0 else "需先點亮相鄰節點"))
+		prev_lbl.text = "【%s】（%s｜%s）— %s" % [str(sel_def.get("name_zh", selected_talent_node_id)), type_zh, st_zh, str(sel_def.get("desc", ""))]
+		if can_alloc:
+			var confirm_btn := Button.new()
+			confirm_btn.text = "點亮此節點"
+			confirm_btn.custom_minimum_size = Vector2(150, 46)
+			confirm_btn.modulate = Color(1.0, 0.92, 0.50)
+			var target_nid: String = selected_talent_node_id
+			confirm_btn.pressed.connect(func() -> void:
+				var nd: Dictionary = tc.get_node_def(target_nid)
+				if GameState.allocate_talent(target_nid):
+					SaveManager.save_game()
+					AudioManager.play("skill")
+					feedback_label.text = "已點亮【%s】：%s" % [str(nd.get("name_zh", target_nid)), str(nd.get("desc", ""))]
+					_rebuild_content()
+				else:
+					AudioManager.play("error")
+			)
+			prev_row.add_child(confirm_btn)
+
 	var tree_canvas := TalentTreeCanvasRef.new()
-	tree_canvas.custom_minimum_size = Vector2(1200, 520)
+	tree_canvas.custom_minimum_size = Vector2(1200, 620)
 	tree_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_canvas.setup(DataDB.talent_tree_data, allocated, lvl)
+	tree_canvas.setup(DataDB.talent_tree_data, allocated, lvl, selected_talent_node_id)
 	tree_canvas.node_clicked.connect(func(node_id: String) -> void:
 		var node_def: Dictionary = tc.get_node_def(node_id)
-		if GameState.allocate_talent(node_id):
-			SaveManager.save_game()
-			AudioManager.play("skill")
+		if selected_talent_node_id == node_id and tc.can_allocate(node_id, allocated, lvl):
+			if GameState.allocate_talent(node_id):
+				SaveManager.save_game()
+				AudioManager.play("skill")
+				feedback_label.text = "已點亮【%s】：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
+				_rebuild_content()
+				return
+		selected_talent_node_id = node_id
+		AudioManager.play("tap")
+		if allocated.has(node_id) or node_id == start_id:
 			feedback_label.text = "已點亮【%s】：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
-			_rebuild_content()
+		elif tc.can_allocate(node_id, allocated, lvl):
+			feedback_label.text = "已選取【%s】：%s（再點一次或按上方「點亮此節點」確認）" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
 		else:
-			AudioManager.play("error")
-			feedback_label.text = "無法配置【%s】（需相鄰已點亮節點且仍有剩餘點數）：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
+			feedback_label.text = "預覽【%s】（需相鄰已點亮節點且有剩餘點數）：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
+		_rebuild_content()
 	)
 	body_container.add_child(tree_canvas)
 
@@ -1060,6 +1124,96 @@ func _build_character_stats() -> void:
 			float(u.get("base_crit_chance", 0.03)) * 100.0
 		]
 
+	# ── 四大基礎屬性配點卡（Lv.1 皆 10，每升 1 級 +5 點） ──
+	var attr_cfg: Dictionary = DataDB.combat_balance.get("attributes", {})
+	var base_attr_val: int = int(attr_cfg.get("base_value", 10))
+	var attr_names: Dictionary = attr_cfg.get("names_zh", {"str": "力量", "agi": "敏捷", "int": "智力", "vit": "體質"})
+	var attr_descs: Dictionary = attr_cfg.get("descs_zh", {})
+	var raw_attrs: Dictionary = GameState.player.get("attributes", {"str": 10, "agi": 10, "int": 10, "vit": 10})
+	var total_attrs: Dictionary = u.get("attributes", raw_attrs)
+	var unspent: int = int(GameState.player.get("unspent_stat_points", 0))
+	var invested_total: int = 0
+	for k: String in ["str", "agi", "int", "vit"]:
+		invested_total += max(0, int(raw_attrs.get(k, base_attr_val)) - base_attr_val)
+
+	var attr_card := PanelContainer.new()
+	attr_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.72, 0.36, 0.85), 0.84, 20, 14))
+	body_container.add_child(attr_card)
+	var attr_vbox := VBoxContainer.new()
+	attr_vbox.add_theme_constant_override("separation", 8)
+	attr_card.add_child(attr_vbox)
+
+	var attr_hdr_row := HBoxContainer.new()
+	attr_hdr_row.add_theme_constant_override("separation", 12)
+	attr_vbox.add_child(attr_hdr_row)
+	var attr_title := Label.new()
+	attr_title.text = "【四大基礎屬性配點】剩餘可用：%d 點（Lv.1 基礎皆 %d，每升 1 級 +%d 點）" % [unspent, base_attr_val, int(attr_cfg.get("points_per_level", 5))]
+	attr_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	attr_title.add_theme_font_size_override("font_size", 20)
+	attr_title.modulate = Color(1.0, 0.90, 0.52)
+	attr_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	attr_hdr_row.add_child(attr_title)
+
+	var reset_attr_btn := Button.new()
+	reset_attr_btn.text = "免費重置屬性點"
+	reset_attr_btn.custom_minimum_size = Vector2(180, 44)
+	reset_attr_btn.disabled = invested_total <= 0
+	reset_attr_btn.pressed.connect(func() -> void:
+		GameState.reset_attributes()
+		SaveManager.save_game()
+		AudioManager.play("tap")
+		feedback_label.text = "已免費重置所有已配屬性點（全部歸回基礎 %d）。" % base_attr_val
+		_rebuild_content()
+	)
+	attr_hdr_row.add_child(reset_attr_btn)
+
+	for ak: String in ["str", "agi", "int", "vit"]:
+		var attr_key: String = ak
+		var a_row := HBoxContainer.new()
+		a_row.add_theme_constant_override("separation", 10)
+		attr_vbox.add_child(a_row)
+		var base_v: int = int(raw_attrs.get(attr_key, base_attr_val))
+		var tot_v: int = int(total_attrs.get(attr_key, base_v))
+		var extra_tag: String = ("（總 %d）" % tot_v) if tot_v != base_v else ""
+		var a_lbl := Label.new()
+		a_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		a_lbl.add_theme_font_size_override("font_size", 18)
+		a_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		a_lbl.text = "%s (%s)：%d%s — %s" % [
+			str(attr_names.get(attr_key, attr_key)),
+			attr_key.to_upper(),
+			base_v,
+			extra_tag,
+			str(attr_descs.get(attr_key, ""))
+		]
+		a_row.add_child(a_lbl)
+
+		var add1_btn := Button.new()
+		add1_btn.text = "+1"
+		add1_btn.custom_minimum_size = Vector2(72, 42)
+		add1_btn.disabled = unspent < 1
+		add1_btn.pressed.connect(func() -> void:
+			if GameState.allocate_attribute(attr_key, 1):
+				SaveManager.save_game()
+				AudioManager.play("coin")
+				feedback_label.text = "已將 1 點分配至 %s！" % str(attr_names.get(attr_key, attr_key))
+				_rebuild_content()
+		)
+		a_row.add_child(add1_btn)
+
+		var add5_btn := Button.new()
+		add5_btn.text = "+5"
+		add5_btn.custom_minimum_size = Vector2(72, 42)
+		add5_btn.disabled = unspent < 5
+		add5_btn.pressed.connect(func() -> void:
+			if GameState.allocate_attribute(attr_key, 5):
+				SaveManager.save_game()
+				AudioManager.play("coin")
+				feedback_label.text = "已將 5 點分配至 %s！" % str(attr_names.get(attr_key, attr_key))
+				_rebuild_content()
+		)
+		a_row.add_child(add5_btn)
+
 	var core_card := PanelContainer.new()
 	core_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.45, 0.72, 0.96, 0.80), 0.80, 20, 14))
 	body_container.add_child(core_card)
@@ -1083,19 +1237,21 @@ func _build_character_stats() -> void:
 	var adv_card := PanelContainer.new()
 	adv_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(1.0, 0.82, 0.42, 0.80), 0.80, 20, 14))
 	body_container.add_child(adv_card)
+	var regen_str: String = "已禁用（血債血償核心）" if bool(u.get("disable_hp_regen", false)) else ("+%d" % int(u.get("hp_regen_per_turn", 0)))
 	var adv_lbl := Label.new()
-	adv_lbl.add_theme_font_size_override("font_size", 21)
+	adv_lbl.add_theme_font_size_override("font_size", 20)
 	adv_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	adv_lbl.text = (
 		"【進階戰鬥細節屬性】\n"
-		+ "總暴擊率：%.0f%%（武器基礎 %.0f%% ＋ 加成 %.0f%%，上限 85%%）｜對燃燒暴率 +%.0f%%\n"
+		+ "總暴擊率：%.1f%%（武器基礎 %.0f%% × (1 + 相對 %.0f%%) ＋ 固定 %.0f%%，上限 85%%）｜對燃燒暴率 +%.0f%%\n"
 		+ "暴擊傷害倍率：%.0f%%（基礎 150%% ＋ 加成 %.0f%%）\n"
-		+ "閃避率：%.0f%%（上限 60%%）｜總傷害加成：+%.0f%%｜總減傷：%.0f%%\n"
-		+ "每回合回復：HP +%d ／ MP +%d\n"
+		+ "閃避率：%.1f%%（上限 60%%）｜總傷害加成：+%.0f%%｜總減傷：%.0f%%\n"
+		+ "每回合回復：HP %s ／ MP +%d\n"
 		+ "物理吸血：%.0f%%（物理傷害）｜元素吸血：%.0f%%（木水火土傷害）"
 	) % [
 		float(u.get("total_crit_chance", 0.03)) * 100.0,
 		float(u.get("base_crit_chance", 0.03)) * 100.0,
+		float(u.get("crit_chance_increased_ratio", 0.0)) * 100.0,
 		float(u.get("crit_chance_bonus", 0.0)) * 100.0,
 		float(u.get("crit_vs_burn_bonus", 0.0)) * 100.0,
 		float(u.get("total_crit_multiplier", 1.5)) * 100.0,
@@ -1103,7 +1259,7 @@ func _build_character_stats() -> void:
 		float(u.get("dodge_chance", 0.0)) * 100.0,
 		float(u.get("damage_bonus_ratio", 0.0)) * 100.0,
 		float(u.get("damage_reduction_ratio", 0.0)) * 100.0,
-		int(u.get("hp_regen_per_turn", 0)),
+		regen_str,
 		int(u.get("mp_regen_per_turn", 0)),
 		float(u.get("physical_lifesteal", 0.0)) * 100.0,
 		float(u.get("elemental_lifesteal", 0.0)) * 100.0

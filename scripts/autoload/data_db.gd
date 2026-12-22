@@ -161,18 +161,24 @@ func get_equipment_base_stats(eq: Dictionary) -> Dictionary:
 
 func get_stat_display_name(stat_key: String) -> String:
 	var map := {
+		"str": "力量",
+		"agi": "敏捷",
+		"int": "智力",
+		"vit": "體質",
 		"atk": "攻擊",
 		"def": "防禦",
 		"max_hp": "HP上限",
 		"max_mp": "MP上限",
 		"speed": "速度",
 		"base_crit_chance": "基礎暴率",
-		"crit_chance_bonus": "暴擊率",
+		"crit_chance_bonus": "固定暴率",
+		"crit_chance_increased_ratio": "暴率增加",
 		"crit_vs_burn_bonus": "對灼傷暴率",
 		"crit_multiplier_bonus": "暴傷倍率",
 		"dodge_chance": "閃避率",
 		"hp_regen_per_turn": "回合回血",
 		"mp_regen_per_turn": "回合回魔",
+		"disable_hp_regen": "禁用自然回血",
 		"physical_lifesteal": "物理吸血",
 		"elemental_lifesteal": "元素吸血",
 		"damage_bonus_ratio": "總傷害",
@@ -189,7 +195,7 @@ func get_stat_display_name(stat_key: String) -> String:
 
 func is_ratio_stat(stat_key: String) -> bool:
 	return stat_key in [
-		"base_crit_chance", "crit_chance_bonus", "crit_vs_burn_bonus", "crit_multiplier_bonus",
+		"base_crit_chance", "crit_chance_bonus", "crit_chance_increased_ratio", "crit_vs_burn_bonus", "crit_multiplier_bonus",
 		"dodge_chance", "physical_lifesteal", "elemental_lifesteal",
 		"damage_bonus_ratio", "damage_reduction_ratio",
 		"res_wood", "res_water", "res_fire", "res_earth"

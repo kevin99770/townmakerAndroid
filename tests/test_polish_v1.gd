@@ -193,7 +193,7 @@ func _run_all() -> void:
 	var RealmGenRef: GDScript = load("res://scripts/core/realm_generator.gd")
 	var IsoGridRef: GDScript = load("res://scripts/world/iso_grid.gd")
 	var DropResRef: GDScript = load("res://scripts/core/drop_resolver.gd")
-	var rgen: RefCounted = RealmGenRef.new(data_db.realm_rules, data_db.enemies_by_id)
+	var rgen: RefCounted = RealmGenRef.new(data_db.realm_rules, data_db.enemies_by_id, data_db.combat_balance)
 	var env_snap := {"wood": 2, "water": 1, "fire": 3, "earth": 0}
 	var prev_biome_id: String = ""
 	var f1_avg_hp: float = 0.0
@@ -322,6 +322,105 @@ func _run_all() -> void:
 			_assert_eq(int(dr_res["damage"]["final_damage"]), 0, "閃避成功時傷害應為 0")
 			break
 	_assert_true(saw_dodge, "閃避率上限 60% 下 40 次攻擊內應至少閃避一次")
+
+	# 11. v0.9.0 四大基礎屬性、29 節點四分支天賦樹、相對暴擊率公式與怪物層數強化詞綴
+	game_state.reset_new_game()
+	var init_attrs: Dictionary = game_state.player.get("attributes", {})
+	for ak: String in ["str", "agi", "int", "vit"]:
+		_assert_eq(int(init_attrs.get(ak, 0)), 10, "Lv.1 基礎屬性 %s 應為 10" % ak)
+	_assert_eq(int(game_state.player.get("unspent_stat_points", -1)), 0, "Lv.1 初始剩餘屬性點應為 0")
+
+	var lv_up_v9: Dictionary = game_state.add_exp(120)
+	_assert_eq(int(lv_up_v9.get("new_level", 0)), 3, "add_exp(120) 應從 Lv.1 升至 Lv.3")
+	_assert_eq(int(lv_up_v9.get("stat_points_gained", 0)), 10, "升 2 級應獲得 10 屬性點（每級 +5）")
+	_assert_eq(int(lv_up_v9.get("talent_points_gained", 0)), 2, "升 2 級應獲得 2 天賦點（每級 +1）")
+	_assert_eq(int(game_state.player.get("unspent_stat_points", 0)), 10, "player.unspent_stat_points 應為 10")
+
+	game_state.player["equipment"]["weapon"] = {"item_id": "frost_spear", "name_zh": "霜潮長槍", "rarity": "common", "item_level": 1, "req_level": 1, "affixes": []}
+	var before_agi_u: Dictionary = game_state.build_player_combat_unit()
+	_assert_true(game_state.allocate_attribute("agi", 5), "應可成功分配 5 點敏捷")
+	_assert_eq(int(game_state.player.get("unspent_stat_points", -1)), 5, "分配 5 點後剩餘屬性點應為 5")
+	_assert_true(not game_state.allocate_attribute("invalid_attr", 1), "非法屬性鍵應拒絕分配")
+	var after_agi_u: Dictionary = game_state.build_player_combat_unit()
+	_assert_true(float(after_agi_u["dodge_chance"]) > float(before_agi_u["dodge_chance"]), "敏捷 +5 應提升閃避率")
+	_assert_true(int(after_agi_u["speed"]) > int(before_agi_u["speed"]), "敏捷 +5 應提升速度")
+	_assert_true(absf(float(after_agi_u["crit_chance_increased_ratio"]) - 0.20) < 0.0001, "敏捷 +5 應提供 +20% 暴率相對增加")
+	_assert_true(absf(float(after_agi_u["total_crit_chance"]) - 0.144) < 0.0001, "霜潮長槍 12% × (1+20%) 應為 14.4%")
+
+	game_state.reset_attributes()
+	_assert_eq(int(game_state.player.get("unspent_stat_points", 0)), 10, "免費重置屬性後應退還全部 10 點")
+	for ak: String in ["str", "agi", "int", "vit"]:
+		_assert_eq(int(game_state.player.get("attributes", {}).get(ak, 0)), 10, "重置後屬性 %s 應歸回 10" % ak)
+
+	# 29 節點四分支天賦樹與血債血償（disable_hp_regen）驗證
+	_assert_eq(int(data_db.talent_tree_data.get("schema_version", 0)), 2, "talent_tree.json schema_version 應為 2")
+	var t_nodes: Array = data_db.talent_tree_data.get("nodes", [])
+	_assert_eq(t_nodes.size(), 29, "talent_tree.json v2 應有 29 個節點")
+	var keystone_cnt: int = 0
+	var branch_set: Dictionary = {}
+	for n_var: Variant in t_nodes:
+		var nd: Dictionary = n_var
+		branch_set[str(nd.get("branch", ""))] = true
+		if str(nd.get("type", "")) == "keystone":
+			keystone_cnt += 1
+	_assert_eq(keystone_cnt, 5, "天賦樹應有 5 個核心大點 (Keystone)")
+	for br: String in ["core", "berserk", "bastion", "shadow", "arcane"]:
+		_assert_true(branch_set.has(br), "天賦樹應包含分支 %s" % br)
+
+	game_state.reset_new_game()
+	game_state.player["level"] = 5
+	_assert_true(game_state.allocate_talent("atk_1"), "應可點亮 atk_1")
+	_assert_true(game_state.allocate_talent("str_1"), "應可點亮 str_1")
+	_assert_true(game_state.allocate_talent("phys_leech_1"), "應可點亮 phys_leech_1")
+	_assert_true(game_state.allocate_talent("keystone_bloodpact"), "應可點亮 keystone_bloodpact")
+	game_state.player["unspent_stat_points"] = 6
+	_assert_true(game_state.allocate_attribute("vit", 6), "應可分配 6 點體質")
+	var bp_u: Dictionary = game_state.build_player_combat_unit()
+	_assert_true(bool(bp_u.get("disable_hp_regen", false)), "點亮血債血償應設 disable_hp_regen=true")
+	_assert_eq(int(bp_u.get("hp_regen_per_turn", 99)), 0, "點亮血債血償後即使有體質也應將回合回血歸零")
+
+	var bp_eng_hero := {"hp": 50, "max_hp": 120, "mp": 50, "max_mp": 50, "atk": 30, "def": 5, "hp_regen_per_turn": 12, "disable_hp_regen": true, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var bp_eng_res: Dictionary = eng_ls.execute_action(bp_eng_hero, dummy_e, {"type": "defend"}, "tower")
+	_assert_eq(int(bp_eng_res.get("regen_hp", 0)), 0, "CombatEngine 應尊重 disable_hp_regen 不執行自然回血")
+
+	# EnemyScaler 相對暴擊公式與確定性詞綴驗證
+	var EnemyScalerRef: GDScript = load("res://scripts/core/enemy_scaler.gd")
+	var rel_crit: float = EnemyScalerRef.compute_effective_crit({"base_crit_chance": 0.05, "crit_chance_increased_ratio": 0.36, "crit_chance_bonus": 0.0}, 0.85, 0.05)
+	_assert_true(absf(rel_crit - 0.068) < 0.0001, "基本 5% + 基本 5% × 36% 應等於 6.8%")
+
+	var scaler: RefCounted = EnemyScalerRef.new(data_db.combat_balance)
+	var t_seed: int = 8 * 997 + "f8_e1".hash()
+	var u_inspect := {"max_hp": 100, "hp": 100, "atk": 20, "def": 6, "speed": 10}
+	var u_combat := {"max_hp": 100, "hp": 100, "atk": 20, "def": 6, "speed": 10}
+	scaler.apply_floor_scaling_and_affixes(u_inspect, 8, "tower", "normal", t_seed)
+	scaler.apply_floor_scaling_and_affixes(u_combat, 8, "tower", "normal", t_seed)
+	_assert_eq(int(u_inspect["max_hp"]), int(u_combat["max_hp"]), "確定性種子下主塔檢視與實戰怪物 HP 應一致")
+	_assert_eq(EnemyScalerRef.format_enemy_affixes(u_inspect), EnemyScalerRef.format_enemy_affixes(u_combat), "確定性種子下主塔檢視與實戰詞綴應一致")
+	_assert_true((u_combat.get("floor_affixes", []) as Array).size() >= 1, "主塔 8F 怪物應至少獲得 1 條層數強化詞綴")
+	_assert_true(int(u_combat["max_hp"]) > 100, "主塔 8F 怪物 HP 應高於基礎 100")
+
+	var u_f1 := {"max_hp": 100, "hp": 100, "atk": 20, "def": 6, "speed": 10}
+	scaler.apply_floor_scaling_and_affixes(u_f1, 1, "tower", "normal", 997)
+	_assert_eq((u_f1.get("floor_affixes", []) as Array).size(), 0, "主塔 1F 普通怪應無強化詞綴")
+
+	# RealmGenerator 帶 combat_balance 應在 2F+ 產出 floor_affixes 且小黃王詞綴多於一般怪
+	var r_f3: Dictionary = rgen.generate_floor(20261222, 3, env_snap)
+	var min_normal_af: int = 99
+	var min_gold_af: int = 99
+	var saw_realm_normal: bool = false
+	var saw_realm_gold: bool = false
+	for re_v: Variant in r_f3.get("enemies", []):
+		var red: Dictionary = re_v
+		var raf_cnt: int = (red.get("floor_affixes", []) as Array).size()
+		if str(red.get("rarity_tier", "")) == "normal":
+			saw_realm_normal = true
+			min_normal_af = min(min_normal_af, raf_cnt)
+			_assert_true(raf_cnt >= 1, "秘境 3F 普通怪應至少有 1 條層數強化詞綴")
+		elif str(red.get("rarity_tier", "")) == "gold_boss":
+			saw_realm_gold = true
+			min_gold_af = min(min_gold_af, raf_cnt)
+	if saw_realm_gold and saw_realm_normal:
+		_assert_true(min_gold_af > min_normal_af, "秘境 3F 小黃王層數強化詞綴數應多於一般怪")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

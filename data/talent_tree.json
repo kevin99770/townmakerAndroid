@@ -1,117 +1,309 @@
 {
-  "schema_version": 1,
-  "description": "類 PoE 天賦樹骨架（待可玩原型試玩後持續迭代調整）",
+  "schema_version": 2,
+  "description": "類 PoE 四分支被動天賦樹（29 節點：狂戰物理／磐石生存／迅影暴擊／元素秘法；每升 1 級 +1 天賦點）",
   "starting_node_id": "origin_core",
   "default_talent_points": 5,
   "points_per_level": 1,
+  "branches": [
+    { "id": "berserk", "name_zh": "狂戰物理", "color_hex": "#FF8A65", "label_pos": [0.18, 0.05] },
+    { "id": "bastion", "name_zh": "磐石生存", "color_hex": "#81C784", "label_pos": [0.80, 0.05] },
+    { "id": "shadow", "name_zh": "迅影暴擊", "color_hex": "#4DD0E1", "label_pos": [0.18, 0.96] },
+    { "id": "arcane", "name_zh": "元素秘法", "color_hex": "#BA68C8", "label_pos": [0.82, 0.96] }
+  ],
   "nodes": [
     {
       "id": "origin_core",
       "name_zh": "起點核心",
+      "branch": "core",
       "type": "start",
-      "pos": [0.5, 0.5],
+      "pos": [0.50, 0.50],
       "connections": ["atk_1", "def_1", "hp_1", "mp_1"],
       "effects": {},
       "desc": "所有流派的起點（免費啟動）。"
     },
+
     {
       "id": "atk_1",
       "name_zh": "利刃訓練",
+      "branch": "berserk",
       "type": "minor",
-      "pos": [0.3, 0.35],
-      "connections": ["origin_core", "atk_2", "crit_1"],
+      "pos": [0.38, 0.42],
+      "connections": ["origin_core", "atk_2", "crit_1", "str_1"],
       "effects": { "atk": 4 },
       "desc": "攻擊 +4"
     },
     {
+      "id": "str_1",
+      "name_zh": "蠻力鍛鍊",
+      "branch": "berserk",
+      "type": "minor",
+      "pos": [0.27, 0.40],
+      "connections": ["atk_1", "phys_leech_1"],
+      "effects": { "str": 4, "atk": 3 },
+      "desc": "力量 +4、攻擊 +3"
+    },
+    {
+      "id": "phys_leech_1",
+      "name_zh": "嗜血渴望",
+      "branch": "berserk",
+      "type": "minor",
+      "pos": [0.16, 0.38],
+      "connections": ["str_1", "phys_rend", "keystone_bloodpact"],
+      "effects": { "physical_lifesteal": 0.08 },
+      "desc": "物理吸血 +8%"
+    },
+    {
       "id": "atk_2",
       "name_zh": "破敵之心",
+      "branch": "berserk",
       "type": "minor",
-      "pos": [0.16, 0.25],
-      "connections": ["atk_1", "keystone_glass"],
+      "pos": [0.28, 0.28],
+      "connections": ["atk_1", "keystone_glass", "phys_rend"],
       "effects": { "damage_bonus_ratio": 0.08 },
       "desc": "總傷害 +8%"
     },
     {
+      "id": "phys_rend",
+      "name_zh": "破軍之刃",
+      "branch": "berserk",
+      "type": "notable",
+      "pos": [0.16, 0.24],
+      "connections": ["atk_2", "phys_leech_1", "keystone_bloodpact"],
+      "effects": { "atk": 5, "crit_multiplier_bonus": 0.20 },
+      "desc": "顯著被動：攻擊 +5、暴擊傷害 +20%"
+    },
+    {
       "id": "crit_1",
       "name_zh": "銳利直覺",
+      "branch": "berserk",
       "type": "minor",
-      "pos": [0.32, 0.16],
-      "connections": ["atk_1", "keystone_glass"],
+      "pos": [0.38, 0.24],
+      "connections": ["atk_1", "keystone_glass", "crit_inc_1"],
       "effects": { "crit_chance_bonus": 0.08 },
-      "desc": "暴擊率 +8%"
+      "desc": "固定暴擊率 +8%"
+    },
+    {
+      "id": "crit_inc_1",
+      "name_zh": "精準殺機",
+      "branch": "berserk",
+      "type": "notable",
+      "pos": [0.34, 0.12],
+      "connections": ["crit_1", "keystone_glass"],
+      "effects": { "crit_chance_increased_ratio": 0.30 },
+      "desc": "顯著被動：武器暴擊率相對增加 +30%"
     },
     {
       "id": "keystone_glass",
       "name_zh": "核心：孤注一擲",
+      "branch": "berserk",
       "type": "keystone",
-      "pos": [0.14, 0.1],
-      "connections": ["atk_2", "crit_1"],
-      "effects": { "damage_bonus_ratio": 0.22, "damage_reduction_ratio": -0.1 },
-      "desc": "傷害 +22%，但承受傷害 +10%"
+      "pos": [0.21, 0.11],
+      "connections": ["atk_2", "crit_1", "crit_inc_1"],
+      "effects": { "damage_bonus_ratio": 0.22, "damage_reduction_ratio": -0.10 },
+      "desc": "核心：傷害 +22%，但承受傷害 +10%"
     },
+    {
+      "id": "keystone_bloodpact",
+      "name_zh": "核心：血債血償",
+      "branch": "berserk",
+      "type": "keystone",
+      "pos": [0.08, 0.30],
+      "connections": ["phys_leech_1", "phys_rend"],
+      "effects": { "physical_lifesteal": 0.18, "damage_bonus_ratio": 0.12, "disable_hp_regen": 1 },
+      "desc": "核心：物理吸血 +18%、總傷 +12%，但回合自然回血歸零"
+    },
+
     {
       "id": "def_1",
       "name_zh": "堅盾姿態",
+      "branch": "bastion",
       "type": "minor",
-      "pos": [0.7, 0.35],
-      "connections": ["origin_core", "def_2"],
+      "pos": [0.62, 0.42],
+      "connections": ["origin_core", "def_2", "vit_1", "shield_1"],
       "effects": { "def": 3 },
       "desc": "防禦 +3"
     },
     {
+      "id": "vit_1",
+      "name_zh": "鋼鐵體魄",
+      "branch": "bastion",
+      "type": "minor",
+      "pos": [0.73, 0.40],
+      "connections": ["def_1", "regen_1"],
+      "effects": { "vit": 4, "max_hp": 30 },
+      "desc": "體質 +4、HP上限 +30"
+    },
+    {
+      "id": "regen_1",
+      "name_zh": "自然復甦",
+      "branch": "bastion",
+      "type": "notable",
+      "pos": [0.84, 0.38],
+      "connections": ["vit_1", "thorns_ward"],
+      "effects": { "hp_regen_per_turn": 8 },
+      "desc": "顯著被動：每回合回復 +8 HP"
+    },
+    {
+      "id": "shield_1",
+      "name_zh": "開戰壁壘",
+      "branch": "bastion",
+      "type": "minor",
+      "pos": [0.64, 0.24],
+      "connections": ["def_1", "keystone_iron"],
+      "effects": { "first_turn_shield": 25, "def": 3 },
+      "desc": "開戰護盾 +25、防禦 +3"
+    },
+    {
       "id": "def_2",
       "name_zh": "元素耐性",
+      "branch": "bastion",
       "type": "minor",
-      "pos": [0.84, 0.25],
-      "connections": ["def_1", "keystone_iron"],
+      "pos": [0.74, 0.26],
+      "connections": ["def_1", "keystone_iron", "thorns_ward"],
       "effects": { "res_all": 0.08 },
       "desc": "四元素抗性各 +8%"
     },
     {
+      "id": "thorns_ward",
+      "name_zh": "元素庇護",
+      "branch": "bastion",
+      "type": "notable",
+      "pos": [0.86, 0.22],
+      "connections": ["def_2", "regen_1", "keystone_iron"],
+      "effects": { "res_all": 0.06, "damage_reduction_ratio": 0.06, "hp_regen_per_turn": 5 },
+      "desc": "顯著被動：四抗 +6%、減傷 +6%、每回合回血 +5"
+    },
+    {
       "id": "keystone_iron",
       "name_zh": "核心：岩壁堡壘",
+      "branch": "bastion",
       "type": "keystone",
-      "pos": [0.86, 0.1],
-      "connections": ["def_2"],
-      "effects": { "max_hp": 60, "damage_reduction_ratio": 0.1, "speed": -2 },
-      "desc": "HP上限 +60、減傷 +10%，速度 -2"
+      "pos": [0.76, 0.11],
+      "connections": ["def_2", "shield_1", "thorns_ward"],
+      "effects": { "max_hp": 60, "damage_reduction_ratio": 0.10, "speed": -2 },
+      "desc": "核心：HP上限 +60、減傷 +10%，速度 -2"
     },
+
     {
       "id": "hp_1",
       "name_zh": "韌體鍛鍊",
+      "branch": "shadow",
       "type": "minor",
-      "pos": [0.32, 0.72],
-      "connections": ["origin_core", "spd_1"],
+      "pos": [0.38, 0.60],
+      "connections": ["origin_core", "spd_1", "dodge_1"],
       "effects": { "max_hp": 35 },
       "desc": "HP上限 +35"
     },
     {
       "id": "spd_1",
       "name_zh": "輕靈步伐",
+      "branch": "shadow",
       "type": "minor",
-      "pos": [0.2, 0.86],
-      "connections": ["hp_1"],
+      "pos": [0.32, 0.74],
+      "connections": ["hp_1", "agi_1"],
       "effects": { "speed": 3 },
       "desc": "速度 +3"
     },
     {
+      "id": "dodge_1",
+      "name_zh": "殘影閃避",
+      "branch": "shadow",
+      "type": "minor",
+      "pos": [0.24, 0.62],
+      "connections": ["hp_1", "crit_dmg_1", "keystone_phantom"],
+      "effects": { "dodge_chance": 0.08 },
+      "desc": "閃避率 +8%"
+    },
+    {
+      "id": "agi_1",
+      "name_zh": "獵鷹直覺",
+      "branch": "shadow",
+      "type": "notable",
+      "pos": [0.22, 0.80],
+      "connections": ["spd_1", "crit_dmg_1", "keystone_phantom"],
+      "effects": { "agi": 4, "crit_chance_increased_ratio": 0.20 },
+      "desc": "顯著被動：敏捷 +4、暴擊率相對增加 +20%"
+    },
+    {
+      "id": "crit_dmg_1",
+      "name_zh": "要害洞穿",
+      "branch": "shadow",
+      "type": "notable",
+      "pos": [0.12, 0.70],
+      "connections": ["dodge_1", "agi_1", "keystone_phantom"],
+      "effects": { "crit_multiplier_bonus": 0.25 },
+      "desc": "顯著被動：暴擊傷害 +25%"
+    },
+    {
+      "id": "keystone_phantom",
+      "name_zh": "核心：幻影賭徒",
+      "branch": "shadow",
+      "type": "keystone",
+      "pos": [0.09, 0.88],
+      "connections": ["dodge_1", "agi_1", "crit_dmg_1"],
+      "effects": { "dodge_chance": 0.18, "crit_chance_increased_ratio": 0.40, "max_hp": -45 },
+      "desc": "核心：閃避 +18%、暴擊率相對 +40%，但 HP上限 -45"
+    },
+
+    {
       "id": "mp_1",
       "name_zh": "魔力湧動",
+      "branch": "arcane",
       "type": "minor",
-      "pos": [0.68, 0.72],
-      "connections": ["origin_core", "mp_2"],
+      "pos": [0.62, 0.60],
+      "connections": ["origin_core", "mp_2", "elem_leech_1"],
       "effects": { "max_mp": 20 },
       "desc": "MP上限 +20"
     },
     {
       "id": "mp_2",
       "name_zh": "法術共鳴",
+      "branch": "arcane",
       "type": "minor",
-      "pos": [0.82, 0.86],
-      "connections": ["mp_1"],
+      "pos": [0.68, 0.74],
+      "connections": ["mp_1", "int_1"],
       "effects": { "atk": 3, "max_mp": 15 },
       "desc": "攻擊 +3、MP上限 +15"
+    },
+    {
+      "id": "elem_leech_1",
+      "name_zh": "靈魂虹吸",
+      "branch": "arcane",
+      "type": "notable",
+      "pos": [0.76, 0.62],
+      "connections": ["mp_1", "elem_amp_1", "keystone_overload"],
+      "effects": { "elemental_lifesteal": 0.10 },
+      "desc": "顯著被動：元素吸血 +10%"
+    },
+    {
+      "id": "int_1",
+      "name_zh": "奧術專注",
+      "branch": "arcane",
+      "type": "minor",
+      "pos": [0.78, 0.80],
+      "connections": ["mp_2", "elem_amp_1", "keystone_overload"],
+      "effects": { "int": 4, "mp_regen_per_turn": 2 },
+      "desc": "智力 +4、每回合回魔 +2"
+    },
+    {
+      "id": "elem_amp_1",
+      "name_zh": "元素共鳴",
+      "branch": "arcane",
+      "type": "notable",
+      "pos": [0.88, 0.70],
+      "connections": ["elem_leech_1", "int_1", "keystone_overload"],
+      "effects": { "damage_bonus_ratio": 0.10, "crit_chance_increased_ratio": 0.18 },
+      "desc": "顯著被動：總傷害 +10%、暴擊率相對增加 +18%"
+    },
+    {
+      "id": "keystone_overload",
+      "name_zh": "核心：元素過載",
+      "branch": "arcane",
+      "type": "keystone",
+      "pos": [0.91, 0.88],
+      "connections": ["elem_leech_1", "int_1", "elem_amp_1"],
+      "effects": { "damage_bonus_ratio": 0.24, "elemental_lifesteal": 0.10, "crit_multiplier_bonus": -0.25 },
+      "desc": "核心：總傷害 +24%、元素吸血 +10%，但暴擊傷害 -25%"
     }
   ]
 }

@@ -4,16 +4,21 @@ extends RefCounted
 
 const EnvCalcRef = preload("res://scripts/core/environment_calc.gd")
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
+const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 
 var realm_rules: Dictionary
 var enemies_by_id: Dictionary
 var env_calc: EnvCalcRef
+var combat_balance: Dictionary
+var enemy_scaler: EnemyScalerRef
 
 
-func _init(p_realm_rules: Dictionary, p_enemies_by_id: Dictionary) -> void:
+func _init(p_realm_rules: Dictionary, p_enemies_by_id: Dictionary, p_combat_balance: Dictionary = {}) -> void:
 	realm_rules = p_realm_rules
 	enemies_by_id = p_enemies_by_id
+	combat_balance = p_combat_balance
 	env_calc = EnvCalcRef.new(realm_rules)
+	enemy_scaler = EnemyScalerRef.new(combat_balance)
 
 
 func pick_biome(run_seed: int, floor_index: int) -> Dictionary:
@@ -195,6 +200,14 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 			c = _pick_far_cell(c, open_cells, start_cell, exit_cell)
 		elif rng.randf() < elite_chance or (safe_floor >= 2 and i == gold_boss_count):
 			_apply_rarity_tier(instance, "elite", 1, rng)
+
+		if not combat_balance.is_empty():
+			enemy_scaler.apply_floor_scaling_and_affixes(instance, safe_floor, "realm", str(instance.get("rarity_tier", "normal")), int(run_seed) + safe_floor * 503 + i * 71)
+		else:
+			instance["floor_affixes"] = []
+			instance["base_crit_chance"] = 0.08 if str(instance.get("rarity_tier", "normal")) == "gold_boss" else 0.05
+			instance["crit_chance_increased_ratio"] = float(instance.get("crit_chance_increased_ratio", 0.0))
+			instance["total_crit_chance"] = EnemyScalerRef.compute_effective_crit(instance, 0.85, float(instance["base_crit_chance"]))
 
 		instance["instance_id"] = "realm_e_%d_%d" % [safe_floor, i]
 		instance["cell"] = [c.x, c.y]

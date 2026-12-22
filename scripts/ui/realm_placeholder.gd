@@ -9,6 +9,7 @@ const RealmCanvasRef = preload("res://scripts/world/realm_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const CombatVFXRef = preload("res://scripts/ui/combat_vfx.gd")
 const IsoDPadRef = preload("res://scripts/ui/iso_dpad.gd")
+const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 
 const STEP_DURATION: float = 0.14
 const ENEMY_STEP_DURATION: float = 0.12
@@ -61,7 +62,7 @@ func _ready() -> void:
 		rng
 	)
 	drop_resolver = DropResolverRef.new(DataDB.realm_rules)
-	realm_gen = RealmGeneratorRef.new(DataDB.realm_rules, DataDB.enemies_by_id)
+	realm_gen = RealmGeneratorRef.new(DataDB.realm_rules, DataDB.enemies_by_id, DataDB.combat_balance)
 
 	var is_fresh_floor: bool = _ensure_floor_loaded()
 	hero_unit = GameState.build_player_combat_unit()
@@ -651,12 +652,20 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	var equip_pct: int = int(round(float(enemy.get("equip_chance", 0.35)) * 100.0))
 	var min_rar: String = str(enemy.get("min_rarity", ""))
 	var min_rar_note: String = ("（保底%s以上）" % DataDB.get_rarity_display_name(min_rar)) if not min_rar.is_empty() else ""
+	var af_str: String = EnemyScalerRef.format_enemy_affixes(enemy)
+	var e_base_c: float = float(enemy.get("base_crit_chance", 0.05)) * 100.0
+	var e_inc_c: float = float(enemy.get("crit_chance_increased_ratio", 0.0)) * 100.0
+	var e_tot_c: float = float(enemy.get("total_crit_chance", 0.05)) * 100.0
+	var crit_line: String = ("%.1f%%（基本 %.0f%% × (1+%.0f%%)）" % [e_tot_c, e_base_c, e_inc_c]) if e_inc_c > 0.1 else ("%.1f%%" % e_tot_c)
+	var e_dmg_b: int = int(round(float(enemy.get("damage_bonus_ratio", 0.0)) * 100.0))
+	var dmg_line: String = ("｜傷害 +%d%%" % e_dmg_b) if e_dmg_b > 0 else ""
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 19)
-	body.text = "HP：%d / %d　｜　攻：%d　｜　防：%d　｜　速：%d\n弱點屬性：%s（克制 ×1.35）\n掉落倍率：×%.2f｜掉裝率：%d%%%s\n\n【逆向掉落提示】\n✖ 排除掉落：%s\n✔ 可能掉落：%s" % [
+	body.text = "HP：%d / %d　｜　攻：%d　｜　防：%d　｜　速：%d\n暴率：%s%s\n層數詞綴：%s\n弱點屬性：%s（克制 ×1.35）\n掉落倍率：×%.2f｜掉裝率：%d%%%s\n\n【逆向掉落提示】\n✖ 排除掉落：%s\n✔ 可能掉落：%s" % [
 		int(enemy.get("hp", 0)), int(enemy.get("max_hp", 1)),
 		int(enemy.get("atk", 10)), int(enemy.get("def", 4)), int(enemy.get("speed", 10)),
+		crit_line, dmg_line, af_str,
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
 		float(enemy.get("drop_mult", 1.0)), equip_pct, min_rar_note,
 		excluded_mat,

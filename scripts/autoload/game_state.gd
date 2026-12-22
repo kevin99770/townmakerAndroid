@@ -33,6 +33,13 @@ func reset_new_game() -> void:
 		"max_hp": 120,
 		"mp": 50,
 		"max_mp": 50,
+		"attributes": {
+			"str": 10,
+			"agi": 10,
+			"int": 10,
+			"vit": 10
+		},
+		"unspent_stat_points": 0,
 		"stats": {
 			"atk": 18,
 			"def": 6,
@@ -331,6 +338,21 @@ func from_save_dict(data: Dictionary) -> void:
 		player["relics"] = []
 	if not player.has("residents") or typeof(player["residents"]) != TYPE_ARRAY or (player["residents"] as Array).is_empty():
 		player["residents"] = _get_starter_resident_ids()
+	if not player.has("attributes") or typeof(player["attributes"]) != TYPE_DICTIONARY:
+		player["attributes"] = {"str": 10, "agi": 10, "int": 10, "vit": 10}
+	else:
+		var attrs: Dictionary = player["attributes"]
+		for ak: String in ["str", "agi", "int", "vit"]:
+			if not attrs.has(ak):
+				attrs[ak] = 10
+		player["attributes"] = attrs
+	if not player.has("unspent_stat_points"):
+		var lv_cur: int = max(1, int(player.get("level", 1)))
+		var pts_per: int = int(DataDB.get_leveling_config().get("stat_points_per_level", 5))
+		var invested: int = 0
+		for ak2: String in ["str", "agi", "int", "vit"]:
+			invested += max(0, int((player["attributes"] as Dictionary).get(ak2, 10)) - 10)
+		player["unspent_stat_points"] = max(0, (lv_cur - 1) * pts_per - invested)
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
@@ -498,16 +520,22 @@ func build_player_combat_unit() -> Dictionary:
 	var unarmed_crit: float = float(dmg_cfg.get("unarmed_crit_chance", 0.03))
 	var base_stats: Dictionary = player.get("stats", {})
 	var bonus_acc: Dictionary = {
+		"str": 0,
+		"agi": 0,
+		"int": 0,
+		"vit": 0,
 		"atk": int(base_stats.get("atk", 18)),
 		"def": int(base_stats.get("def", 6)),
 		"max_hp": int(player.get("max_hp", 120)),
 		"max_mp": int(player.get("max_mp", 50)),
 		"speed": int(base_stats.get("speed", 10)),
 		"crit_chance_bonus": 0.0,
+		"crit_chance_increased_ratio": 0.0,
 		"crit_multiplier_bonus": 0.0,
 		"dodge_chance": 0.0,
 		"hp_regen_per_turn": 0,
 		"mp_regen_per_turn": 0,
+		"disable_hp_regen": 0,
 		"physical_lifesteal": 0.0,
 		"elemental_lifesteal": 0.0,
 		"damage_bonus_ratio": 0.0,
@@ -520,6 +548,9 @@ func build_player_combat_unit() -> Dictionary:
 		"res_fire": 0.0,
 		"res_earth": 0.0
 	}
+	var raw_attrs: Dictionary = player.get("attributes", {"str": 10, "agi": 10, "int": 10, "vit": 10})
+	for ak: String in ["str", "agi", "int", "vit"]:
+		bonus_acc[ak] = int(raw_attrs.get(ak, 10))
 	var weapon_base_crit: float = unarmed_crit
 
 	var equip: Dictionary = player.get("equipment", {})
@@ -558,11 +589,46 @@ func build_player_combat_unit() -> Dictionary:
 		if not relic_def.is_empty():
 			_accumulate_effect_dict(bonus_acc, relic_def.get("effects", {}))
 
+	# 換算超過基本 10 點的四大基礎屬性（STR/AGI/INT/VIT）加成
+	var attr_cfg: Dictionary = DataDB.combat_balance.get("attributes", {})
+	var base_attr_val: int = int(attr_cfg.get("base_value", 10))
+	var pp: Dictionary = attr_cfg.get("per_point", {})
+	var extra_str: int = max(0, int(bonus_acc["str"]) - base_attr_val)
+	var extra_agi: int = max(0, int(bonus_acc["agi"]) - base_attr_val)
+	var extra_int: int = max(0, int(bonus_acc["int"]) - base_attr_val)
+	var extra_vit: int = max(0, int(bonus_acc["vit"]) - base_attr_val)
+
+	var p_str: Dictionary = pp.get("str", {})
+	bonus_acc["atk"] = int(bonus_acc["atk"]) + int(round(float(extra_str) * float(p_str.get("atk", 2.0))))
+	bonus_acc["max_hp"] = int(bonus_acc["max_hp"]) + int(round(float(extra_str) * float(p_str.get("max_hp", 3.0))))
+	bonus_acc["crit_multiplier_bonus"] = float(bonus_acc["crit_multiplier_bonus"]) + float(extra_str) * float(p_str.get("crit_multiplier_bonus", 0.01))
+
+	var p_agi: Dictionary = pp.get("agi", {})
+	bonus_acc["speed"] = int(bonus_acc["speed"]) + int(round(float(extra_agi) * float(p_agi.get("speed", 0.5))))
+	bonus_acc["dodge_chance"] = float(bonus_acc["dodge_chance"]) + float(extra_agi) * float(p_agi.get("dodge_chance", 0.008))
+	bonus_acc["crit_chance_increased_ratio"] = float(bonus_acc["crit_chance_increased_ratio"]) + float(extra_agi) * float(p_agi.get("crit_chance_increased_ratio", 0.04))
+
+	var p_int: Dictionary = pp.get("int", {})
+	bonus_acc["max_mp"] = int(bonus_acc["max_mp"]) + int(round(float(extra_int) * float(p_int.get("max_mp", 5.0))))
+	bonus_acc["atk"] = int(bonus_acc["atk"]) + int(round(float(extra_int) * float(p_int.get("atk", 1.0))))
+	bonus_acc["damage_bonus_ratio"] = float(bonus_acc["damage_bonus_ratio"]) + float(extra_int) * float(p_int.get("damage_bonus_ratio", 0.012))
+	var mp_reg_ev: int = max(1, int(p_int.get("mp_regen_every", 4)))
+	bonus_acc["mp_regen_per_turn"] = int(bonus_acc["mp_regen_per_turn"]) + int(floor(float(extra_int) / float(mp_reg_ev)))
+
+	var p_vit: Dictionary = pp.get("vit", {})
+	bonus_acc["max_hp"] = int(bonus_acc["max_hp"]) + int(round(float(extra_vit) * float(p_vit.get("max_hp", 14.0))))
+	bonus_acc["def"] = int(bonus_acc["def"]) + int(round(float(extra_vit) * float(p_vit.get("def", 1.0))))
+	var hp_reg_ev: int = max(1, int(p_vit.get("hp_regen_every", 3)))
+	bonus_acc["hp_regen_per_turn"] = int(bonus_acc["hp_regen_per_turn"]) + int(floor(float(extra_vit) / float(hp_reg_ev)))
+
 	var max_hp_total: int = max(1, int(bonus_acc["max_hp"]))
 	var max_mp_total: int = max(0, int(bonus_acc["max_mp"]))
 	var max_crit: float = float(dmg_cfg.get("max_crit_chance", 0.85))
 	var max_dodge: float = float(dmg_cfg.get("max_dodge_chance", 0.60))
 	var max_ls: float = float(dmg_cfg.get("max_lifesteal", 0.50))
+	var disable_regen: bool = int(bonus_acc["disable_hp_regen"]) > 0
+	var crit_inc: float = float(bonus_acc["crit_chance_increased_ratio"])
+	var crit_flat: float = float(bonus_acc["crit_chance_bonus"])
 	var resistances: Dictionary = {
 		"wood": float(bonus_acc["res_wood"]),
 		"water": float(bonus_acc["res_water"]),
@@ -576,18 +642,26 @@ func build_player_combat_unit() -> Dictionary:
 		"max_hp": max_hp_total,
 		"mp": min(max_mp_total, int(player.get("mp", max_mp_total))),
 		"max_mp": max_mp_total,
+		"attributes": {
+			"str": int(bonus_acc["str"]),
+			"agi": int(bonus_acc["agi"]),
+			"int": int(bonus_acc["int"]),
+			"vit": int(bonus_acc["vit"])
+		},
 		"atk": max(1, int(bonus_acc["atk"])),
 		"def": max(0, int(bonus_acc["def"])),
 		"speed": max(1, int(bonus_acc["speed"])),
 		"base_crit_chance": weapon_base_crit,
-		"crit_chance_bonus": float(bonus_acc["crit_chance_bonus"]),
-		"total_crit_chance": clampf(weapon_base_crit + float(bonus_acc["crit_chance_bonus"]), 0.0, max_crit),
+		"crit_chance_increased_ratio": crit_inc,
+		"crit_chance_bonus": crit_flat,
+		"total_crit_chance": clampf(weapon_base_crit * (1.0 + crit_inc) + crit_flat, 0.0, max_crit),
 		"crit_vs_burn_bonus": float(bonus_acc["crit_vs_burn_bonus"]),
 		"crit_multiplier_bonus": float(bonus_acc["crit_multiplier_bonus"]),
 		"total_crit_multiplier": float(dmg_cfg.get("base_crit_multiplier", 1.5)) + float(bonus_acc["crit_multiplier_bonus"]),
 		"dodge_chance": clampf(float(bonus_acc["dodge_chance"]), 0.0, max_dodge),
-		"hp_regen_per_turn": max(0, int(bonus_acc["hp_regen_per_turn"])),
+		"hp_regen_per_turn": 0 if disable_regen else max(0, int(bonus_acc["hp_regen_per_turn"])),
 		"mp_regen_per_turn": max(0, int(bonus_acc["mp_regen_per_turn"])),
+		"disable_hp_regen": disable_regen,
 		"physical_lifesteal": clampf(float(bonus_acc["physical_lifesteal"]), 0.0, max_ls),
 		"elemental_lifesteal": clampf(float(bonus_acc["elemental_lifesteal"]), 0.0, max_ls),
 		"damage_bonus_ratio": float(bonus_acc["damage_bonus_ratio"]),
@@ -611,9 +685,9 @@ func _accumulate_effect_dict(acc: Dictionary, effects: Dictionary) -> void:
 
 func _accumulate_single_stat(acc: Dictionary, stat_key: String, val: float) -> void:
 	match stat_key:
-		"atk", "def", "max_hp", "max_mp", "speed", "first_turn_shield", "start_mp_bonus", "hp_regen_per_turn", "mp_regen_per_turn":
+		"str", "agi", "int", "vit", "atk", "def", "max_hp", "max_mp", "speed", "first_turn_shield", "start_mp_bonus", "hp_regen_per_turn", "mp_regen_per_turn", "disable_hp_regen":
 			acc[stat_key] = int(acc.get(stat_key, 0)) + int(round(val))
-		"crit_chance_bonus", "crit_vs_burn_bonus", "crit_multiplier_bonus", "dodge_chance", "physical_lifesteal", "elemental_lifesteal", "damage_bonus_ratio", "damage_reduction_ratio", "res_wood", "res_water", "res_fire", "res_earth":
+		"crit_chance_bonus", "crit_chance_increased_ratio", "crit_vs_burn_bonus", "crit_multiplier_bonus", "dodge_chance", "physical_lifesteal", "elemental_lifesteal", "damage_bonus_ratio", "damage_reduction_ratio", "res_wood", "res_water", "res_fire", "res_earth":
 			acc[stat_key] = float(acc.get(stat_key, 0.0)) + val
 		"base_crit_chance":
 			# 武器基礎暴率已獨立處理，避免重複加到 bonus
@@ -918,9 +992,16 @@ func add_exp(amount: int) -> Dictionary:
 		if (cur_lv % spd_every) == 0:
 			stats["speed"] = int(stats.get("speed", 10)) + 1
 
+	var stat_pts_per_lv: int = int(cfg.get("stat_points_per_level", 5))
+	var talent_pts_per_lv: int = int(cfg.get("talent_points_per_level", 1))
+	var stat_pts_gained: int = gained * stat_pts_per_lv
+	var talent_pts_gained: int = gained * talent_pts_per_lv
+
 	player["level"] = cur_lv
 	player["exp"] = cur_exp
 	player["stats"] = stats
+	if stat_pts_gained > 0:
+		player["unspent_stat_points"] = int(player.get("unspent_stat_points", 0)) + stat_pts_gained
 	if gained > 0 and bool(cfg.get("full_heal_on_level_up", true)):
 		var unit: Dictionary = build_player_combat_unit()
 		player["hp"] = int(unit["max_hp"])
@@ -931,8 +1012,48 @@ func add_exp(amount: int) -> Dictionary:
 		"levels_gained": gained,
 		"new_level": cur_lv,
 		"exp": cur_exp,
-		"next_exp": get_exp_to_next_level(cur_lv)
+		"next_exp": get_exp_to_next_level(cur_lv),
+		"stat_points_gained": stat_pts_gained,
+		"talent_points_gained": talent_pts_gained
 	}
+
+
+func allocate_attribute(attr_key: String, amount: int = 1) -> bool:
+	var valid_keys: Array = DataDB.combat_balance.get("attributes", {}).get("keys", ["str", "agi", "int", "vit"])
+	if amount <= 0 or not valid_keys.has(attr_key):
+		return false
+	var unspent: int = int(player.get("unspent_stat_points", 0))
+	if unspent < amount:
+		return false
+	var base_val: int = int(DataDB.combat_balance.get("attributes", {}).get("base_value", 10))
+	var attrs: Dictionary = (player.get("attributes", {}) as Dictionary).duplicate(true)
+	for k: String in ["str", "agi", "int", "vit"]:
+		if not attrs.has(k):
+			attrs[k] = base_val
+	attrs[attr_key] = int(attrs.get(attr_key, base_val)) + amount
+	player["attributes"] = attrs
+	player["unspent_stat_points"] = unspent - amount
+	state_changed.emit()
+	return true
+
+
+func reset_attributes() -> void:
+	var base_val: int = int(DataDB.combat_balance.get("attributes", {}).get("base_value", 10))
+	var attrs: Dictionary = player.get("attributes", {})
+	var refunded: int = 0
+	for k: String in ["str", "agi", "int", "vit"]:
+		refunded += max(0, int(attrs.get(k, base_val)) - base_val)
+	player["attributes"] = {
+		"str": base_val,
+		"agi": base_val,
+		"int": base_val,
+		"vit": base_val
+	}
+	player["unspent_stat_points"] = int(player.get("unspent_stat_points", 0)) + refunded
+	var unit: Dictionary = build_player_combat_unit()
+	player["hp"] = min(int(player.get("hp", unit["max_hp"])), int(unit["max_hp"]))
+	player["mp"] = min(int(player.get("mp", unit["max_mp"])), int(unit["max_mp"]))
+	state_changed.emit()
 
 
 func get_granted_equipment_skills() -> Array[String]:

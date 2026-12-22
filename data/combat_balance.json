@@ -1,6 +1,6 @@
 {
-  "schema_version": 2,
-  "description": "戰鬥公式與規則常數（主塔與隨機秘境共用，含武器暴率、閃避與吸血上限）",
+  "schema_version": 3,
+  "description": "戰鬥公式、四大基礎屬性轉換、等級成長與主塔／秘境共用怪物層數強化詞綴（主塔與隨機秘境共用）",
   "damage": {
     "min_damage": 1,
     "base_crit_chance": 0.05,
@@ -14,6 +14,100 @@
     "defend_mp_recovery": 8,
     "basic_attack_mp_recovery": 4
   },
+  "attributes": {
+    "base_value": 10,
+    "points_per_level": 5,
+    "keys": ["str", "agi", "int", "vit"],
+    "names_zh": {
+      "str": "力量",
+      "agi": "敏捷",
+      "int": "智力",
+      "vit": "體質"
+    },
+    "descs_zh": {
+      "str": "每點：攻擊 +2、HP上限 +3、暴擊傷害 +1%",
+      "agi": "每點：速度 +0.5、閃避 +0.8%、暴擊率相對 +4%",
+      "int": "每點：MP上限 +5、攻擊 +1、總傷害 +1.2%（每 4 點回魔 +1）",
+      "vit": "每點：HP上限 +14、防禦 +1（每 3 點回血 +1）"
+    },
+    "per_point": {
+      "str": { "atk": 2.0, "max_hp": 3.0, "crit_multiplier_bonus": 0.01 },
+      "agi": { "speed": 0.5, "dodge_chance": 0.008, "crit_chance_increased_ratio": 0.04 },
+      "int": { "max_mp": 5.0, "atk": 1.0, "damage_bonus_ratio": 0.012, "mp_regen_every": 4 },
+      "vit": { "max_hp": 14.0, "def": 1.0, "hp_regen_every": 3 }
+    }
+  },
+  "enemy_floor_scaling": {
+    "enemy_base_crit_chance": 0.05,
+    "boss_base_crit_chance": 0.08,
+    "tower_hp_per_floor": 0.06,
+    "tower_atk_per_floor": 0.04,
+    "tower_def_per_floor": 0.03,
+    "tower_affix_count": {
+      "floor_1": 0,
+      "mid_start_floor": 2,
+      "high_start_floor": 6,
+      "boss_bonus": 1
+    },
+    "realm_affix_count": {
+      "normal_base": 0,
+      "normal_from_floor_2": 1,
+      "normal_from_floor_5": 2,
+      "elite_bonus": 1,
+      "gold_boss_bonus": 2
+    },
+    "affix_scale_per_floor": 0.03
+  },
+  "enemy_affix_pool": [
+    {
+      "id": "vital_surge",
+      "name_zh": "生命強化",
+      "stat": "max_hp_inc",
+      "min": 0.15,
+      "max": 0.38,
+      "label_fmt": "生命 +%d%%"
+    },
+    {
+      "id": "fierce_strike",
+      "name_zh": "傷害增強",
+      "stat": "damage_inc",
+      "min": 0.14,
+      "max": 0.36,
+      "label_fmt": "傷害 +%d%%"
+    },
+    {
+      "id": "keen_eye",
+      "name_zh": "暴擊強化",
+      "stat": "crit_chance_inc",
+      "min": 0.20,
+      "max": 0.50,
+      "label_fmt": "暴率 +%d%%"
+    },
+    {
+      "id": "iron_hide",
+      "name_zh": "護甲強化",
+      "stat": "def_inc",
+      "min": 0.15,
+      "max": 0.35,
+      "label_fmt": "防禦 +%d%%"
+    },
+    {
+      "id": "swift_wind",
+      "name_zh": "疾速強化",
+      "stat": "speed_inc",
+      "min": 0.12,
+      "max": 0.30,
+      "label_fmt": "速度 +%d%%"
+    },
+    {
+      "id": "vampiric",
+      "name_zh": "嗜血",
+      "stat": "physical_lifesteal",
+      "min": 0.08,
+      "max": 0.18,
+      "label_fmt": "吸血 +%d%%"
+    }
+  ],
   "turn_rules": {
     "allow_equipment_swap_in_combat": false,
     "item_uses_turn": true,
@@ -41,6 +135,8 @@
     "atk_per_level": 3,
     "def_per_level": 2,
     "speed_every_n_levels": 2,
+    "stat_points_per_level": 5,
+    "talent_points_per_level": 1,
     "full_heal_on_level_up": true
   }
 }

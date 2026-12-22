@@ -4,6 +4,7 @@ const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const TowerCanvasRef = preload("res://scripts/world/tower_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const IsoDPadRef = preload("res://scripts/ui/iso_dpad.gd")
+const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 
 const STEP_DURATION: float = 0.15
 
@@ -366,6 +367,21 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	var atk: int = int(round(float(base_stats.get("atk", 12)) * float(mults.get("atk", 1.0))))
 	var def_v: int = int(round(float(base_stats.get("def", 4)) * float(mults.get("def", 1.0))))
 	var spd: int = int(base_stats.get("speed", 10))
+	var floor_num: int = int(GameState.tower.get("current_floor", 1))
+	var tier_tag: String = "boss" if bool(def.get("is_boss", false)) else "normal"
+	var det_seed: int = floor_num * 997 + str(enemy_entry.get("id", eid)).hash()
+	var scaled_preview := {
+		"max_hp": max_hp,
+		"hp": max_hp,
+		"atk": atk,
+		"def": def_v,
+		"speed": spd
+	}
+	EnemyScalerRef.new(DataDB.combat_balance).apply_floor_scaling_and_affixes(scaled_preview, floor_num, "tower", tier_tag, det_seed)
+	max_hp = int(scaled_preview["max_hp"])
+	atk = int(scaled_preview["atk"])
+	def_v = int(scaled_preview["def"])
+	spd = int(scaled_preview["speed"])
 	var elem_id: String = str(def.get("element", "physical"))
 	var elem_def: Dictionary = DataDB.get_element(elem_id)
 	var weak_names: PackedStringArray = []
@@ -388,7 +404,7 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(560, 260)
+	card.custom_minimum_size = Vector2(620, 310)
 	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(elem_col, 0.96, 26, 22))
 	center.add_child(card)
 
@@ -398,7 +414,7 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 
 	var name_zh: String = str(enemy_entry.get("name_override", def.get("name_zh", eid)))
 	var title := Label.new()
-	title.text = "%s%s（%s屬性）" % ["★ BOSS " if bool(def.get("is_boss", false)) else "", name_zh, DataDB.get_element_display_name(elem_id)]
+	title.text = "%s%s（%s屬性｜%dF）" % ["★ BOSS " if bool(def.get("is_boss", false)) else "", name_zh, DataDB.get_element_display_name(elem_id), floor_num]
 	title.add_theme_font_size_override("font_size", 28)
 	title.modulate = elem_col.lightened(0.25)
 	vbox.add_child(title)
@@ -412,12 +428,20 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	var elem_map: Dictionary = DataDB.realm_rules.get("reverse_drop", {}).get("element_material_map", {})
 	var drop_mat_id: String = str(elem_map.get(elem_id, ""))
 	var drop_mat_zh: String = str(DataDB.get_item(drop_mat_id).get("name_zh", "無")) if not drop_mat_id.is_empty() else "無"
+	var af_str: String = EnemyScalerRef.format_enemy_affixes(scaled_preview)
+	var base_c: float = float(scaled_preview.get("base_crit_chance", 0.05)) * 100.0
+	var inc_c: float = float(scaled_preview.get("crit_chance_increased_ratio", 0.0)) * 100.0
+	var tot_c: float = float(scaled_preview.get("total_crit_chance", 0.05)) * 100.0
+	var crit_line: String = ("%.1f%%（基本 %.0f%% × (1+%.0f%%)）" % [tot_c, base_c, inc_c]) if inc_c > 0.1 else ("%.1f%%" % tot_c)
+	var dmg_b: int = int(round(float(scaled_preview.get("damage_bonus_ratio", 0.0)) * 100.0))
+	var dmg_tag: String = ("｜傷害 +%d%%" % dmg_b) if dmg_b > 0 else ""
 
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 20)
-	body.text = "HP：%d　｜　攻：%d　｜　防：%d　｜　速：%d\n弱點屬性：%s（克制 ×1.35）\n擊中異常：%s\n擊敗獎勵：EXP +%d、保底 %s×1\n（移動到怪物相鄰格再點擊或按方向鍵即可開戰！）" % [
+	body.text = "HP：%d　｜　攻：%d　｜　防：%d　｜　速：%d\n暴率：%s%s\n層數詞綴：%s\n弱點屬性：%s（克制 ×1.35）\n擊中異常：%s\n擊敗獎勵：EXP +%d、保底 %s×1\n（移動到怪物相鄰格再點擊或按方向鍵即可開戰！）" % [
 		max_hp, atk, def_v, spd,
+		crit_line, dmg_tag, af_str,
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
 		on_hit_str,
 		int(def.get("base_exp", 15)),

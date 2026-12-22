@@ -260,9 +260,9 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 		var cast_skill_id: String = str(action.get("skill_id", "")) if action_type == "skill" else ""
 		tick_cooldowns(actor, cast_skill_id)
 		result["end_tick"] = status_system.tick_turn_end(actor)
-		# 回合結束回血／回魔（角色仍存活時生效）
+		# 回合結束回血／回魔（角色仍存活時生效；血債血償核心關閉自然回血）
 		if int(actor.get("hp", 0)) > 0:
-			var hp_regen: int = max(0, int(actor.get("hp_regen_per_turn", 0)))
+			var hp_regen: int = 0 if bool(actor.get("disable_hp_regen", false)) else max(0, int(actor.get("hp_regen_per_turn", 0)))
 			if hp_regen > 0:
 				var hp_b: int = int(actor.get("hp", 0))
 				var max_h: int = int(actor.get("max_hp", 120))
@@ -320,9 +320,11 @@ func _roll_crit(actor: Dictionary, target: Dictionary = {}) -> bool:
 	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
 	var default_crit: float = float(dmg_cfg.get("base_crit_chance", 0.05))
 	var base_crit: float = float(actor.get("base_crit_chance", default_crit))
-	var bonus: float = float(actor.get("crit_chance_bonus", 0.0))
+	var inc_ratio: float = float(actor.get("crit_chance_increased_ratio", 0.0))
+	var flat_bonus: float = float(actor.get("crit_chance_bonus", 0.0))
 	if not target.is_empty() and status_system.has_status(target, "burn"):
-		bonus += float(actor.get("crit_vs_burn_bonus", 0.0))
+		flat_bonus += float(actor.get("crit_vs_burn_bonus", 0.0))
 	var max_crit: float = float(dmg_cfg.get("max_crit_chance", 0.85))
-	var crit_chance: float = clampf(base_crit + bonus, 0.0, max_crit)
+	# 相對暴擊公式：基本暴擊率 + 基本暴擊率 × 增加% + 固定加成
+	var crit_chance: float = clampf(base_crit * (1.0 + inc_ratio) + flat_bonus, 0.0, max_crit)
 	return rng.randf() < crit_chance

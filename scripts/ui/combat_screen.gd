@@ -5,6 +5,7 @@ const DropResolverRef = preload("res://scripts/core/drop_resolver.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const CombatVFXRef = preload("res://scripts/ui/combat_vfx.gd")
+const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 
 var engine: CombatEngineRef
 var drop_resolver: DropResolverRef
@@ -56,10 +57,13 @@ func _ready() -> void:
 	UIThemeHelperRef.apply_safe_margins(root_margin, 48, 28, 48, 28)
 
 	var elem_zh: String = DataDB.get_element_display_name(str(enemy_unit.get("element", "physical")))
+	var af_str: String = EnemyScalerRef.format_enemy_affixes(enemy_unit)
 	_append_log("[color=#FFD54F]遭遇【%s】（%s屬性）！[/color]主塔戰鬥無法撤退，且戰鬥中禁止切換裝備。" % [
 		str(enemy_unit.get("name_zh", "怪物")),
 		elem_zh
 	])
+	if af_str != "無":
+		_append_log("[color=#FFAB91]★ 樓層強化詞綴：%s（暴率 %.1f%%）[/color]" % [af_str, float(enemy_unit.get("total_crit_chance", 0.05)) * 100.0])
 	var relic_start: Dictionary = engine.apply_battle_start_relics(hero_unit)
 	if int(relic_start.get("shield_added", 0)) > 0 or int(relic_start.get("mp_recovered", 0)) > 0:
 		var r_parts: PackedStringArray = []
@@ -94,7 +98,7 @@ func _build_enemy_unit(ctx: Dictionary) -> Dictionary:
 	var atk: int = int(round(float(base_stats.get("atk", 12)) * float(mults.get("atk", 1.0))))
 	var def_val: int = int(round(float(base_stats.get("def", 4)) * float(mults.get("def", 1.0))))
 	var name_zh: String = str(ctx.get("name_override", def.get("name_zh", "怪物")))
-	return {
+	var unit := {
 		"enemy_id": eid,
 		"name_zh": name_zh,
 		"element": str(def.get("element", "physical")),
@@ -111,6 +115,11 @@ func _build_enemy_unit(ctx: Dictionary) -> Dictionary:
 		"is_guarding": false,
 		"_def": def
 	}
+	var floor_num: int = int(ctx.get("floor", GameState.tower.get("current_floor", 1)))
+	var tier_tag: String = "boss" if bool(def.get("is_boss", false)) else "normal"
+	var det_seed: int = floor_num * 997 + str(ctx.get("instance_id", eid)).hash()
+	EnemyScalerRef.new(DataDB.combat_balance).apply_floor_scaling_and_affixes(unit, floor_num, "tower", tier_tag, det_seed)
+	return unit
 
 
 func _biome_bg_color(floor_num: int) -> Color:
@@ -943,7 +952,9 @@ func _show_result_overlay(is_win: bool, exp_gain: int, lv_res: Dictionary, drops
 			"戰利品材料：%s" % DataDB.format_materials(drops)
 		]
 		if bool(lv_res.get("leveled_up", false)):
-			lines.append("✨ 提升 %d 級！HP／MP 已完全回復，並獲得新天賦點！" % int(lv_res.get("levels_gained", 1)))
+			var sp_gain: int = int(lv_res.get("stat_points_gained", int(lv_res.get("levels_gained", 1)) * 5))
+			var tp_gain: int = int(lv_res.get("talent_points_gained", int(lv_res.get("levels_gained", 1))))
+			lines.append("✨ 提升 %d 級！HP／MP 全回復，屬性點 +%d、天賦點 +%d！" % [int(lv_res.get("levels_gained", 1)), sp_gain, tp_gain])
 		for note: String in bonus_notes:
 			if not note.begins_with("★ 升級"):
 				lines.append("★ " + note)
@@ -1061,12 +1072,16 @@ func _refresh_ui() -> void:
 	_update_bar(hero_hp_bar, int(hero_unit["hp"]), int(hero_unit["max_hp"]), "HP")
 	_update_bar(hero_mp_bar, int(hero_unit["mp"]), int(hero_unit["max_mp"]), "MP")
 	hero_shield_label.text = "護盾：%d" % int(hero_unit.get("shield", 0))
-	hero_stats_label.text = "攻 %d｜防 %d｜速 %d\n暴率 %.0f%%（暴傷 %.0f%%）｜閃避 %.0f%%\n回血 +%d｜物吸 %.0f%%｜元吸 %.0f%%\n狀態：%s" % [
+	var h_inc_pct: float = float(hero_unit.get("crit_chance_increased_ratio", 0.0)) * 100.0
+	var h_regen_txt: String = "禁回" if bool(hero_unit.get("disable_hp_regen", false)) else ("+%d" % int(hero_unit.get("hp_regen_per_turn", 0)))
+	var h_crit_tag: String = ("(相對+%0.f%%)" % h_inc_pct) if h_inc_pct > 0.01 else ""
+	hero_stats_label.text = "攻 %d｜防 %d｜速 %d\n暴率 %.1f%%%s（暴傷 %.0f%%）｜閃避 %.0f%%\n回血 %s｜物吸 %.0f%%｜元吸 %.0f%%\n狀態：%s" % [
 		int(hero_unit["atk"]), int(hero_unit["def"]), int(hero_unit["speed"]),
 		float(hero_unit.get("total_crit_chance", 0.05)) * 100.0,
+		h_crit_tag,
 		float(hero_unit.get("total_crit_multiplier", 1.5)) * 100.0,
 		float(hero_unit.get("dodge_chance", 0.0)) * 100.0,
-		int(hero_unit.get("hp_regen_per_turn", 0)),
+		h_regen_txt,
 		float(hero_unit.get("physical_lifesteal", 0.0)) * 100.0,
 		float(hero_unit.get("elemental_lifesteal", 0.0)) * 100.0,
 		_format_statuses(hero_unit)
@@ -1083,8 +1098,14 @@ func _refresh_ui() -> void:
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
 		int(enemy_unit.get("shield", 0))
 	]
-	enemy_stats_label.text = "攻 %d｜防 %d｜速 %d\n狀態：%s" % [
+	var e_affix_str: String = EnemyScalerRef.format_enemy_affixes(enemy_unit)
+	var e_crit_pct: float = float(enemy_unit.get("total_crit_chance", 0.05)) * 100.0
+	var e_dmg_inc: float = float(enemy_unit.get("damage_bonus_ratio", 0.0)) * 100.0
+	var e_dmg_tag: String = ("｜傷+%d%%" % int(round(e_dmg_inc))) if e_dmg_inc > 0.5 else ""
+	enemy_stats_label.text = "攻 %d｜防 %d｜速 %d｜暴 %.1f%%%s\n詞綴：%s\n狀態：%s" % [
 		int(enemy_unit["atk"]), int(enemy_unit["def"]), int(enemy_unit["speed"]),
+		e_crit_pct, e_dmg_tag,
+		e_affix_str,
 		_format_statuses(enemy_unit)
 	]
 

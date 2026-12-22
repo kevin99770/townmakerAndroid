@@ -61,16 +61,23 @@ func can_allocate(node_id: String, allocated: Array, player_level: int) -> bool:
 
 func compute_bonuses(allocated: Array) -> Dictionary:
 	var bonuses: Dictionary = {
+		"str": 0,
+		"agi": 0,
+		"int": 0,
+		"vit": 0,
 		"atk": 0,
 		"def": 0,
 		"max_hp": 0,
 		"max_mp": 0,
 		"speed": 0,
+		"first_turn_shield": 0,
 		"crit_chance_bonus": 0.0,
+		"crit_chance_increased_ratio": 0.0,
 		"crit_multiplier_bonus": 0.0,
 		"dodge_chance": 0.0,
 		"hp_regen_per_turn": 0,
 		"mp_regen_per_turn": 0,
+		"disable_hp_regen": 0,
 		"physical_lifesteal": 0.0,
 		"elemental_lifesteal": 0.0,
 		"damage_bonus_ratio": 0.0,
