@@ -22,6 +22,8 @@ var build_drawer: PanelContainer
 var build_toggle_btn: Button
 var sfx_btn: Button
 var bgm_btn: Button
+var gems_label: Label
+var cosmetics_quick_btn: Button
 var tool_buttons: Dictionary = {}
 var tutorial_banner: PanelContainer
 
@@ -121,6 +123,19 @@ func _build_ui() -> void:
 		item_box.add_child(lbl)
 		icon_count_labels[ikey] = lbl
 		res_hbox.add_child(item_box)
+
+	var gem_box := HBoxContainer.new()
+	gem_box.add_theme_constant_override("separation", 4)
+	var gem_icon := Label.new()
+	gem_icon.text = "💎"
+	gem_icon.add_theme_font_size_override("font_size", 20)
+	gem_box.add_child(gem_icon)
+	gems_label = Label.new()
+	gems_label.add_theme_font_size_override("font_size", 20)
+	gems_label.modulate = Color(0.56, 0.94, 1.0)
+	gems_label.text = "0"
+	gem_box.add_child(gems_label)
+	res_hbox.add_child(gem_box)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -324,9 +339,27 @@ func _build_ui() -> void:
 	preset_row.add_theme_constant_override("separation", 8)
 	br_vbox.add_child(preset_row)
 
+	cosmetics_quick_btn = Button.new()
+	cosmetics_quick_btn.text = "外觀"
+	cosmetics_quick_btn.custom_minimum_size = Vector2(84, 56)
+	cosmetics_quick_btn.modulate = Color(0.62, 0.94, 1.0)
+	cosmetics_quick_btn.pressed.connect(func() -> void:
+		modals.open_tab("cosmetics")
+	)
+	preset_row.add_child(cosmetics_quick_btn)
+
+	var slot_quick_btn := Button.new()
+	slot_quick_btn.text = "拉霸"
+	slot_quick_btn.custom_minimum_size = Vector2(78, 56)
+	slot_quick_btn.modulate = Color(1.0, 0.88, 0.42)
+	slot_quick_btn.pressed.connect(func() -> void:
+		modals.open_tab("lucky_slot")
+	)
+	preset_row.add_child(slot_quick_btn)
+
 	var preset_btn := Button.new()
 	preset_btn.text = "預設"
-	preset_btn.custom_minimum_size = Vector2(88, 56)
+	preset_btn.custom_minimum_size = Vector2(78, 56)
 	preset_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		_open_presets_modal()
@@ -335,16 +368,16 @@ func _build_ui() -> void:
 
 	build_toggle_btn = Button.new()
 	build_toggle_btn.text = "建造模式"
-	build_toggle_btn.custom_minimum_size = Vector2(150, 56)
+	build_toggle_btn.custom_minimum_size = Vector2(142, 56)
 	build_toggle_btn.pressed.connect(_toggle_build_mode)
 	preset_row.add_child(build_toggle_btn)
 
-	# 5. 底部可收合建造列（鋪路／拆路／4 溫馨裝飾／市民房屋／4 環境設施／4 主要建築／免費收回）
+	# 5. 底部可收合建造列（鋪路／拆路／4 溫馨裝飾／市民房屋／拉霸攤／4 環境設施／4 主要建築／免費收回）
 	drawer_margin = MarginContainer.new()
 	drawer_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	drawer_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	drawer_margin.add_theme_constant_override("margin_left", 24)
-	drawer_margin.add_theme_constant_override("margin_right", 290)
+	drawer_margin.add_theme_constant_override("margin_right", 454)
 	drawer_margin.add_theme_constant_override("margin_bottom", 24)
 	drawer_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(drawer_margin)
@@ -398,7 +431,7 @@ func _build_ui() -> void:
 
 	for bid: String in [
 		"decor_flower_bed", "decor_lantern", "decor_fountain", "decor_bench",
-		"citizen_house",
+		"citizen_house", "lucky_stall",
 		"env_spirit_tree", "env_water_spring", "env_fire_crystal", "env_earth_pillar",
 		"forge", "alchemy_lab", "shop_stall", "talent_monument"
 	]:
@@ -844,6 +877,13 @@ func _refresh() -> void:
 	}
 	for ikey: String in icon_count_labels.keys():
 		(icon_count_labels[ikey] as Label).text = str(int(values.get(ikey, 0)))
+
+	if gems_label != null:
+		gems_label.text = str(GameState.get_gems())
+	if cosmetics_quick_btn != null:
+		var claimable_cnt: int = GameState.get_claimable_prosperity_milestones().size()
+		cosmetics_quick_btn.text = ("外觀★%d" % claimable_cnt) if claimable_cnt > 0 else "外觀"
+		cosmetics_quick_btn.modulate = Color(1.0, 0.92, 0.44) if claimable_cnt > 0 else Color(0.62, 0.94, 1.0)
 
 	if sfx_btn != null:
 		sfx_btn.text = "🔊" if AudioManager.is_sfx_enabled() else "🔇"

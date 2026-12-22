@@ -1064,7 +1064,13 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				lv_note = " ★升級 Lv.%d(屬性+%d 天賦+%d)" % [int(lv_res["new_level"]), int(lv_res.get("stat_points_gained", 5)), int(lv_res.get("talent_points_gained", 1))]
 			elif is_gold_boss:
 				AudioManager.play("chest")
-			msg += " 擊殺！EXP+%d、掉落 %s %s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, lv_note]
+			var gem_note := ""
+			if is_gold_boss:
+				var g_gain: int = GameState.award_realm_gold_boss_gems(int(GameState.realm.get("floor_index", 1)))
+				if g_gain > 0:
+					gem_note = "、星鑽 +%d" % g_gain
+					_spawn_cell_popup(ec, "星鑽 +%d!" % g_gain, Color(0.44, 0.92, 1.0), 25)
+			msg += " 擊殺！EXP+%d、掉落 %s %s%s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, gem_note, lv_note]
 	elif int(res.get("restored_hp", 0)) > 0 or res.has("shield_added"):
 		var hp_s: int = int(res.get("restored_hp", 0))
 		var sh_s: int = int(res.get("shield_added", 0))

@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "description": "免費可肝星鑽（gems）與純視覺外觀工坊（零 Pay-to-Win，不影響任何戰鬥數值）",
+  "currency": {
+    "id": "gems",
+    "name_zh": "星鑽",
+    "icon": "💎",
+    "color_hex": "#6FE7FF"
+  },
+  "rewards": {
+    "tower_boss_first_kill": 25,
+    "tower_boss_repeat_kill": 6,
+    "realm_gold_boss_base": 12,
+    "realm_gold_boss_per_5_floors": 3,
+    "slot_jackpot_bonus": 10
+  },
+  "prosperity_milestones": [
+    { "threshold": 180, "rank_zh": "溫馨聚落", "gems": 15 },
+    { "threshold": 260, "rank_zh": "繁華商鎮", "gems": 25 },
+    { "threshold": 360, "rank_zh": "璀璨聖都", "gems": 40 },
+    { "threshold": 500, "rank_zh": "奇蹟領地", "gems": 60 }
+  ],
+  "categories": [
+    { "id": "hero_aura", "name_zh": "勇者腳底光環", "default_id": "aura_none", "scope_zh": "主塔＋秘境" },
+    { "id": "hero_trail", "name_zh": "移動星屑拖尾", "default_id": "trail_none", "scope_zh": "主塔＋秘境" },
+    { "id": "homeland_theme", "name_zh": "家園天色主題", "default_id": "theme_morning", "scope_zh": "家園背景" },
+    { "id": "slot_skin", "name_zh": "拉霸攤外觀", "default_id": "slot_carnival", "scope_zh": "家園攤位" }
+  ],
+  "items": [
+    {
+      "id": "aura_none",
+      "category": "hero_aura",
+      "name_zh": "簡潔標準",
+      "desc_zh": "預設淡藍菱形腳底標記。",
+      "cost_gems": 0,
+      "color_hex": "#64B5F6",
+      "secondary_hex": "#B3E5FC",
+      "style": "none"
+    },
+    {
+      "id": "aura_solar",
+      "category": "hero_aura",
+      "name_zh": "烈陽金環",
+      "desc_zh": "脈動金色雙環與暖光微粒，像太陽騎士般耀眼。",
+      "cost_gems": 25,
+      "color_hex": "#FFB300",
+      "secondary_hex": "#FFF176",
+      "style": "solar"
+    },
+    {
+      "id": "aura_frost",
+      "category": "hero_aura",
+      "name_zh": "霜星符陣",
+      "desc_zh": "旋轉冰晶星芒與寒藍光點環繞腳邊。",
+      "cost_gems": 30,
+      "color_hex": "#4FC3F7",
+      "secondary_hex": "#E1F5FE",
+      "style": "frost"
+    },
+    {
+      "id": "aura_sakura",
+      "category": "hero_aura",
+      "name_zh": "櫻語靈環",
+      "desc_zh": "柔和粉櫻花瓣隨光環優雅旋轉。",
+      "cost_gems": 40,
+      "color_hex": "#F48FB1",
+      "secondary_hex": "#FCE4EC",
+      "style": "sakura"
+    },
+    {
+      "id": "trail_none",
+      "category": "hero_trail",
+      "name_zh": "無拖尾",
+      "desc_zh": "保持俐落清爽的移動體驗。",
+      "cost_gems": 0,
+      "color_hex": "#90A4AE",
+      "secondary_hex": "#CFD8DC",
+      "style": "none"
+    },
+    {
+      "id": "trail_gold",
+      "category": "hero_trail",
+      "name_zh": "金芒星屑",
+      "desc_zh": "每次移動留下閃耀的暖金星點。",
+      "cost_gems": 20,
+      "color_hex": "#FFD54F",
+      "secondary_hex": "#FFF8E1",
+      "style": "gold"
+    },
+    {
+      "id": "trail_azure",
+      "category": "hero_trail",
+      "name_zh": "蒼藍流螢",
+      "desc_zh": "移動時曳出輕盈冰藍流螢微光。",
+      "cost_gems": 25,
+      "color_hex": "#4DD0E1",
+      "secondary_hex": "#E0F7FA",
+      "style": "azure"
+    },
+    {
+      "id": "trail_prism",
+      "category": "hero_trail",
+      "name_zh": "虹彩幻塵",
+      "desc_zh": "隨步數循環變換七彩星塵軌跡。",
+      "cost_gems": 35,
+      "color_hex": "#CE93D8",
+      "secondary_hex": "#FFE082",
+      "style": "prism"
+    },
+    {
+      "id": "theme_morning",
+      "category": "homeland_theme",
+      "name_zh": "溫馨晨光",
+      "desc_zh": "預設柔藍天空與暖陽草丘。",
+      "cost_gems": 0,
+      "color_hex": "#90CAF9",
+      "secondary_hex": "#C5E1A5",
+      "style": "morning"
+    },
+    {
+      "id": "theme_sunset",
+      "category": "homeland_theme",
+      "name_zh": "晚霞琥珀",
+      "desc_zh": "橘金夕陽與溫暖暮雲覆蓋整座小村。",
+      "cost_gems": 30,
+      "color_hex": "#FF8A65",
+      "secondary_hex": "#FFE082",
+      "style": "sunset"
+    },
+    {
+      "id": "theme_starlight",
+      "category": "homeland_theme",
+      "name_zh": "星夜螢火",
+      "desc_zh": "靜謐靛藍星空、彎月閃星與暖金螢火飛舞。",
+      "cost_gems": 45,
+      "color_hex": "#5C6BC0",
+      "secondary_hex": "#FFE082",
+      "style": "starlight"
+    },
+    {
+      "id": "theme_sakura",
+      "category": "homeland_theme",
+      "name_zh": "春日花見",
+      "desc_zh": "柔粉晴空搭配滿天飄落的櫻花花瓣。",
+      "cost_gems": 40,
+      "color_hex": "#F8BBD0",
+      "secondary_hex": "#FFF9C4",
+      "style": "sakura"
+    },
+    {
+      "id": "slot_carnival",
+      "category": "slot_skin",
+      "name_zh": "慶典紅金",
+      "desc_zh": "預設經典紅金條紋遮陽棚拉霸攤。",
+      "cost_gems": 0,
+      "color_hex": "#EB4747",
+      "secondary_hex": "#FFD647",
+      "style": "carnival",
+      "palette": {
+        "awning_top": "#EB4747",
+        "awning_left": "#C22E38",
+        "awning_right": "#94242E",
+        "cap_top": "#FFD647",
+        "cap_left": "#E0AD2E",
+        "cap_right": "#B38524",
+        "body_top": "#DB9E3D",
+        "body_left": "#AD6B2E",
+        "body_right": "#854C24",
+        "bulb_a": "#FFF594",
+        "bulb_b": "#FF854C",
+        "glow": "#FFD647"
+      }
+    },
+    {
+      "id": "slot_royal",
+      "category": "slot_skin",
+      "name_zh": "皇家曜金",
+      "desc_zh": "深紫絲絨頂棚與星藍閃耀跑馬燈。",
+      "cost_gems": 30,
+      "color_hex": "#5E35B1",
+      "secondary_hex": "#80D8FF",
+      "style": "royal",
+      "palette": {
+        "awning_top": "#6A42C2",
+        "awning_left": "#4E2A9C",
+        "awning_right": "#371B73",
+        "cap_top": "#FFE082",
+        "cap_left": "#D9AE42",
+        "cap_right": "#A88224",
+        "body_top": "#455A8A",
+        "body_left": "#31426B",
+        "body_right": "#212D4D",
+        "bulb_a": "#80D8FF",
+        "bulb_b": "#FFE082",
+        "glow": "#90CAF9"
+      }
+    },
+    {
+      "id": "slot_emerald",
+      "category": "slot_skin",
+      "name_zh": "森靈翠玉",
+      "desc_zh": "翡翠林間篷頂與暖金螢火燈泡。",
+      "cost_gems": 25,
+      "color_hex": "#2E7D32",
+      "secondary_hex": "#A5D6A7",
+      "style": "emerald",
+      "palette": {
+        "awning_top": "#43A047",
+        "awning_left": "#2E7D32",
+        "awning_right": "#1B5E20",
+        "cap_top": "#D7E8A5",
+        "cap_left": "#B2C978",
+        "cap_right": "#89A354",
+        "body_top": "#8D6E63",
+        "body_left": "#6D4C41",
+        "body_right": "#4E342E",
+        "bulb_a": "#F4FF81",
+        "bulb_b": "#80CBC4",
+        "glow": "#A5D6A7"
+      }
+    }
+  ]
+}

@@ -868,6 +868,11 @@ func _handle_victory() -> void:
 		GameState.add_rune(boss_rune_id, 1)
 		var rn_def: Dictionary = DataDB.get_rune(boss_rune_id)
 		bonus_notes.append("符文【%s】×1" % str(rn_def.get("name_zh", boss_rune_id)))
+	if bool(enemy_def.get("is_boss", false)):
+		var gem_res: Dictionary = GameState.award_tower_boss_gems(str(enemy_def.get("id", "")))
+		var g_amt: int = int(gem_res.get("gems", 0))
+		if g_amt > 0:
+			bonus_notes.append("星鑽 +%d%s" % [g_amt, "（首殺！）" if bool(gem_res.get("is_first_kill", false)) else ""])
 	if str(enemy_def.get("id", "")) == "boss_cavern_monarch":
 		var joined_20: Array[Dictionary] = GameState.check_and_unlock_residents(floor_num)
 		for rd: Dictionary in joined_20:

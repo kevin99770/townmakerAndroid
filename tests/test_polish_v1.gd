@@ -425,7 +425,7 @@ func _run_all() -> void:
 	# 12. v1.0.0 裝備套裝共鳴、技能 Lv.1~5 升級、裝飾繁榮度、居民職能、委託派遣、環境預設與 BGM
 	_assert_eq(data_db.get_all_sets().size(), 4, "sets.json 應定義 4 套雙件裝備共鳴")
 	_assert_eq(data_db.get_all_expeditions().size(), 3, "expeditions.json 應定義 3 條村莊委託路線")
-	_assert_eq(data_db.buildings_by_id.size(), 13, "buildings.json 應有 13 種物件（5 功能＋4 環境＋4 裝飾）")
+	_assert_eq(data_db.buildings_by_id.size(), 14, "buildings.json 應有 14 種物件（6 功能＋4 環境＋4 裝飾）")
 
 	# 套裝共鳴測試：同時穿戴熾焰大劍＋紅玉徽戒啟動熾焰之心
 	game_state.reset_new_game()
@@ -511,6 +511,109 @@ func _run_all() -> void:
 	audio_mgr.toggle_bgm()
 	_assert_eq(audio_mgr.is_bgm_enabled(), not prev_bgm_on, "toggle_bgm() 應切換 BGM 開關狀態")
 	audio_mgr.set_bgm_enabled(prev_bgm_on)
+
+	# 13. v1.1.0 幸運拉霸攤：資料表、雙重保底、5 連抽折扣、異常阻擋與舊存檔遷移
+	_assert_eq(int(data_db.gacha_data.get("spin_cost_gold", 0)), 40, "gacha.json 單抽價格應為 40G")
+	_assert_eq(int(data_db.gacha_data.get("five_spin_cost_gold", 0)), 180, "gacha.json 5 連抽折扣價應為 180G")
+	_assert_eq((data_db.gacha_data.get("symbols", []) as Array).size(), 5, "gacha.json 應有 5 種拉霸符號")
+
+	var slot_script := load("res://scripts/core/slot_machine.gd") as GDScript
+	var slot_m = slot_script.new(data_db.gacha_data)
+	var loot_script := load("res://scripts/core/loot_generator.gd") as GDScript
+	var loot_g_slot = loot_script.new(data_db.affixes_data)
+	var slot_rng := RandomNumberGenerator.new()
+	slot_rng.seed = 20261222
+
+	# 稀有保底（第 5 抽強制三晶鑽＋稀有黃裝）
+	var rare_pity_res: Dictionary = slot_m.evaluate_spin({"spins_since_rare": 4, "spins_since_legendary": 4}, 3, 0.08, slot_rng, loot_g_slot)
+	_assert_eq(str(rare_pity_res.get("pity_triggered", "")), "rare", "第 5 抽未出稀有以上應觸發稀有保底")
+	_assert_eq(rare_pity_res.get("reels", []), ["gem", "gem", "gem"], "稀有保底轉輪應顯示三晶鑽")
+	_assert_eq(str((rare_pity_res.get("equipment", {}) as Dictionary).get("rarity", "")), "rare", "稀有保底應必出 rare 黃裝")
+	_assert_eq(int(rare_pity_res.get("next_spins_since_rare", -1)), 0, "稀有保底後 spins_since_rare 應歸零")
+
+	# 傳說保底（第 15 抽強制三金冠＋傳說橘裝＋彩金 120G）
+	var leg_pity_res: Dictionary = slot_m.evaluate_spin({"spins_since_rare": 4, "spins_since_legendary": 14}, 5, 0.08, slot_rng, loot_g_slot)
+	_assert_eq(str(leg_pity_res.get("pity_triggered", "")), "legendary", "第 15 抽未出傳說應優先觸發傳說保底")
+	_assert_eq(leg_pity_res.get("reels", []), ["crown", "crown", "crown"], "傳說保底轉輪應顯示三金冠")
+	_assert_eq(str((leg_pity_res.get("equipment", {}) as Dictionary).get("rarity", "")), "unique", "傳說保底應必出 unique 傳說橘裝")
+	_assert_eq(int((leg_pity_res.get("materials", {}) as Dictionary).get("gold", 0)), 120, "傳說頭獎應附帶彩金 120G")
+	_assert_eq(int(leg_pity_res.get("next_spins_since_legendary", -1)), 0, "傳說保底後 spins_since_legendary 應歸零")
+	_assert_eq(int(leg_pity_res.get("next_spins_since_rare", -1)), 0, "傳說保底同時應重置 spins_since_rare")
+
+	# GameState 5 連抽流程、餘額不足／戰鬥中阻擋、預設建築放置與舊存檔遷移
+	game_state.reset_new_game()
+	game_state.ensure_starter_homeland_buildings()
+	_assert_eq(game_state.count_homeland_building("lucky_stall"), 1, "初始家園應預置 1 座幸運拉霸攤")
+	game_state.player["materials"]["gold"] = 180
+	game_state.is_in_combat = true
+	var blocked_combat: Dictionary = game_state.spin_lucky_slot(1, slot_rng)
+	_assert_true(not bool(blocked_combat.get("ok", true)) and str(blocked_combat.get("error", "")) == "in_combat", "戰鬥中應禁止使用拉霸機")
+	game_state.is_in_combat = false
+
+	var spin5_res: Dictionary = game_state.spin_lucky_slot(5, slot_rng)
+	_assert_true(bool(spin5_res.get("ok", false)), "持有 180G 時應可進行 5 連抽")
+	_assert_eq(int(spin5_res.get("cost_gold", 0)), 180, "5 連抽扣費應為 180G（9 折）")
+	_assert_eq((spin5_res.get("results", []) as Array).size(), 5, "5 連抽應回傳 5 筆結果")
+	_assert_eq(int((game_state.player.get("gacha", {}) as Dictionary).get("total_spins", 0)), 5, "5 連抽後累計抽數應為 5")
+	_assert_true(((game_state.player.get("gacha", {}) as Dictionary).get("last_results", []) as Array).size() == 5, "歷史紀錄應寫入 5 筆")
+
+	game_state.player["materials"]["gold"] = 10
+	var blocked_gold: Dictionary = game_state.spin_lucky_slot(1, slot_rng)
+	_assert_true(not bool(blocked_gold.get("ok", true)) and str(blocked_gold.get("error", "")) == "insufficient_gold", "金幣不足 40G 時應阻擋單抽")
+
+	# 舊存檔缺失 gacha 欄位時應自動遷移
+	var legacy_save: Dictionary = game_state.to_save_dict()
+	(legacy_save["player"] as Dictionary).erase("gacha")
+	game_state.from_save_dict(legacy_save)
+	_assert_true(game_state.player.has("gacha") and typeof(game_state.player["gacha"]) == TYPE_DICTIONARY, "舊存檔遷移後應補齊 gacha 結構")
+	_assert_eq(int((game_state.player["gacha"] as Dictionary).get("total_spins", -1)), 0, "遷移後 total_spins 預設應為 0")
+
+	# 14. v1.2.0 免費可肝星鑽與純視覺外觀工坊（零 Pay-to-Win、4 分類、里程碑與舊存檔遷移）
+	_assert_eq(data_db.get_cosmetic_categories().size(), 4, "cosmetics.json 應有 4 大外觀分類")
+	_assert_eq(data_db.cosmetics_by_id.size(), 15, "cosmetics.json 應有 15 件外觀項目（含 4 免費預設）")
+	_assert_eq(int(leg_pity_res.get("bonus_gems", 0)), 10, "拉霸三金冠頭獎應附贈 10 星鑽")
+
+	game_state.reset_new_game()
+	game_state.ensure_starter_homeland_buildings()
+	_assert_eq(game_state.get_gems(), 0, "新遊戲初始星鑽應為 0")
+	_assert_eq(game_state.get_equipped_cosmetic("homeland_theme"), "theme_morning", "預設家園主題應為 theme_morning")
+	_assert_true(not bool(game_state.buy_cosmetic("aura_solar").get("ok", true)), "星鑽不足時應禁止兌換烈陽金環")
+	_assert_true(not game_state.equip_cosmetic("aura_solar"), "未擁有外觀不可穿戴")
+
+	# 繁榮度里程碑（初始村莊繁榮度已 >= 180，應可領取首階 +15 星鑽且不可重複領）
+	var claim_ms1: Dictionary = game_state.claim_prosperity_gem_milestone(180)
+	_assert_true(bool(claim_ms1.get("ok", false)) and int(claim_ms1.get("gems", 0)) == 15, "繁榮度達 180 應可領取 15 星鑽")
+	_assert_true(not bool(game_state.claim_prosperity_gem_milestone(180).get("ok", true)), "已領取之繁榮里程碑不可重複領取")
+
+	# 主塔 Boss 首殺 vs 重複擊殺、秘境小黃王深層加成
+	var b1: Dictionary = game_state.award_tower_boss_gems("boss_forest_king")
+	_assert_true(bool(b1.get("is_first_kill", false)) and int(b1.get("gems", 0)) == 25, "主塔 Boss 首殺應得 25 星鑽")
+	var b2: Dictionary = game_state.award_tower_boss_gems("boss_forest_king")
+	_assert_true((not bool(b2.get("is_first_kill", true))) and int(b2.get("gems", 0)) == 6, "主塔 Boss 重刷應得 6 星鑽")
+	_assert_eq(game_state.award_realm_gold_boss_gems(1), 12, "秘境 1F 小黃王應得 12 星鑽")
+	_assert_eq(game_state.award_realm_gold_boss_gems(6), 15, "秘境 6F 小黃王應得 15 星鑽（+3 深層加成）")
+
+	# 兌換與零戰力數值驗證
+	var unit_before_cos: Dictionary = game_state.build_player_combat_unit()
+	var buy_solar: Dictionary = game_state.buy_cosmetic("aura_solar")
+	_assert_true(bool(buy_solar.get("ok", false)), "持有足夠星鑽時應可兌換烈陽金環")
+	_assert_eq(game_state.get_equipped_cosmetic("hero_aura"), "aura_solar", "兌換成功後應自動套用烈陽金環")
+	_assert_true(not bool(game_state.buy_cosmetic("aura_solar").get("ok", true)), "已擁有外觀不可重複購買")
+	_assert_true(game_state.buy_cosmetic("trail_gold").get("ok", false), "應可兌換金芒星屑拖尾")
+	var unit_after_cos: Dictionary = game_state.build_player_combat_unit()
+	_assert_eq(int(unit_after_cos["atk"]), int(unit_before_cos["atk"]), "外觀特效絕不可改變攻擊力")
+	_assert_eq(int(unit_after_cos["def"]), int(unit_before_cos["def"]), "外觀特效絕不可改變防禦力")
+	_assert_eq(int(unit_after_cos["max_hp"]), int(unit_before_cos["max_hp"]), "外觀特效絕不可改變生命上限")
+	_assert_eq(int(unit_after_cos["speed"]), int(unit_before_cos["speed"]), "外觀特效絕不可改變速度")
+	_assert_eq(game_state.equip_cosmetic("aura_none"), true, "應可切回免費預設光環")
+
+	# 舊存檔遷移：缺失 gems 與 cosmetics
+	var legacy_gem_save: Dictionary = game_state.to_save_dict()
+	(legacy_gem_save["player"] as Dictionary).erase("gems")
+	(legacy_gem_save["player"] as Dictionary).erase("cosmetics")
+	game_state.from_save_dict(legacy_gem_save)
+	_assert_eq(game_state.get_gems(), 0, "舊存檔遷移後星鑽預設應為 0")
+	_assert_true(game_state.is_cosmetic_owned("theme_morning") and game_state.is_cosmetic_owned("slot_carnival"), "舊存檔遷移後應保有 4 件免費預設外觀")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

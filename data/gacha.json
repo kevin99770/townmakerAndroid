@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "description": "家園幸運拉霸攤（純遊戲內金幣娛樂抽裝系統，含透明權重與稀有／傳說保底機制）",
+  "spin_cost_gold": 40,
+  "five_spin_cost_gold": 180,
+  "pity": {
+    "rare_pity_threshold": 5,
+    "legendary_pity_threshold": 15
+  },
+  "symbols": [
+    { "id": "crown", "icon": "👑", "name_zh": "金冠", "weight": 5, "color_hex": "#FFB300" },
+    { "id": "gem", "icon": "💎", "name_zh": "晶鑽", "weight": 14, "color_hex": "#4FC3F7" },
+    { "id": "sword", "icon": "⚔", "name_zh": "兵刃", "weight": 26, "color_hex": "#90A4AE" },
+    { "id": "flask", "icon": "🧪", "name_zh": "藥瓶", "weight": 28, "color_hex": "#66BB6A" },
+    { "id": "shard", "icon": "✦", "name_zh": "靈碎", "weight": 27, "color_hex": "#CE93D8" }
+  ],
+  "triple_rewards": {
+    "crown": { "tier": "jackpot", "label_zh": "頭獎！傳說橘裝＋彩金 120G＋星鑽 10", "equip_rarity": "unique", "bonus_gold": 120, "bonus_ilvl": 1, "bonus_gems": 10 },
+    "gem": { "tier": "big_win", "label_zh": "大獎！稀有黃裝＋元素碎片×2", "equip_rarity": "rare", "bonus_shards": 2 },
+    "sword": { "tier": "win", "label_zh": "中獎！魔法藍裝＋元素碎片×1", "equip_rarity": "magic", "bonus_shards": 1 },
+    "flask": { "tier": "win", "label_zh": "中獎！大生命藥水×2＋大魔力藥水×1", "consumables": { "hp_potion_large": 2, "mp_potion_large": 1 } },
+    "shard": { "tier": "win", "label_zh": "中獎！四元素碎片各×2", "all_shards": 2 }
+  },
+  "pair_rewards": {
+    "crown": { "tier": "big_win", "label_zh": "金冠雙星！稀有黃裝", "equip_rarity": "rare" },
+    "gem": { "tier": "win", "label_zh": "晶鑽雙星！魔法藍裝", "equip_rarity": "magic" },
+    "sword": { "tier": "small_win", "label_zh": "兵刃成對！隨機裝備", "equip_rarity": "common_or_magic" },
+    "flask": { "tier": "small_win", "label_zh": "藥瓶成對！小生命×2＋小魔力×1", "consumables": { "hp_potion_small": 2, "mp_potion_small": 1 } },
+    "shard": { "tier": "small_win", "label_zh": "靈碎成對！隨機元素碎片×2", "bonus_shards": 2 }
+  },
+  "consolation": {
+    "tier": "consolation",
+    "label_zh": "安慰獎！退回 12G＋基礎建材×2",
+    "bonus_gold": 12,
+    "basic_mat_amount": 2
+  }
+}

@@ -22,6 +22,8 @@ var relics_raw: Dictionary = {}
 var residents_raw: Dictionary = {}
 var sets_raw: Dictionary = {}
 var expeditions_raw: Dictionary = {}
+var gacha_data: Dictionary = {}
+var cosmetics_data: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -34,6 +36,7 @@ var relics_by_id: Dictionary = {}
 var residents_by_id: Dictionary = {}
 var sets_by_id: Dictionary = {}
 var expeditions_by_id: Dictionary = {}
+var cosmetics_by_id: Dictionary = {}
 var tower_floors_by_number: Dictionary = {}
 
 
@@ -59,6 +62,8 @@ func load_all() -> bool:
 	residents_raw = _load_json("residents.json")
 	sets_raw = _load_json("sets.json")
 	expeditions_raw = _load_json("expeditions.json")
+	gacha_data = _load_json("gacha.json")
+	cosmetics_data = _load_json("cosmetics.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
@@ -71,6 +76,7 @@ func load_all() -> bool:
 	residents_by_id = _index_array(residents_raw.get("residents", []))
 	sets_by_id = _index_array(sets_raw.get("sets", []))
 	expeditions_by_id = _index_array(expeditions_raw.get("expeditions", []))
+	cosmetics_by_id = _index_array(cosmetics_data.get("items", []))
 	tower_floors_by_number = _load_tower_floors()
 
 	is_loaded = load_errors.is_empty()
@@ -157,6 +163,29 @@ func get_expedition(exp_id: String) -> Dictionary:
 
 func get_all_expeditions() -> Array:
 	return expeditions_raw.get("expeditions", [])
+
+
+func get_cosmetic(cosmetic_id: String) -> Dictionary:
+	return cosmetics_by_id.get(cosmetic_id, {})
+
+
+func get_cosmetic_categories() -> Array:
+	return cosmetics_data.get("categories", [])
+
+
+func get_cosmetics_by_category(category: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for item_v: Variant in cosmetics_data.get("items", []):
+		if typeof(item_v) != TYPE_DICTIONARY:
+			continue
+		var d: Dictionary = item_v
+		if str(d.get("category", "")) == category:
+			result.append(d)
+	return result
+
+
+func get_cosmetic_rewards() -> Dictionary:
+	return cosmetics_data.get("rewards", {})
 
 
 func get_skill_upgrade_config() -> Dictionary:

@@ -59,6 +59,18 @@
       "sprite_hint": "homeland_shop_lv1"
     },
     {
+      "id": "lucky_stall",
+      "name_zh": "幸運拉霸攤",
+      "category": "functional",
+      "footprint": [2, 2],
+      "max_count": 1,
+      "prosperity": 28,
+      "unlock_feature": "lucky_slot",
+      "cost": { "wood_log": 8, "stone_chunk": 6, "gold": 60 },
+      "env_weights": {},
+      "sprite_hint": "lucky_stall"
+    },
+    {
       "id": "env_spirit_tree",
       "name_zh": "靈樹（木）",
       "category": "environment",

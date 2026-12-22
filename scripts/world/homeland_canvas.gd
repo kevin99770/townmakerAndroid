@@ -433,7 +433,9 @@ func _draw() -> void:
 					"env_earth_pillar":
 						glow_col = Color(0.95, 0.78, 0.42)
 				draw_circle(center_pos + Vector2(0.0, -18.0 * zoom), (28.0 + 10.0 * pulse) * zoom, Color(glow_col.r, glow_col.g, glow_col.b, 0.14 + 0.08 * pulse))
-			if b_tex != null:
+			if bid == "lucky_stall":
+				_draw_lucky_stall(center_pos, tw, th)
+			elif b_tex != null:
 				var anchor_pos: Vector2 = center_pos + Vector2(0.0, th * 0.5 * footprint_span)
 				var target_w: float = tw * (1.06 if footprint_span <= 1.0 else footprint_span * 1.05)
 				var b_tint: Color = Color(1.06, 0.94, 0.84, 1.0) if bid == "citizen_house" else Color(1, 1, 1, 1)
@@ -463,6 +465,50 @@ func _draw() -> void:
 
 	_draw_villagers(origin, tw, th, font)
 	_draw_ambient_motes()
+
+
+func _draw_lucky_stall(pos: Vector2, tw: float, th: float) -> void:
+	# 歡樂幸運拉霸攤：依目前裝備的 slot_skin 外觀動態套用遮陽棚、燈泡與機身配色
+	var skin_def: Dictionary = GameState.get_equipped_cosmetic_def("slot_skin")
+	var pal: Dictionary = skin_def.get("palette", {})
+	var glow_c := Color(str(pal.get("glow", "#FFD647")))
+	var body_t := Color(str(pal.get("body_top", "#DB9E3D")))
+	var body_l := Color(str(pal.get("body_left", "#AD6B2E")))
+	var body_r := Color(str(pal.get("body_right", "#854C24")))
+	var awn_t := Color(str(pal.get("awning_top", "#EB4747")))
+	var awn_l := Color(str(pal.get("awning_left", "#C22E38")))
+	var awn_r := Color(str(pal.get("awning_right", "#94242E")))
+	var cap_t := Color(str(pal.get("cap_top", "#FFD647")))
+	var cap_l := Color(str(pal.get("cap_left", "#E0AD2E")))
+	var cap_r := Color(str(pal.get("cap_right", "#B38524")))
+	var bulb_a := Color(str(pal.get("bulb_a", "#FFF594")))
+	var bulb_b := Color(str(pal.get("bulb_b", "#FF854C")))
+	var pulse: float = 0.5 + 0.5 * sin(_anim_time * 4.5)
+	draw_circle(pos + Vector2(0, -18.0 * zoom), (46.0 + 10.0 * pulse) * zoom, Color(glow_c.r, glow_c.g, glow_c.b, 0.16 + 0.08 * pulse))
+	IsoGridRef.draw_iso_box(self, pos, tw * 1.48, th * 1.48, 36.0 * zoom, body_t, body_l, body_r)
+	# 中央拉霸機視窗（三格閃光小捲軸）
+	var win_w: float = 54.0 * zoom
+	var win_h: float = 22.0 * zoom
+	var win_rect := Rect2(pos + Vector2(-win_w * 0.5, -24.0 * zoom), Vector2(win_w, win_h))
+	draw_rect(win_rect, Color(0.14, 0.09, 0.12, 0.94))
+	draw_rect(win_rect, cap_t, false, 2.2)
+	var reel_cols: Array[Color] = [Color(1.0, 0.78, 0.22), Color(0.38, 0.84, 1.0), Color(0.96, 0.46, 0.62)]
+	for ri in range(3):
+		var c_idx: int = (ri + int(floor(_anim_time * 2.2))) % 3
+		draw_rect(Rect2(win_rect.position + Vector2((4.0 + float(ri) * 16.5) * zoom, 4.0 * zoom), Vector2(13.0 * zoom, 14.0 * zoom)), reel_cols[c_idx])
+	# 頂棚與飾帽
+	IsoGridRef.draw_iso_box(self, pos + Vector2(0, -38.0 * zoom), tw * 1.56, th * 1.56, 18.0 * zoom, awn_t, awn_l, awn_r)
+	IsoGridRef.draw_iso_box(self, pos + Vector2(0, -54.0 * zoom), tw * 0.98, th * 0.98, 12.0 * zoom, cap_t, cap_l, cap_r)
+	# 跑馬燈燈泡一圈
+	for bi in range(6):
+		var bx: float = (-36.0 + float(bi) * 14.4) * zoom
+		var lit: bool = ((bi + int(floor(_anim_time * 5.0))) % 2) == 0
+		var bcol: Color = bulb_a if lit else Color(bulb_b.r, bulb_b.g, bulb_b.b, 0.80)
+		draw_circle(pos + Vector2(bx, -36.0 * zoom), 3.6 * zoom, bcol)
+	# 金色拉桿
+	var lever_x: float = 38.0 * zoom
+	draw_line(pos + Vector2(lever_x, -10.0 * zoom), pos + Vector2(lever_x + 8.0 * zoom, (-30.0 + sin(_anim_time * 3.0) * 6.0) * zoom), Color(0.92, 0.84, 0.62), 3.0)
+	draw_circle(pos + Vector2(lever_x + 8.0 * zoom, (-30.0 + sin(_anim_time * 3.0) * 6.0) * zoom), 5.0 * zoom, awn_t.lightened(0.15))
 
 
 func _draw_decor_object(bid: String, pos: Vector2, tw: float, th: float, phase: float) -> void:
@@ -582,27 +628,83 @@ func _draw_villagers(origin: Vector2, tw: float, th: float, font: Font) -> void:
 func _draw_ambient_motes() -> void:
 	if size.x <= 0.0 or size.y <= 0.0:
 		return
+	var theme_style: String = str(GameState.get_equipped_cosmetic_def("homeland_theme").get("style", "morning"))
 	for m_idx in range(_motes.size()):
 		var m: Dictionary = _motes[m_idx]
-		var mx: float = fposmod(float(m["nx"]) + _anim_time * float(m["spd"]), 1.0) * size.x
-		var my: float = (float(m["ny"]) + sin(_anim_time * 0.9 + float(m["phase"])) * 0.025) * size.y
-		if m_idx < 3:
-			# 幾隻輕盈飛舞的小蝴蝶
-			var flap: float = absf(sin(_anim_time * 12.0 + float(m["phase"]))) * 4.5 + 1.5
-			var bcol: Color = Color(1.0, 0.86, 0.42, 0.82) if m_idx == 0 else Color(0.96, 0.72, 0.88, 0.78)
-			draw_circle(Vector2(mx - flap * 0.7, my), 2.8, bcol)
-			draw_circle(Vector2(mx + flap * 0.7, my), 2.8, bcol)
+		var spd: float = float(m["spd"])
+		var ph: float = float(m["phase"])
+		if theme_style == "sakura":
+			var sx: float = fposmod(float(m["nx"]) + _anim_time * (spd * 1.45) + sin(_anim_time * 1.1 + ph) * 0.025, 1.0) * size.x
+			var sy: float = fposmod(float(m["ny"]) + _anim_time * (spd * 2.2), 1.0) * size.y
+			var pcol: Color = Color(1.0, 0.78, 0.86, 0.82) if (m_idx % 2) == 0 else Color(1.0, 0.90, 0.94, 0.78)
+			draw_circle(Vector2(sx, sy), float(m["r"]) * 1.15, pcol)
+			draw_circle(Vector2(sx + 3.0, sy + 1.5), float(m["r"]) * 0.75, Color(1.0, 0.66, 0.78, 0.65))
+		elif theme_style == "starlight":
+			var fx: float = fposmod(float(m["nx"]) + sin(_anim_time * 0.65 + ph) * 0.035 + _anim_time * spd * 0.45, 1.0) * size.x
+			var fy: float = (float(m["ny"]) + cos(_anim_time * 0.85 + ph) * 0.032) * size.y
+			var glow: float = 0.35 + 0.55 * (0.5 + 0.5 * sin(_anim_time * 2.8 + ph))
+			draw_circle(Vector2(fx, fy), float(m["r"]) * 2.2, Color(1.0, 0.90, 0.44, glow * 0.25))
+			draw_circle(Vector2(fx, fy), float(m["r"]) * 0.95, Color(1.0, 0.96, 0.68, glow))
 		else:
-			var alpha: float = 0.20 + 0.20 * (0.5 + 0.5 * sin(_anim_time * 1.8 + float(m["phase"])))
-			draw_circle(Vector2(mx, my), float(m["r"]), Color(1.0, 0.96, 0.72, alpha))
+			var mx: float = fposmod(float(m["nx"]) + _anim_time * spd, 1.0) * size.x
+			var my: float = (float(m["ny"]) + sin(_anim_time * 0.9 + ph) * 0.025) * size.y
+			if m_idx < 3:
+				# 幾隻輕盈飛舞的小蝴蝶
+				var flap: float = absf(sin(_anim_time * 12.0 + ph)) * 4.5 + 1.5
+				var bcol: Color = Color(1.0, 0.86, 0.42, 0.82) if m_idx == 0 else Color(0.96, 0.72, 0.88, 0.78)
+				draw_circle(Vector2(mx - flap * 0.7, my), 2.8, bcol)
+				draw_circle(Vector2(mx + flap * 0.7, my), 2.8, bcol)
+			else:
+				var alpha: float = 0.20 + 0.20 * (0.5 + 0.5 * sin(_anim_time * 1.8 + ph))
+				var mote_c: Color = Color(1.0, 0.82, 0.52, alpha) if theme_style == "sunset" else Color(1.0, 0.96, 0.72, alpha)
+				draw_circle(Vector2(mx, my), float(m["r"]), mote_c)
 
 
 func _draw_cozy_background() -> void:
-	# 溫馨晨光漸層背景（天空柔藍 → 暖奶油 → 柔和草丘綠）
-	var strips: int = 28
+	var theme_style: String = str(GameState.get_equipped_cosmetic_def("homeland_theme").get("style", "morning"))
 	var top_col := Color(0.76, 0.89, 0.96)
 	var mid_col := Color(0.95, 0.96, 0.86)
 	var bot_col := Color(0.68, 0.84, 0.62)
+	var hill_back_col := Color(0.56, 0.74, 0.54, 0.42)
+	var hill_front_col := Color(0.49, 0.69, 0.45, 0.48)
+	var sun_pos := Vector2(size.x * 0.16, size.y * 0.18)
+	var sun_halo := Color(1.0, 0.97, 0.82, 0.22)
+	var sun_core := Color(1.0, 0.98, 0.88, 0.30)
+	var cloud_col := Color(1.0, 1.0, 0.98, 0.45)
+
+	match theme_style:
+		"sunset":
+			top_col = Color(0.54, 0.40, 0.66)
+			mid_col = Color(0.98, 0.68, 0.46)
+			bot_col = Color(0.76, 0.58, 0.40)
+			hill_back_col = Color(0.46, 0.34, 0.42, 0.52)
+			hill_front_col = Color(0.38, 0.30, 0.28, 0.58)
+			sun_pos = Vector2(size.x * 0.78, size.y * 0.34)
+			sun_halo = Color(1.0, 0.64, 0.30, 0.28)
+			sun_core = Color(1.0, 0.88, 0.52, 0.48)
+			cloud_col = Color(1.0, 0.84, 0.68, 0.42)
+		"starlight":
+			top_col = Color(0.10, 0.13, 0.26)
+			mid_col = Color(0.18, 0.22, 0.40)
+			bot_col = Color(0.18, 0.30, 0.28)
+			hill_back_col = Color(0.12, 0.18, 0.26, 0.72)
+			hill_front_col = Color(0.09, 0.16, 0.20, 0.80)
+			sun_pos = Vector2(size.x * 0.80, size.y * 0.16)
+			sun_halo = Color(0.72, 0.84, 1.0, 0.16)
+			sun_core = Color(0.96, 0.96, 0.82, 0.88)
+			cloud_col = Color(0.40, 0.46, 0.68, 0.24)
+		"sakura":
+			top_col = Color(0.86, 0.88, 0.98)
+			mid_col = Color(0.99, 0.88, 0.92)
+			bot_col = Color(0.78, 0.88, 0.74)
+			hill_back_col = Color(0.76, 0.66, 0.74, 0.40)
+			hill_front_col = Color(0.62, 0.72, 0.58, 0.46)
+			sun_pos = Vector2(size.x * 0.20, size.y * 0.18)
+			sun_halo = Color(1.0, 0.90, 0.94, 0.26)
+			sun_core = Color(1.0, 0.96, 0.98, 0.36)
+			cloud_col = Color(1.0, 0.96, 0.98, 0.50)
+
+	var strips: int = 28
 	for i in range(strips):
 		var t0: float = float(i) / float(strips)
 		var col: Color = top_col.lerp(mid_col, t0 * 2.0) if t0 < 0.5 else mid_col.lerp(bot_col, (t0 - 0.5) * 2.0)
@@ -610,12 +712,23 @@ func _draw_cozy_background() -> void:
 		var sh: float = (size.y / float(strips)) + 1.5
 		draw_rect(Rect2(0, y0, size.x, sh), col)
 
-	# 柔光暖陽暈染（左上方統一光源）
-	var sun_pos := Vector2(size.x * 0.16, size.y * 0.18)
-	draw_circle(sun_pos, 180.0, Color(1.0, 0.97, 0.82, 0.22))
-	draw_circle(sun_pos, 105.0, Color(1.0, 0.98, 0.88, 0.30))
+	if theme_style == "starlight":
+		# 閃爍繁星與柔和彎月
+		for si in range(28):
+			var h_st: int = absi(si * 73856093 + 911)
+			var sx: float = float(h_st % 1000) / 1000.0 * size.x
+			var sy: float = float((h_st >> 5) % 480) / 1000.0 * size.y
+			var twk: float = 0.35 + 0.65 * (0.5 + 0.5 * sin(_anim_time * 2.4 + float(si) * 1.3))
+			draw_circle(Vector2(sx, sy), 1.4 + float(si % 2) * 0.9, Color(1.0, 0.98, 0.88, twk * 0.88))
+		draw_circle(sun_pos, 110.0, sun_halo)
+		draw_circle(sun_pos, 34.0, sun_core)
+		draw_circle(sun_pos + Vector2(12.0, -7.0), 30.0, top_col.lerp(mid_col, 0.32))
+	else:
+		# 柔光暖陽暈染
+		draw_circle(sun_pos, 180.0, sun_halo)
+		draw_circle(sun_pos, 105.0, sun_core)
 
-	# 幾朵緩慢飄動的柔和白雲
+	# 幾朵緩慢飄動的雲朵
 	var cloud_defs: Array = [
 		[0.14, 0.14, 52.0, 0.008],
 		[0.78, 0.15, 62.0, 0.006],
@@ -625,9 +738,9 @@ func _draw_cozy_background() -> void:
 		var cx: float = fposmod(float(cl[0]) + _anim_time * float(cl[3]), 1.24) - 0.12
 		var cp := Vector2(size.x * cx, size.y * float(cl[1]))
 		var cr: float = float(cl[2])
-		draw_circle(cp, cr, Color(1.0, 1.0, 0.98, 0.45))
-		draw_circle(cp + Vector2(-cr * 0.8, cr * 0.18), cr * 0.72, Color(1.0, 1.0, 0.98, 0.42))
-		draw_circle(cp + Vector2(cr * 0.82, cr * 0.2), cr * 0.68, Color(1.0, 1.0, 0.98, 0.42))
+		draw_circle(cp, cr, cloud_col)
+		draw_circle(cp + Vector2(-cr * 0.8, cr * 0.18), cr * 0.72, Color(cloud_col.r, cloud_col.g, cloud_col.b, cloud_col.a * 0.92))
+		draw_circle(cp + Vector2(cr * 0.82, cr * 0.2), cr * 0.68, Color(cloud_col.r, cloud_col.g, cloud_col.b, cloud_col.a * 0.92))
 
 	# 遠方柔和山丘剪影
 	var hill_pts := PackedVector2Array([
@@ -640,7 +753,7 @@ func _draw_cozy_background() -> void:
 		Vector2(size.x, size.y * 0.46),
 		Vector2(size.x, size.y)
 	])
-	draw_colored_polygon(hill_pts, Color(0.56, 0.74, 0.54, 0.42))
+	draw_colored_polygon(hill_pts, hill_back_col)
 
 	var hill_front := PackedVector2Array([
 		Vector2(0, size.y),
@@ -651,7 +764,7 @@ func _draw_cozy_background() -> void:
 		Vector2(size.x, size.y * 0.66),
 		Vector2(size.x, size.y)
 	])
-	draw_colored_polygon(hill_front, Color(0.49, 0.69, 0.45, 0.48))
+	draw_colored_polygon(hill_front, hill_front_col)
 
 
 func _building_palette(bid: String, b_def: Dictionary) -> Dictionary:

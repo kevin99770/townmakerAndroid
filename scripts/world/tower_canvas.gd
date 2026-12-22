@@ -4,6 +4,7 @@ extends Control
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
+const CosmeticVFXRef = preload("res://scripts/world/cosmetic_vfx.gd")
 
 signal tile_clicked(cell: Vector2i)
 signal zoom_changed(new_zoom: float)
@@ -28,6 +29,10 @@ var hover_cell := Vector2i(-1, -1)
 var hover_path: Array[Vector2i] = []
 var walkability_checker: Callable
 var _ripples: Array[Dictionary] = []
+var _trail_points: Array[Dictionary] = []
+var _last_trail_cell := Vector2(-99.0, -99.0)
+var _trail_seq: int = 0
+var _anim_time: float = 0.0
 
 var _active_touches: Dictionary = {}
 var _touch_down_pos := Vector2.ZERO
@@ -52,7 +57,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_anim_time += delta
 	var dirty: bool = false
+	var aura_style: String = str(GameState.get_equipped_cosmetic_def("hero_aura").get("style", "none"))
+	if aura_style != "none":
+		dirty = true
 	if follow_camera and camera_focus_cell.distance_to(visual_player_cell) > 0.01:
 		camera_focus_cell = camera_focus_cell.lerp(visual_player_cell, minf(1.0, delta * 9.0))
 		dirty = true
@@ -61,6 +70,12 @@ func _process(delta: float) -> void:
 		rp["t"] = float(rp["t"]) + delta / 0.34
 		if float(rp["t"]) >= 1.0:
 			_ripples.remove_at(i)
+		dirty = true
+	for j in range(_trail_points.size() - 1, -1, -1):
+		var tp: Dictionary = _trail_points[j]
+		tp["age"] = float(tp["age"]) + delta
+		if float(tp["age"]) >= float(tp["max_age"]):
+			_trail_points.remove_at(j)
 		dirty = true
 	if dirty:
 		queue_redraw()
@@ -72,6 +87,7 @@ func set_state(p_floor_data: Dictionary, p_delta: Dictionary, p_player_cell: Vec
 	player_cell = p_player_cell
 	if snap_visual:
 		visual_player_cell = Vector2(float(p_player_cell.x), float(p_player_cell.y))
+		_last_trail_cell = visual_player_cell
 		if follow_camera and camera_focus_cell.distance_to(visual_player_cell) > 4.0:
 			camera_focus_cell = visual_player_cell
 		player_hop_height = 0.0
@@ -79,6 +95,14 @@ func set_state(p_floor_data: Dictionary, p_delta: Dictionary, p_player_cell: Vec
 
 
 func set_visual_player(p_cell: Vector2, p_hop: float) -> void:
+	if DisplayServer.get_name() != "headless":
+		var trail_style: String = str(GameState.get_equipped_cosmetic_def("hero_trail").get("style", "none"))
+		if trail_style != "none" and p_cell.distance_to(_last_trail_cell) >= 0.16:
+			_trail_points.append({"cell": p_cell, "age": 0.0, "max_age": 0.56, "seed": _trail_seq})
+			_trail_seq += 1
+			_last_trail_cell = p_cell
+			while _trail_points.size() > 18:
+				_trail_points.pop_front()
 	visual_player_cell = p_cell
 	player_hop_height = p_hop
 	queue_redraw()
@@ -379,7 +403,7 @@ func _draw() -> void:
 			elif c == down_cell and font != null:
 				draw_string(font, pos + Vector2(-22, 6), "下樓", HORIZONTAL_ALIGNMENT_CENTER, 44, fsz, Color(0.95, 0.98, 1.0))
 
-	# 點擊回饋漣漪
+	# 點擊回饋漣漪與移動星屑拖尾
 	for rp: Dictionary in _ripples:
 		var rcell: Vector2i = rp["cell"]
 		var rt: float = clampf(float(rp["t"]), 0.0, 1.0)
@@ -387,6 +411,7 @@ func _draw() -> void:
 		rcol.a = (1.0 - rt) * 0.9
 		var rpos: Vector2 = IsoGridRef.cell_to_world(rcell, origin, tw, th)
 		IsoGridRef.draw_diamond(self, rpos, Color(rcol.r, rcol.g, rcol.b, (1.0 - rt) * 0.28), rcol, tw, th, 0.35 + rt * 0.65)
+	CosmeticVFXRef.draw_hero_trail(self, _trail_points, origin, tw, th, zoom, GameState.get_equipped_cosmetic_def("hero_trail"))
 
 	# 2. 牆壁／門／樓梯／道具／怪物與平滑移動勇者
 	var hero_depth: int = int(floor(visual_player_cell.x + visual_player_cell.y + 0.5))
@@ -513,7 +538,7 @@ func _draw_hero(origin: Vector2, tw: float, th: float, font: Font, fsz: int) -> 
 		origin.x + (visual_player_cell.x - visual_player_cell.y) * (tw * 0.5),
 		origin.y + (visual_player_cell.x + visual_player_cell.y) * (th * 0.5)
 	)
-	IsoGridRef.draw_diamond(self, base_pos, Color(0.35, 0.75, 1.0, 0.22), Color(0.72, 0.92, 1.0, 0.6), tw * 0.46, th * 0.46)
+	CosmeticVFXRef.draw_hero_aura(self, base_pos, tw, th, zoom, GameState.get_equipped_cosmetic_def("hero_aura"), _anim_time, 0.46)
 	var body_pos: Vector2 = base_pos + Vector2(0.0, -player_hop_height * zoom)
 	var hero_tex: Texture2D = SpriteLibraryRef.get_hero()
 	if hero_tex != null:

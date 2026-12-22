@@ -5,6 +5,8 @@ signal state_changed
 
 const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const TalentCalcRef = preload("res://scripts/core/talent_calc.gd")
+const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
+const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
 const SAVE_SCHEMA_VERSION: int = 1
 
 var active_scene: String = "homeland"
@@ -74,7 +76,25 @@ func reset_new_game() -> void:
 		"runes": {},
 		"relics": [],
 		"residents": _get_starter_resident_ids(),
-		"homeland_tutorial_done": false
+		"homeland_tutorial_done": false,
+		"gacha": {
+			"total_spins": 0,
+			"spins_since_rare": 0,
+			"spins_since_legendary": 0,
+			"last_results": []
+		},
+		"gems": 0,
+		"cosmetics": {
+			"owned": ["aura_none", "trail_none", "theme_morning", "slot_carnival"],
+			"equipped": {
+				"hero_aura": "aura_none",
+				"hero_trail": "trail_none",
+				"homeland_theme": "theme_morning",
+				"slot_skin": "slot_carnival"
+			},
+			"claimed_prosperity_milestones": [],
+			"first_boss_gem_claims": []
+		}
 	}
 
 	homeland = {
@@ -361,6 +381,30 @@ func from_save_dict(data: Dictionary) -> void:
 		player["skill_levels"] = {}
 	if not player.has("homeland_tutorial_done"):
 		player["homeland_tutorial_done"] = false
+	if not player.has("gacha") or typeof(player["gacha"]) != TYPE_DICTIONARY:
+		player["gacha"] = {"total_spins": 0, "spins_since_rare": 0, "spins_since_legendary": 0, "last_results": []}
+	if not player.has("gems"):
+		player["gems"] = 0
+	if not player.has("cosmetics") or typeof(player["cosmetics"]) != TYPE_DICTIONARY:
+		player["cosmetics"] = _make_default_cosmetics_state()
+	else:
+		var cos_d: Dictionary = player["cosmetics"]
+		var def_cos: Dictionary = _make_default_cosmetics_state()
+		if not cos_d.has("owned") or typeof(cos_d["owned"]) != TYPE_ARRAY:
+			cos_d["owned"] = def_cos["owned"]
+		if not cos_d.has("equipped") or typeof(cos_d["equipped"]) != TYPE_DICTIONARY:
+			cos_d["equipped"] = def_cos["equipped"]
+		else:
+			var eq_d: Dictionary = cos_d["equipped"]
+			for ck: String in (def_cos["equipped"] as Dictionary).keys():
+				if not eq_d.has(ck):
+					eq_d[ck] = (def_cos["equipped"] as Dictionary)[ck]
+			cos_d["equipped"] = eq_d
+		if not cos_d.has("claimed_prosperity_milestones") or typeof(cos_d["claimed_prosperity_milestones"]) != TYPE_ARRAY:
+			cos_d["claimed_prosperity_milestones"] = []
+		if not cos_d.has("first_boss_gem_claims") or typeof(cos_d["first_boss_gem_claims"]) != TYPE_ARRAY:
+			cos_d["first_boss_gem_claims"] = []
+		player["cosmetics"] = cos_d
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
@@ -474,6 +518,7 @@ func ensure_starter_homeland_buildings() -> void:
 	var starters: Array = [
 		["forge", Vector2i(4, 5)],
 		["alchemy_lab", Vector2i(9, 5)],
+		["lucky_stall", Vector2i(12, 5)],
 		["shop_stall", Vector2i(4, 9)],
 		["talent_monument", Vector2i(9, 9)],
 		["citizen_house", Vector2i(12, 9)]
@@ -1508,6 +1553,258 @@ func clear_env_preset(slot_idx: int) -> bool:
 	homeland["env_presets"] = presets
 	state_changed.emit()
 	return true
+
+
+## ─── v1.1.0 幸運拉霸攤（純遊戲內金幣娛樂抽獎，雙重保底） ───
+
+func get_gacha_cost(spin_count: int = 1) -> int:
+	if spin_count >= 5:
+		return int(DataDB.gacha_data.get("five_spin_cost_gold", 180))
+	return int(DataDB.gacha_data.get("spin_cost_gold", 40))
+
+
+func spin_lucky_slot(spin_count: int = 1, rng: RandomNumberGenerator = null) -> Dictionary:
+	if is_in_combat:
+		return {"ok": false, "error": "in_combat"}
+	var count: int = 5 if spin_count >= 5 else 1
+	var cost_gold: int = get_gacha_cost(count)
+	if not spend_materials({"gold": cost_gold}):
+		return {"ok": false, "error": "insufficient_gold", "cost_gold": cost_gold}
+
+	var use_rng: RandomNumberGenerator = rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		use_rng.randomize()
+	var machine := SlotMachineRef.new(DataDB.gacha_data)
+	var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
+	var gacha_state: Dictionary = (player.get("gacha", {}) as Dictionary).duplicate(true)
+	if not gacha_state.has("last_results"):
+		gacha_state["last_results"] = []
+	var base_ilvl: int = max(1, max(int(player.get("level", 1)), int(player.get("best_realm_floor", 1))))
+
+	var results: Array[Dictionary] = []
+	var history: Array = gacha_state.get("last_results", [])
+	for _i in range(count):
+		var spin_res: Dictionary = machine.evaluate_spin(gacha_state, base_ilvl, 0.08, use_rng, loot_gen)
+		gacha_state["total_spins"] = int(gacha_state.get("total_spins", 0)) + 1
+		gacha_state["spins_since_rare"] = int(spin_res["next_spins_since_rare"])
+		gacha_state["spins_since_legendary"] = int(spin_res["next_spins_since_legendary"])
+
+		# 發放獎勵
+		var mats: Dictionary = spin_res.get("materials", {})
+		for mid_v: Variant in mats.keys():
+			add_material(str(mid_v), int(mats[mid_v]))
+		var cons: Dictionary = spin_res.get("consumables", {})
+		for cid_v: Variant in cons.keys():
+			add_consumable(str(cid_v), int(cons[cid_v]))
+		var bonus_gems: int = int(spin_res.get("bonus_gems", 0))
+		if bonus_gems > 0:
+			add_gems(bonus_gems)
+		var eq_out: Dictionary = spin_res.get("equipment", {})
+		if not eq_out.is_empty():
+			var inv: Array = player.get("inventory_equipment", [])
+			inv.append(eq_out)
+			player["inventory_equipment"] = inv
+
+		# 精簡歷史紀錄
+		var sym_icons: PackedStringArray = []
+		for sid_r: String in spin_res.get("reels", []):
+			sym_icons.append(str(machine.get_symbol_def(sid_r).get("icon", "✦")))
+		var reward_summary: String = str(spin_res.get("label_zh", ""))
+		if not eq_out.is_empty():
+			reward_summary += " → [Lv.%d %s]%s" % [
+				int(eq_out.get("item_level", 1)),
+				DataDB.get_rarity_display_name(str(eq_out.get("rarity", "common"))),
+				str(eq_out.get("name_zh", ""))
+			]
+		if not str(spin_res.get("pity_triggered", "")).is_empty():
+			reward_summary = "[保底] " + reward_summary
+		history.push_front("%s｜%s" % ["".join(sym_icons), reward_summary])
+		while history.size() > 8:
+			history.pop_back()
+		spin_res["summary_line"] = "%s｜%s" % ["".join(sym_icons), reward_summary]
+		results.append(spin_res)
+
+	gacha_state["last_results"] = history
+	player["gacha"] = gacha_state
+	state_changed.emit()
+	return {
+		"ok": true,
+		"cost_gold": cost_gold,
+		"count": count,
+		"results": results,
+		"gacha_state": gacha_state
+	}
+
+
+## ─── v1.2.0 免費可肝星鑽（Gems）與純視覺外觀工坊（零 Pay-to-Win） ───
+
+func _make_default_cosmetics_state() -> Dictionary:
+	return {
+		"owned": ["aura_none", "trail_none", "theme_morning", "slot_carnival"],
+		"equipped": {
+			"hero_aura": "aura_none",
+			"hero_trail": "trail_none",
+			"homeland_theme": "theme_morning",
+			"slot_skin": "slot_carnival"
+		},
+		"claimed_prosperity_milestones": [],
+		"first_boss_gem_claims": []
+	}
+
+
+func get_gems() -> int:
+	return max(0, int(player.get("gems", 0)))
+
+
+func add_gems(amount: int) -> void:
+	if amount <= 0:
+		return
+	player["gems"] = get_gems() + amount
+	state_changed.emit()
+
+
+func spend_gems(amount: int) -> bool:
+	if amount < 0:
+		return false
+	if get_gems() < amount:
+		return false
+	player["gems"] = get_gems() - amount
+	state_changed.emit()
+	return true
+
+
+func _ensure_cosmetics_state() -> Dictionary:
+	if not player.has("cosmetics") or typeof(player["cosmetics"]) != TYPE_DICTIONARY:
+		player["cosmetics"] = _make_default_cosmetics_state()
+	return player["cosmetics"] as Dictionary
+
+
+func is_cosmetic_owned(cosmetic_id: String) -> bool:
+	var c_state: Dictionary = _ensure_cosmetics_state()
+	return (c_state.get("owned", []) as Array).has(cosmetic_id)
+
+
+func get_equipped_cosmetic(category: String) -> String:
+	var c_state: Dictionary = _ensure_cosmetics_state()
+	var eq_d: Dictionary = c_state.get("equipped", {})
+	if eq_d.has(category):
+		return str(eq_d[category])
+	for cat_v: Variant in DataDB.get_cosmetic_categories():
+		var cd: Dictionary = cat_v
+		if str(cd.get("id", "")) == category:
+			return str(cd.get("default_id", ""))
+	return ""
+
+
+func get_equipped_cosmetic_def(category: String) -> Dictionary:
+	var cid: String = get_equipped_cosmetic(category)
+	var def: Dictionary = DataDB.get_cosmetic(cid)
+	if not def.is_empty():
+		return def
+	return {"id": cid, "category": category, "style": "none", "color_hex": "#64B5F6", "secondary_hex": "#B3E5FC"}
+
+
+func buy_cosmetic(cosmetic_id: String) -> Dictionary:
+	var def: Dictionary = DataDB.get_cosmetic(cosmetic_id)
+	if def.is_empty():
+		return {"ok": false, "error": "unknown_cosmetic"}
+	var c_state: Dictionary = _ensure_cosmetics_state()
+	var owned: Array = c_state.get("owned", [])
+	if owned.has(cosmetic_id):
+		return {"ok": false, "error": "already_owned"}
+	var cost: int = max(0, int(def.get("cost_gems", 0)))
+	if not spend_gems(cost):
+		return {"ok": false, "error": "insufficient_gems", "cost_gems": cost}
+	owned.append(cosmetic_id)
+	c_state["owned"] = owned
+	var cat: String = str(def.get("category", ""))
+	var eq_d: Dictionary = c_state.get("equipped", {})
+	if not cat.is_empty():
+		eq_d[cat] = cosmetic_id
+	c_state["equipped"] = eq_d
+	player["cosmetics"] = c_state
+	state_changed.emit()
+	return {"ok": true, "cosmetic": def, "cost_gems": cost}
+
+
+func equip_cosmetic(cosmetic_id: String) -> bool:
+	var def: Dictionary = DataDB.get_cosmetic(cosmetic_id)
+	if def.is_empty() or not is_cosmetic_owned(cosmetic_id):
+		return false
+	var c_state: Dictionary = _ensure_cosmetics_state()
+	var cat: String = str(def.get("category", ""))
+	if cat.is_empty():
+		return false
+	var eq_d: Dictionary = c_state.get("equipped", {})
+	eq_d[cat] = cosmetic_id
+	c_state["equipped"] = eq_d
+	player["cosmetics"] = c_state
+	state_changed.emit()
+	return true
+
+
+func get_claimable_prosperity_milestones() -> Array[Dictionary]:
+	var pros_score: int = int(compute_homeland_prosperity().get("score", 0))
+	var c_state: Dictionary = _ensure_cosmetics_state()
+	var claimed: Array = c_state.get("claimed_prosperity_milestones", [])
+	var ready: Array[Dictionary] = []
+	for m_v: Variant in DataDB.cosmetics_data.get("prosperity_milestones", []):
+		if typeof(m_v) != TYPE_DICTIONARY:
+			continue
+		var md: Dictionary = m_v
+		var thr: int = int(md.get("threshold", 0))
+		if pros_score >= thr and not claimed.has(thr):
+			ready.append(md)
+	return ready
+
+
+func claim_prosperity_gem_milestone(threshold: int) -> Dictionary:
+	var pros_score: int = int(compute_homeland_prosperity().get("score", 0))
+	var target: Dictionary = {}
+	for m_v: Variant in DataDB.cosmetics_data.get("prosperity_milestones", []):
+		if typeof(m_v) == TYPE_DICTIONARY and int((m_v as Dictionary).get("threshold", -1)) == threshold:
+			target = m_v
+			break
+	if target.is_empty():
+		return {"ok": false, "error": "unknown_milestone"}
+	if pros_score < threshold:
+		return {"ok": false, "error": "not_reached"}
+	var c_state: Dictionary = _ensure_cosmetics_state()
+	var claimed: Array = c_state.get("claimed_prosperity_milestones", [])
+	if claimed.has(threshold):
+		return {"ok": false, "error": "already_claimed"}
+	var reward_gems: int = max(0, int(target.get("gems", 0)))
+	claimed.append(threshold)
+	c_state["claimed_prosperity_milestones"] = claimed
+	player["cosmetics"] = c_state
+	add_gems(reward_gems)
+	return {"ok": true, "threshold": threshold, "gems": reward_gems, "rank_zh": str(target.get("rank_zh", ""))}
+
+
+func award_tower_boss_gems(boss_id: String) -> Dictionary:
+	var rewards: Dictionary = DataDB.get_cosmetic_rewards()
+	var c_state: Dictionary = _ensure_cosmetics_state()
+	var claims: Array = c_state.get("first_boss_gem_claims", [])
+	var is_first: bool = (not boss_id.is_empty() and not claims.has(boss_id))
+	var amt: int = int(rewards.get("tower_boss_first_kill", 25)) if is_first else int(rewards.get("tower_boss_repeat_kill", 6))
+	if is_first:
+		claims.append(boss_id)
+		c_state["first_boss_gem_claims"] = claims
+		player["cosmetics"] = c_state
+	add_gems(amt)
+	return {"gems": amt, "is_first_kill": is_first}
+
+
+func award_realm_gold_boss_gems(floor_index: int) -> int:
+	var rewards: Dictionary = DataDB.get_cosmetic_rewards()
+	var base_g: int = int(rewards.get("realm_gold_boss_base", 12))
+	var per_5: int = int(rewards.get("realm_gold_boss_per_5_floors", 3))
+	var tier_bonus: int = int(floor(float(max(1, floor_index) - 1) / 5.0)) * per_5
+	var total_g: int = max(1, base_g + tier_bonus)
+	add_gems(total_g)
+	return total_g
+
+
 
 
 

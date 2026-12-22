@@ -8,8 +8,9 @@ const TalentTreeCanvasRef = preload("res://scripts/world/talent_tree_canvas.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
+const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
 
-const APP_VERSION_TEXT := "v1.0.0-test"
+const APP_VERSION_TEXT := "v1.2.0-test"
 
 signal message_emitted(text: String)
 
@@ -23,6 +24,10 @@ var selected_equip_slot: String = "weapon"
 var selected_skill_slot: int = 0
 var selected_talent_node_id: String = ""
 var confirm_new_game_armed: bool = false
+var _slot_spinning: bool = false
+var _slot_last_reels: Array[String] = ["crown", "gem", "sword"]
+var _slot_last_batch_text: String = ""
+var _slot_spin_seq: int = 0
 var loot_gen: LootGeneratorRef
 var rng := RandomNumberGenerator.new()
 
@@ -40,6 +45,8 @@ func is_open() -> bool:
 
 
 func close() -> void:
+	_slot_spinning = false
+	_slot_spin_seq += 1
 	if panel_root != null:
 		panel_root.visible = false
 	confirm_new_game_armed = false
@@ -150,6 +157,12 @@ func _rebuild_content() -> void:
 		"codex":
 			title_label.text = "冒險者圖鑑（裝備套裝・怪物弱點・遺物）"
 			_build_codex()
+		"lucky_slot":
+			title_label.text = "幸運拉霸攤（金幣娛樂抽裝・雙重保底）"
+			_build_lucky_slot()
+		"cosmetics":
+			title_label.text = "星鑽外觀工坊（純視覺特效・零戰力課金）"
+			_build_cosmetics()
 		"stats":
 			title_label.text = "勇者詳細屬性總覽"
 			_build_character_stats()
@@ -1573,9 +1586,10 @@ func _build_settings() -> void:
 	var best_realm: int = int(GameState.player.get("best_realm_floor", 0))
 	var best_realm_text: String = ("%dF" % best_realm) if best_realm > 0 else "尚未挑戰"
 	var pros: Dictionary = GameState.compute_homeland_prosperity()
-	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜繁榮度 %d（%s）｜主塔最高 %dF｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
+	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜星鑽 %d｜繁榮度 %d（%s）｜主塔最高 %dF｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
 		APP_VERSION_TEXT,
 		int(GameState.player.get("level", 1)),
+		GameState.get_gems(),
 		int(pros["score"]), str(pros["rank_zh"]),
 		max_fl,
 		best_realm_text,
@@ -1739,3 +1753,491 @@ func _build_settings() -> void:
 	tip_lbl.modulate = Color(0.78, 0.82, 0.88)
 	tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body_container.add_child(tip_lbl)
+
+
+func _build_lucky_slot() -> void:
+	_add_resource_strip()
+	var machine := SlotMachineRef.new(DataDB.gacha_data)
+	var gacha_state: Dictionary = GameState.player.get("gacha", {})
+	var pity_cfg: Dictionary = DataDB.gacha_data.get("pity", {})
+	var rare_thr: int = max(1, int(pity_cfg.get("rare_pity_threshold", 5)))
+	var leg_thr: int = max(1, int(pity_cfg.get("legendary_pity_threshold", 15)))
+	var total_spins: int = int(gacha_state.get("total_spins", 0))
+	var since_rare: int = int(gacha_state.get("spins_since_rare", 0))
+	var since_leg: int = int(gacha_state.get("spins_since_legendary", 0))
+	var left_rare: int = max(1, rare_thr - since_rare)
+	var left_leg: int = max(1, leg_thr - since_leg)
+	var gold: int = int(GameState.player.get("materials", {}).get("gold", 0))
+	var cost1: int = GameState.get_gacha_cost(1)
+	var cost5: int = GameState.get_gacha_cost(5)
+	var base_ilvl: int = max(1, max(int(GameState.player.get("level", 1)), int(GameState.player.get("best_realm_floor", 1))))
+
+	# ── 華麗拉霸主機台 ──
+	var cabinet := PanelContainer.new()
+	cabinet.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(1.0, 0.78, 0.28, 0.94), 0.90, 24, 18))
+	body_container.add_child(cabinet)
+
+	var cab_vbox := VBoxContainer.new()
+	cab_vbox.add_theme_constant_override("separation", 14)
+	cabinet.add_child(cab_vbox)
+
+	var cab_title := Label.new()
+	cab_title.text = "村莊慶典幸運拉霸機（純遊戲內金幣娛樂・零課金）"
+	cab_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cab_title.add_theme_font_size_override("font_size", 24)
+	cab_title.modulate = Color(1.0, 0.90, 0.45)
+	cab_vbox.add_child(cab_title)
+
+	var status_lbl := Label.new()
+	status_lbl.text = "累計 %d 抽｜距稀有黃裝保底：%d 抽｜距傳說橘裝保底：%d 抽" % [total_spins, left_rare, left_leg]
+	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_lbl.add_theme_font_size_override("font_size", 19)
+	status_lbl.modulate = Color(0.86, 0.94, 1.0)
+	cab_vbox.add_child(status_lbl)
+
+	var reel_row := HBoxContainer.new()
+	reel_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	reel_row.add_theme_constant_override("separation", 24)
+	cab_vbox.add_child(reel_row)
+
+	var reel_cards: Array[PanelContainer] = []
+	var reel_icons: Array[Label] = []
+	var reel_names: Array[Label] = []
+	for i in range(3):
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(216, 152)
+		var rbox := VBoxContainer.new()
+		rbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		rbox.add_theme_constant_override("separation", 4)
+		card.add_child(rbox)
+
+		var icon_lbl := Label.new()
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 56)
+		rbox.add_child(icon_lbl)
+
+		var name_lbl := Label.new()
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.add_theme_font_size_override("font_size", 20)
+		rbox.add_child(name_lbl)
+
+		var init_sym: String = _slot_last_reels[i] if i < _slot_last_reels.size() else "crown"
+		_apply_reel_visual(machine, init_sym, card, icon_lbl, name_lbl)
+		reel_row.add_child(card)
+		reel_cards.append(card)
+		reel_icons.append(icon_lbl)
+		reel_names.append(name_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 22)
+	cab_vbox.add_child(btn_row)
+
+	var spin1_btn := Button.new()
+	spin1_btn.text = "單抽（%dG）" % cost1
+	spin1_btn.custom_minimum_size = Vector2(250, 62)
+	spin1_btn.add_theme_font_size_override("font_size", 22)
+	spin1_btn.modulate = Color(1.0, 0.90, 0.45)
+	spin1_btn.disabled = _slot_spinning or gold < cost1
+	btn_row.add_child(spin1_btn)
+
+	var spin5_btn := Button.new()
+	spin5_btn.text = "5 連抽（%dG・9 折）" % cost5
+	spin5_btn.custom_minimum_size = Vector2(300, 62)
+	spin5_btn.add_theme_font_size_override("font_size", 22)
+	spin5_btn.modulate = Color(1.0, 0.72, 0.36)
+	spin5_btn.disabled = _slot_spinning or gold < cost5
+	btn_row.add_child(spin5_btn)
+
+	spin1_btn.pressed.connect(func() -> void:
+		_run_slot_spin(1, machine, reel_cards, reel_icons, reel_names, spin1_btn, spin5_btn, status_lbl)
+	)
+	spin5_btn.pressed.connect(func() -> void:
+		_run_slot_spin(5, machine, reel_cards, reel_icons, reel_names, spin1_btn, spin5_btn, status_lbl)
+	)
+
+	var note_lbl := Label.new()
+	note_lbl.text = "裝備等級隨勇者等級／秘境最高紀錄成長（目前裝備基準 Lv.%d），抽得裝備直接存入儲物背包。" % base_ilvl
+	note_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note_lbl.add_theme_font_size_override("font_size", 17)
+	note_lbl.modulate = Color(0.84, 0.80, 0.70)
+	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cab_vbox.add_child(note_lbl)
+
+	# ── 本次抽獎結果摘要 ──
+	if not _slot_last_batch_text.is_empty():
+		var res_card := PanelContainer.new()
+		res_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.55, 0.88, 0.65, 0.88), 0.84, 20, 12))
+		body_container.add_child(res_card)
+		var res_lbl := Label.new()
+		res_lbl.text = "【上次抽獎結果】\n" + _slot_last_batch_text
+		res_lbl.add_theme_font_size_override("font_size", 19)
+		res_lbl.modulate = Color(0.96, 1.0, 0.90)
+		res_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		res_card.add_child(res_lbl)
+
+	# ── 透明機率與獎項表 ──
+	var prob_card := PanelContainer.new()
+	prob_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.50, 0.70, 0.96, 0.78), 0.80, 20, 12))
+	body_container.add_child(prob_card)
+	var prob_vbox := VBoxContainer.new()
+	prob_vbox.add_theme_constant_override("separation", 6)
+	prob_card.add_child(prob_vbox)
+
+	var prob_hdr := Label.new()
+	prob_hdr.text = "【透明機率與獎項說明（每次獨立擲出三軸）】"
+	prob_hdr.add_theme_font_size_override("font_size", 20)
+	prob_hdr.modulate = Color(0.84, 0.94, 1.0)
+	prob_vbox.add_child(prob_hdr)
+
+	var total_w: int = max(1, machine.total_weight)
+	var sym_parts: PackedStringArray = []
+	for s_var: Variant in machine.symbols:
+		var sd: Dictionary = s_var
+		var pct: float = (float(sd.get("weight", 0)) / float(total_w)) * 100.0
+		sym_parts.append("%s %s %.1f%%" % [str(sd.get("icon", "✦")), str(sd.get("name_zh", "")), pct])
+	var sym_lbl := Label.new()
+	sym_lbl.text = "單軸符號機率：" + " ｜ ".join(sym_parts)
+	sym_lbl.add_theme_font_size_override("font_size", 17)
+	sym_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prob_vbox.add_child(sym_lbl)
+
+	var triples: Dictionary = DataDB.gacha_data.get("triple_rewards", {})
+	var pairs: Dictionary = DataDB.gacha_data.get("pair_rewards", {})
+	var lines: PackedStringArray = []
+	for s_var2: Variant in machine.symbols:
+		var sd2: Dictionary = s_var2
+		var sid: String = str(sd2.get("id", ""))
+		var icon: String = str(sd2.get("icon", "✦"))
+		var t_lbl: String = str((triples.get(sid, {}) as Dictionary).get("label_zh", ""))
+		var p_lbl: String = str((pairs.get(sid, {}) as Dictionary).get("label_zh", ""))
+		lines.append("• %s%s%s：%s　／　成對：%s" % [icon, icon, icon, t_lbl, p_lbl])
+	var consol: Dictionary = DataDB.gacha_data.get("consolation", {})
+	lines.append("• 三軸全異：%s" % str(consol.get("label_zh", "安慰獎！")))
+	lines.append("• 雙重保底：每 %d 抽未出稀有以上必出稀有黃裝；每 %d 抽未出傳說必出傳說橘裝＋彩金。" % [rare_thr, leg_thr])
+	var reward_lbl := Label.new()
+	reward_lbl.text = "\n".join(lines)
+	reward_lbl.add_theme_font_size_override("font_size", 17)
+	reward_lbl.modulate = Color(0.92, 0.94, 0.98)
+	reward_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prob_vbox.add_child(reward_lbl)
+
+	# ── 最近抽獎紀錄 ──
+	var hist_card := PanelContainer.new()
+	hist_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.75, 0.65, 0.45, 0.72), 0.78, 20, 12))
+	body_container.add_child(hist_card)
+	var hist_lbl := Label.new()
+	var hist_arr: Array = gacha_state.get("last_results", [])
+	if hist_arr.is_empty():
+		hist_lbl.text = "【最近抽獎紀錄】尚無紀錄，試試手氣吧！"
+	else:
+		var h_lines: PackedStringArray = ["【最近抽獎紀錄（最後 8 筆）】"]
+		for entry_v: Variant in hist_arr:
+			h_lines.append(str(entry_v))
+		hist_lbl.text = "\n".join(h_lines)
+	hist_lbl.add_theme_font_size_override("font_size", 17)
+	hist_lbl.modulate = Color(0.95, 0.92, 0.84)
+	hist_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hist_card.add_child(hist_lbl)
+
+
+func _apply_reel_visual(machine: SlotMachineRef, sym_id: String, card: PanelContainer, icon_lbl: Label, name_lbl: Label) -> void:
+	var sd: Dictionary = machine.get_symbol_def(sym_id)
+	var col := Color.html(str(sd.get("color_hex", "#FFD54F")))
+	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(col.r, col.g, col.b, 0.95), 0.92, 16, 12))
+	icon_lbl.text = str(sd.get("icon", "✦"))
+	icon_lbl.modulate = col.lightened(0.18)
+	name_lbl.text = str(sd.get("name_zh", sym_id))
+	name_lbl.modulate = Color(0.98, 0.95, 0.86)
+
+
+func _run_slot_spin(
+	spin_count: int,
+	machine: SlotMachineRef,
+	reel_cards: Array[PanelContainer],
+	reel_icons: Array[Label],
+	reel_names: Array[Label],
+	spin1_btn: Button,
+	spin5_btn: Button,
+	status_lbl: Label
+) -> void:
+	if _slot_spinning:
+		return
+	var res: Dictionary = GameState.spin_lucky_slot(spin_count, rng)
+	if not bool(res.get("ok", false)):
+		AudioManager.play("error")
+		feedback_label.text = "金幣不足（需要 %dG）。" % int(res.get("cost_gold", GameState.get_gacha_cost(spin_count)))
+		return
+	# 立即落地存檔，避免動畫期間強制關閉導致獎勵遺失或重骰
+	SaveManager.save_game()
+
+	var results: Array = res.get("results", [])
+	if results.is_empty():
+		return
+	var summary_lines: PackedStringArray = []
+	var tier_rank := {"consolation": 0, "small_win": 1, "win": 2, "big_win": 3, "jackpot": 4}
+	var best_tier: String = "consolation"
+	var best_rank: int = 0
+	for r_v: Variant in results:
+		var rd: Dictionary = r_v
+		summary_lines.append(str(rd.get("summary_line", rd.get("label_zh", ""))))
+		var t: String = str(rd.get("tier", "consolation"))
+		var rk: int = int(tier_rank.get(t, 0))
+		if rk > best_rank:
+			best_rank = rk
+			best_tier = t
+	_slot_last_batch_text = "\n".join(summary_lines)
+
+	var last_spin: Dictionary = results[results.size() - 1]
+	var raw_final_reels: Array = last_spin.get("reels", ["crown", "gem", "sword"])
+	var final_reels: Array[String] = []
+	for i in range(3):
+		final_reels.append(str(raw_final_reels[i]) if i < raw_final_reels.size() else "shard")
+
+	if DisplayServer.get_name() != "headless":
+		_slot_spin_seq += 1
+		var my_seq: int = _slot_spin_seq
+		_slot_spinning = true
+		spin1_btn.disabled = true
+		spin5_btn.disabled = true
+		status_lbl.text = "轉輪旋轉中……祝你好運！"
+		var sym_ids: Array[String] = []
+		for s_v: Variant in machine.symbols:
+			sym_ids.append(str((s_v as Dictionary).get("id", "shard")))
+		if sym_ids.is_empty():
+			sym_ids = ["crown", "gem", "sword", "flask", "shard"]
+
+		var stop_ticks: Array[int] = [6, 11, 16]
+		for tick in range(1, 17):
+			await get_tree().create_timer(0.07).timeout
+			if my_seq != _slot_spin_seq or not is_inside_tree() or not is_open() or current_tab != "lucky_slot":
+				return
+			if not is_instance_valid(reel_cards[0]):
+				return
+			var stopped_here: bool = false
+			for idx in range(3):
+				if tick < stop_ticks[idx]:
+					var rand_sym: String = sym_ids[rng.randi_range(0, sym_ids.size() - 1)]
+					_apply_reel_visual(machine, rand_sym, reel_cards[idx], reel_icons[idx], reel_names[idx])
+				elif tick == stop_ticks[idx]:
+					_apply_reel_visual(machine, final_reels[idx], reel_cards[idx], reel_icons[idx], reel_names[idx])
+					stopped_here = true
+			if stopped_here:
+				AudioManager.play("coin")
+			elif tick % 2 == 0:
+				AudioManager.play("tap")
+		_slot_spinning = false
+
+	_slot_last_reels = final_reels
+	match best_tier:
+		"jackpot":
+			AudioManager.play("level_up")
+			message_emitted.emit("拉霸頭獎！獲得傳說橘裝、彩金 120G 與星鑽 +10！")
+		"big_win":
+			AudioManager.play("chest")
+			message_emitted.emit("拉霸大獎！獲得稀有黃裝！")
+		"win", "small_win":
+			AudioManager.play("coin")
+		_:
+			AudioManager.play("build")
+
+	feedback_label.text = "完成 %d 抽（花費 %dG）：%s" % [
+		int(res.get("count", spin_count)),
+		int(res.get("cost_gold", GameState.get_gacha_cost(spin_count))),
+		str(last_spin.get("label_zh", ""))
+	]
+	if is_inside_tree() and current_tab == "lucky_slot":
+		_rebuild_content()
+
+
+func _build_cosmetics() -> void:
+	var gems: int = GameState.get_gems()
+	var pros: Dictionary = GameState.compute_homeland_prosperity()
+	var pros_score: int = int(pros.get("score", 0))
+	var rewards: Dictionary = DataDB.get_cosmetic_rewards()
+
+	# ── 頂部星鑽總覽與零課金承諾 ──
+	var top_card := PanelContainer.new()
+	top_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.44, 0.88, 1.0, 0.92), 0.88, 22, 14))
+	body_container.add_child(top_card)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 14)
+	top_card.add_child(top_row)
+
+	var gem_info := Label.new()
+	gem_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gem_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gem_info.add_theme_font_size_override("font_size", 20)
+	gem_info.modulate = Color(0.88, 0.98, 1.0)
+	gem_info.text = "目前持有：💎 %d 星鑽　｜　全數為純視覺特效（零戰力加成・免費可肝・無真錢內購）\n取得來源：主塔 Boss 首殺 +%d（重刷 +%d）｜秘境小黃王 +%d（每深 5 層 +%d）｜拉霸頭獎 +%d" % [
+		gems,
+		int(rewards.get("tower_boss_first_kill", 25)),
+		int(rewards.get("tower_boss_repeat_kill", 6)),
+		int(rewards.get("realm_gold_boss_base", 12)),
+		int(rewards.get("realm_gold_boss_per_5_floors", 3)),
+		int(rewards.get("slot_jackpot_bonus", 10))
+	]
+	top_row.add_child(gem_info)
+
+	var go_slot_btn := Button.new()
+	go_slot_btn.text = "前往幸運拉霸"
+	go_slot_btn.custom_minimum_size = Vector2(168, 52)
+	go_slot_btn.modulate = Color(1.0, 0.88, 0.45)
+	go_slot_btn.pressed.connect(func() -> void:
+		open_tab("lucky_slot")
+	)
+	top_row.add_child(go_slot_btn)
+
+	# ── 村莊繁榮度星鑽里程碑 ──
+	var ms_card := PanelContainer.new()
+	ms_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(1.0, 0.84, 0.38, 0.82), 0.82, 20, 12))
+	body_container.add_child(ms_card)
+	var ms_vbox := VBoxContainer.new()
+	ms_vbox.add_theme_constant_override("separation", 8)
+	ms_card.add_child(ms_vbox)
+
+	var ms_hdr := Label.new()
+	ms_hdr.text = "【村莊繁榮度星鑽里程碑】（目前繁榮度：%d・%s）" % [pros_score, str(pros.get("rank_zh", ""))]
+	ms_hdr.add_theme_font_size_override("font_size", 20)
+	ms_hdr.modulate = Color(1.0, 0.92, 0.56)
+	ms_vbox.add_child(ms_hdr)
+
+	var ms_row := HFlowContainer.new()
+	ms_row.add_theme_constant_override("h_separation", 10)
+	ms_row.add_theme_constant_override("v_separation", 8)
+	ms_vbox.add_child(ms_row)
+
+	var claimed_ms: Array = (GameState.player.get("cosmetics", {}) as Dictionary).get("claimed_prosperity_milestones", [])
+	for m_var: Variant in DataDB.cosmetics_data.get("prosperity_milestones", []):
+		var md: Dictionary = m_var
+		var thr: int = int(md.get("threshold", 0))
+		var r_gems: int = int(md.get("gems", 0))
+		var is_claimed: bool = claimed_ms.has(thr)
+		var reached: bool = pros_score >= thr
+		var mb := Button.new()
+		mb.custom_minimum_size = Vector2(226, 56)
+		if is_claimed:
+			mb.text = "✓ %s (%d)\n已領取 💎%d" % [str(md.get("rank_zh", "")), thr, r_gems]
+			mb.disabled = true
+			mb.modulate = Color(0.75, 0.90, 0.78)
+		elif reached:
+			mb.text = "★ %s (%d)\n點擊領取 💎+%d" % [str(md.get("rank_zh", "")), thr, r_gems]
+			mb.modulate = Color(1.0, 0.92, 0.44)
+			var target_thr: int = thr
+			mb.pressed.connect(func() -> void:
+				var cr: Dictionary = GameState.claim_prosperity_gem_milestone(target_thr)
+				if bool(cr.get("ok", false)):
+					SaveManager.save_game()
+					AudioManager.play("level_up")
+					feedback_label.text = "領取繁榮里程碑【%s】成功！獲得星鑽 +%d！" % [str(cr.get("rank_zh", "")), int(cr.get("gems", 0))]
+					message_emitted.emit("領取星鑽 +%d！" % int(cr.get("gems", 0)))
+					_rebuild_content()
+			)
+		else:
+			mb.text = "%s (%d)\n獎勵 💎%d" % [str(md.get("rank_zh", "")), thr, r_gems]
+			mb.disabled = true
+		ms_row.add_child(mb)
+
+	# ── 四大外觀分類卡片清單 ──
+	for cat_var: Variant in DataDB.get_cosmetic_categories():
+		var cd: Dictionary = cat_var
+		var cat_id: String = str(cd.get("id", ""))
+		var cat_name: String = str(cd.get("name_zh", cat_id))
+		var scope_zh: String = str(cd.get("scope_zh", ""))
+		var equipped_id: String = GameState.get_equipped_cosmetic(cat_id)
+
+		var sec_lbl := Label.new()
+		sec_lbl.text = "\n【%s】（套用範圍：%s）" % [cat_name, scope_zh]
+		sec_lbl.add_theme_font_size_override("font_size", 22)
+		sec_lbl.modulate = Color(1.0, 0.90, 0.62)
+		body_container.add_child(sec_lbl)
+
+		var grid := HFlowContainer.new()
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 10)
+		body_container.add_child(grid)
+
+		for item_d: Dictionary in DataDB.get_cosmetics_by_category(cat_id):
+			var cid: String = str(item_d.get("id", ""))
+			var owned: bool = GameState.is_cosmetic_owned(cid)
+			var is_eq: bool = (cid == equipped_id)
+			var cost: int = int(item_d.get("cost_gems", 0))
+			var col_p := Color(str(item_d.get("color_hex", "#64B5F6")))
+			var col_s := Color(str(item_d.get("secondary_hex", "#FFFFFF")))
+
+			var border_c: Color = Color(1.0, 0.90, 0.42, 0.96) if is_eq else (Color(col_p.r, col_p.g, col_p.b, 0.85) if owned else Color(0.50, 0.56, 0.66, 0.72))
+			var card := PanelContainer.new()
+			card.custom_minimum_size = Vector2(316, 128)
+			card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(border_c, 0.86, 16, 12))
+			grid.add_child(card)
+
+			var cv := VBoxContainer.new()
+			cv.add_theme_constant_override("separation", 6)
+			card.add_child(cv)
+
+			var hr := HBoxContainer.new()
+			hr.add_theme_constant_override("separation", 8)
+			cv.add_child(hr)
+
+			var swatch_a := ColorRect.new()
+			swatch_a.color = col_p
+			swatch_a.custom_minimum_size = Vector2(20, 20)
+			hr.add_child(swatch_a)
+
+			var swatch_b := ColorRect.new()
+			swatch_b.color = col_s
+			swatch_b.custom_minimum_size = Vector2(14, 20)
+			hr.add_child(swatch_b)
+
+			var nm_lbl := Label.new()
+			nm_lbl.text = "%s%s" % ["★ " if is_eq else "", str(item_d.get("name_zh", cid))]
+			nm_lbl.add_theme_font_size_override("font_size", 20)
+			nm_lbl.modulate = Color(1.0, 0.95, 0.72) if is_eq else Color(0.96, 0.96, 0.98)
+			nm_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hr.add_child(nm_lbl)
+
+			var d_lbl := Label.new()
+			d_lbl.text = str(item_d.get("desc_zh", ""))
+			d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			d_lbl.add_theme_font_size_override("font_size", 15)
+			d_lbl.modulate = Color(0.84, 0.86, 0.92)
+			d_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			cv.add_child(d_lbl)
+
+			var act_btn := Button.new()
+			act_btn.custom_minimum_size = Vector2(0, 42)
+			var target_cid: String = cid
+			var target_name: String = str(item_d.get("name_zh", cid))
+			if is_eq:
+				act_btn.text = "使用中"
+				act_btn.disabled = true
+			elif owned:
+				act_btn.text = "套用外觀"
+				act_btn.modulate = Color(0.76, 0.98, 0.82)
+				act_btn.pressed.connect(func() -> void:
+					if GameState.equip_cosmetic(target_cid):
+						SaveManager.save_game()
+						AudioManager.play("tap")
+						feedback_label.text = "已套用【%s】！" % target_name
+						_rebuild_content()
+				)
+			else:
+				act_btn.text = "兌換 💎 %d" % cost
+				act_btn.disabled = gems < cost
+				act_btn.modulate = Color(0.70, 0.94, 1.0) if gems >= cost else Color(1, 1, 1)
+				act_btn.pressed.connect(func() -> void:
+					var br: Dictionary = GameState.buy_cosmetic(target_cid)
+					if bool(br.get("ok", false)):
+						SaveManager.save_game()
+						AudioManager.play("chest")
+						feedback_label.text = "已兌換並套用【%s】！" % target_name
+						message_emitted.emit("解鎖新外觀【%s】！" % target_name)
+						_rebuild_content()
+					else:
+						AudioManager.play("error")
+						feedback_label.text = "星鑽不足（需要 %d 星鑽）。" % cost
+				)
+			cv.add_child(act_btn)
+
+
