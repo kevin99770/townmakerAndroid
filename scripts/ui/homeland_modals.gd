@@ -10,7 +10,7 @@ const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
 const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
 
-const APP_VERSION_TEXT := "v1.2.0-test"
+const APP_VERSION_TEXT := "v1.2.1-test"
 
 signal message_emitted(text: String)
 

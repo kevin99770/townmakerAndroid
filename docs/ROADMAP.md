@@ -57,6 +57,7 @@
 - [x] ✅ 完成 v1.0.0 家園生氣與雙循環深化：秘境進入前威脅／逆向掉落預覽卡、怪物詞綴地圖角標、4 大裝備套裝（2 件共鳴）、主動技能 Lv.1～Lv.5 升級、4 種零威脅裝飾與繁榮度、炊煙／野花／氣泡互動、8 位居民職能加成與委託派遣、3 組家園環境預設、圖鑑／首次導覽與獨立程序 BGM
 - [x] ✅ 完成 v1.1.0 娛樂系統「幸運拉霸攤」：新增 `data/gacha.json`、`SlotMachine` 無頭引擎、家園跑馬燈拉霸攤（`lucky_stall`）、三軸交錯停止動畫、透明機率表、5/15 抽雙保底（稀有／傳說 `unique`）、單抽／5 連抽折扣與抽獎紀錄（全 6 套無頭測試共 1,047 項檢查通過）
 - [x] ✅ 完成 v1.2.0 免費可肝「星鑽」與純視覺外觀工坊：新增 `data/cosmetics.json`、`CosmeticVFX`、勇者光環／移動星屑拖尾（主塔＋秘境）、家園 4 種天色主題、拉霸攤 3 款造型、繁榮度里程碑與 Boss／小黃王／頭獎星鑽來源（零 Pay-to-Win；全 6 套無頭測試共 1,071 項檢查通過）
+- [x] ✅ 完成 v1.2.1 Android 閃退熱修復：修復 Godot `4.8.stable` OpenSL + `AudioStreamWAV.LOOP_FORWARD`（`loop_end = total`）在 Android 16 觸發 `AudioStreamPlaybackWAV::decode_samples` 越界讀取閃退（對齊上游 Issue `#126555`）；改用 `LOOP_DISABLED`＋`finished` 訊號主執行緒安全循環、32 樣本靜音保護尾段、淡入淡出及背景暫停恢復
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

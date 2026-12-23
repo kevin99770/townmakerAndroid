@@ -615,6 +615,17 @@ func _run_all() -> void:
 	_assert_eq(game_state.get_gems(), 0, "舊存檔遷移後星鑽預設應為 0")
 	_assert_true(game_state.is_cosmetic_owned("theme_morning") and game_state.is_cosmetic_owned("slot_carnival"), "舊存檔遷移後應保有 4 件免費預設外觀")
 
+	# 15. v1.2.1 Android OpenSL 音訊防閃退回歸測試（#126555：禁開 LOOP_FORWARD、loop_end 歸零、尾端靜音保護）
+	var bgm_sample: AudioStreamWAV = audio_mgr._synth_loop([261.63, 329.63], [130.81, 130.81], 0.1, 0.15)
+	_assert_eq(bgm_sample.loop_mode, AudioStreamWAV.LOOP_DISABLED, "BGM WAV 應停用 LOOP_FORWARD 以避開 Godot 4.8 Android 越界閃退")
+	_assert_eq(bgm_sample.loop_begin, 0, "BGM WAV loop_begin 應為 0")
+	_assert_eq(bgm_sample.loop_end, 0, "BGM WAV loop_end 應為 0")
+	_assert_true(bgm_sample.data.size() > 64 and (bgm_sample.data.size() % 2) == 0, "BGM WAV 資料應為偶數長度並含 64B 靜音保護尾段")
+	var sfx_sample: AudioStreamWAV = audio_mgr._synth_tone(440.0, 220.0, 0.05, 0.15, "sine")
+	_assert_eq(sfx_sample.loop_mode, AudioStreamWAV.LOOP_DISABLED, "SFX WAV 應為 LOOP_DISABLED")
+	_assert_eq(sfx_sample.loop_end, 0, "SFX WAV loop_end 應為 0")
+	_assert_true(sfx_sample.data.size() > 64 and (sfx_sample.data.size() % 2) == 0, "SFX WAV 資料應含偶數長度與靜音保護尾段")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

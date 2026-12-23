@@ -29,10 +29,40 @@ func _ready() -> void:
 		_players.append(p)
 	_bgm_player = AudioStreamPlayer.new()
 	_bgm_player.bus = "Master"
+	_bgm_player.finished.connect(_on_bgm_finished)
 	_apply_bgm_volume()
 	add_child(_bgm_player)
 	_build_sfx_bank()
 	_build_bgm_bank()
+
+
+func _notification(what: int) -> void:
+	if _bgm_player == null:
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_bgm_player.stream_paused = true
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_bgm_player.stream_paused = false
+		if bgm_enabled and not current_bgm_track.is_empty() and not _bgm_player.playing:
+			call_deferred("play_bgm", current_bgm_track)
+
+
+func _on_bgm_finished() -> void:
+	if bgm_enabled and not current_bgm_track.is_empty() and _bgm_player != null:
+		call_deferred("_replay_bgm_safe", current_bgm_track)
+
+
+func _replay_bgm_safe(track_id: String) -> void:
+	if not bgm_enabled or _bgm_player == null or current_bgm_track != track_id:
+		return
+	if _bgm_player.playing:
+		return
+	var stream: AudioStreamWAV = _bgm_streams.get(track_id, null)
+	if stream == null:
+		return
+	_bgm_player.stream = stream
+	_apply_bgm_volume()
+	_bgm_player.play()
 
 
 func is_sfx_enabled() -> bool:
@@ -106,7 +136,10 @@ func play_bgm(track_id: String) -> void:
 		return
 	if _bgm_player.stream == stream and _bgm_player.playing:
 		return
+	if _bgm_player.playing:
+		_bgm_player.stop()
 	_bgm_player.stream = stream
+	_bgm_player.stream_paused = false
 	_apply_bgm_volume()
 	_bgm_player.play()
 
@@ -119,6 +152,8 @@ func play(sfx_id: String) -> void:
 		return
 	var p: AudioStreamPlayer = _players[_next_player_idx]
 	_next_player_idx = (_next_player_idx + 1) % _players.size()
+	if p.playing:
+		p.stop()
 	p.volume_db = linear_to_db(maxf(0.001, sfx_volume))
 	p.stream = stream
 	p.play()
@@ -167,6 +202,7 @@ func _synth_loop(melody: Array, bass: Array, beat_dur: float, volume: float) -> 
 	var total: int = per_beat * melody.size()
 	var data := PackedByteArray()
 	data.resize(total * 2)
+	var fade_samples: int = mini(int(SAMPLE_RATE * 0.03), maxi(1, total / 8))
 	var phase_m: float = 0.0
 	var phase_b: float = 0.0
 	for b_idx in range(melody.size()):
@@ -179,15 +215,17 @@ func _synth_loop(melody: Array, bass: Array, beat_dur: float, volume: float) -> 
 			phase_b += TAU * fb / float(SAMPLE_RATE)
 			var env_m: float = minf(1.0, t * 18.0) * pow(1.0 - t * 0.72, 1.35)
 			var env_b: float = minf(1.0, t * 10.0) * (0.65 + 0.35 * (1.0 - t))
+			var edge_env: float = 1.0
+			if i < fade_samples:
+				edge_env = float(i) / float(fade_samples)
+			elif i >= total - fade_samples:
+				edge_env = float(total - 1 - i) / float(fade_samples)
 			var sig_m: float = (sin(phase_m) * 0.8 + sin(phase_m * 2.0) * 0.2) * env_m * 0.65
 			var sig_b: float = (2.0 / PI * asin(sin(phase_b))) * env_b * 0.35
-			var sample: int = clampi(int(round((sig_m + sig_b) * volume * 32767.0)), -32767, 32767)
+			var sample: int = clampi(int(round((sig_m + sig_b) * edge_env * volume * 32767.0)), -32767, 32767)
 			data.encode_s16(i * 2, sample)
-	var wav: AudioStreamWAV = _wrap_wav(data)
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_begin = 0
-	wav.loop_end = total
-	return wav
+	# 避開 Godot 4.8 Android OpenSL + LOOP_FORWARD 越界讀取閃退（#126555），改用 LOOP_DISABLED + finished 訊號循環
+	return _wrap_wav(data)
 
 
 func _synth_tone(freq_start: float, freq_end: float, duration: float, volume: float, wave: String) -> AudioStreamWAV:
@@ -266,11 +304,22 @@ func _synth_chord(freqs: Array, duration: float, volume: float) -> AudioStreamWA
 
 
 func _wrap_wav(pcm_data: PackedByteArray) -> AudioStreamWAV:
+	var safe_data: PackedByteArray = pcm_data.duplicate()
+	if (safe_data.size() % 2) != 0:
+		safe_data.append(0)
+	# 補 32 樣本（64 bytes）靜音保護尾段，預防 Android 48kHz 重取樣插值讀取尾端越界
+	var base_len: int = safe_data.size()
+	safe_data.resize(base_len + 64)
+	for zi in range(base_len, safe_data.size()):
+		safe_data[zi] = 0
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = SAMPLE_RATE
 	wav.stereo = false
-	wav.data = pcm_data
+	wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	wav.loop_begin = 0
+	wav.loop_end = 0
+	wav.data = safe_data
 	return wav
 
 
