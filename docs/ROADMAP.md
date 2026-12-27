@@ -58,6 +58,7 @@
 - [x] ✅ 完成 v1.1.0 娛樂系統「幸運拉霸攤」：新增 `data/gacha.json`、`SlotMachine` 無頭引擎、家園跑馬燈拉霸攤（`lucky_stall`）、三軸交錯停止動畫、透明機率表、5/15 抽雙保底（稀有／傳說 `unique`）、單抽／5 連抽折扣與抽獎紀錄（全 6 套無頭測試共 1,047 項檢查通過）
 - [x] ✅ 完成 v1.2.0 免費可肝「星鑽」與純視覺外觀工坊：新增 `data/cosmetics.json`、`CosmeticVFX`、勇者光環／移動星屑拖尾（主塔＋秘境）、家園 4 種天色主題、拉霸攤 3 款造型、繁榮度里程碑與 Boss／小黃王／頭獎星鑽來源（零 Pay-to-Win；全 6 套無頭測試共 1,071 項檢查通過）
 - [x] ✅ 完成 v1.2.1 Android 閃退熱修復：修復 Godot `4.8.stable` OpenSL + `AudioStreamWAV.LOOP_FORWARD`（`loop_end = total`）在 Android 16 觸發 `AudioStreamPlaybackWAV::decode_samples` 越界讀取閃退（對齊上游 Issue `#126555`）；改用 `LOOP_DISABLED`＋`finished` 訊號主執行緒安全循環、32 樣本靜音保護尾段、淡入淡出及背景暫停恢復
+- [x] ✅ 完成 v1.3.0 鐵匠鋪升級與格狀裝備重構：三子分頁（裝備背包／鍛造裝備／符文鑲嵌）、穿戴 4 格與 5 欄格狀背包（點擊後右側顯示完整數值與差值）、分類篩選、單件與批次分解（普通／藍白，二次確認防誤刪）、鎖定 1 條詞綴洗鍊（`data/recipes.json` + `LootGenerator`；全 6 套無頭測試共 1,127 項檢查通過）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

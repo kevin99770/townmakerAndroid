@@ -58,7 +58,15 @@
         "cost": { "fire_shard": 2, "earth_shard": 2, "gold": 55 }
       }
     ],
-    "reroll_cost": { "gold": 30, "stone_chunk": 3 }
+    "reroll_cost": { "gold": 30, "stone_chunk": 3 },
+    "locked_reroll_cost": { "gold": 55, "stone_chunk": 5, "fire_shard": 1 },
+    "salvage_gold_per_level": 2,
+    "salvage_rewards": {
+      "common": { "stone_chunk": 2, "gold": 8, "random_shards": 0 },
+      "magic": { "stone_chunk": 3, "gold": 18, "random_shards": 1 },
+      "rare": { "stone_chunk": 5, "gold": 40, "random_shards": 2 },
+      "unique": { "stone_chunk": 8, "gold": 85, "random_shards": 4 }
+    }
   },
   "alchemy": [
     {

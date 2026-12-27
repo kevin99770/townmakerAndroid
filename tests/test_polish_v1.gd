@@ -626,6 +626,63 @@ func _run_all() -> void:
 	_assert_eq(sfx_sample.loop_end, 0, "SFX WAV loop_end 應為 0")
 	_assert_true(sfx_sample.data.size() > 64 and (sfx_sample.data.size() % 2) == 0, "SFX WAV 資料應含偶數長度與靜音保護尾段")
 
+	# 16. v1.3.0 鐵匠鋪升級：recipes.json 分解／鎖洗鍊設定、鎖定詞綴保留不重複、單件分解與批次分解安全保護
+	var forge_cfg_t: Dictionary = data_db.recipes_data.get("forge", {})
+	_assert_true(forge_cfg_t.has("locked_reroll_cost"), "recipes.json forge 應包含 locked_reroll_cost")
+	_assert_true(forge_cfg_t.has("salvage_rewards"), "recipes.json forge 應包含 salvage_rewards")
+
+	# 鎖定第 1 條（index=1）詞綴洗鍊 5 次，確認該詞綴完全保留且無重複 ID
+	var rr_rng := RandomNumberGenerator.new()
+	rr_rng.seed = 20261227
+	var sample_rare: Dictionary = loot_g_slot.generate_equipment("element_blade", 0.0, rr_rng, "rare", 4)
+	var old_afs: Array = sample_rare.get("affixes", [])
+	_assert_true(old_afs.size() >= 3, "測試稀有武器應至少有 3 條詞綴")
+	var kept_af: Dictionary = (old_afs[1] as Dictionary).duplicate(true)
+	var cur_rr: Dictionary = sample_rare
+	for _k in range(5):
+		cur_rr = loot_g_slot.reroll_equipment(cur_rr, rr_rng, 1)
+		var new_afs: Array = cur_rr.get("affixes", [])
+		_assert_true(new_afs.size() >= 2 and new_afs.size() > 1, "鎖詞綴洗鍊後應保留至少 2 條詞綴")
+		var at1: Dictionary = new_afs[1]
+		_assert_eq(str(at1.get("id", "")), str(kept_af.get("id", "")), "鎖定洗鍊後原索引 1 詞綴 ID 應保持不變")
+		_assert_eq(str(at1.get("value", "")), str(kept_af.get("value", "")), "鎖定洗鍊後原索引 1 詞綴數值應保持不變")
+		var seen_ids := {}
+		for af_v: Variant in new_afs:
+			var aid: String = str((af_v as Dictionary).get("id", ""))
+			_assert_true(not seen_ids.has(aid), "鎖定洗鍊結果不可出現重複詞綴 ID: " + aid)
+			seen_ids[aid] = true
+
+	# 單件與批次分解（確保絕不觸及 rare / unique / 戰鬥中阻擋）
+	game_state.reset_new_game()
+	var prev_gold: int = int(game_state.player["materials"]["gold"])
+	var prev_stone: int = int(game_state.player["materials"]["stone_chunk"])
+	game_state.player["inventory_equipment"] = [
+		{"item_id": "starter_sword", "name_zh": "白劍", "slot": "weapon", "rarity": "common", "item_level": 1, "req_level": 1, "affixes": []},
+		{"item_id": "element_blade", "name_zh": "藍劍", "slot": "weapon", "rarity": "magic", "item_level": 3, "req_level": 3, "affixes": [{"id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 4, "is_ratio": false}]},
+		{"item_id": "ward_mail", "name_zh": "黃甲", "slot": "armor", "rarity": "rare", "item_level": 3, "req_level": 3, "affixes": []},
+		{"item_id": "flame_greatsword", "name_zh": "橘劍", "slot": "weapon", "rarity": "unique", "item_level": 5, "req_level": 5, "affixes": []}
+	]
+	_assert_eq(game_state.count_salvageable_by_max_rarity("common"), 1, "普通裝備可分解數應為 1")
+	_assert_eq(game_state.count_salvageable_by_max_rarity("magic"), 2, "藍白裝備可分解數應為 2")
+	_assert_eq(game_state.count_salvageable_by_max_rarity("rare"), 0, "批次分解白名單不應接受 rare")
+
+	game_state.is_in_combat = true
+	_assert_true(not bool(game_state.salvage_inventory_equipment(0, rr_rng).get("ok", true)), "戰鬥中應禁止分解裝備")
+	game_state.is_in_combat = false
+
+	var batch_bad: Dictionary = game_state.salvage_inventory_by_max_rarity("rare", rr_rng)
+	_assert_true(not bool(batch_bad.get("ok", true)), "批次分解應拒絕 rare 等高階稀有度")
+	var batch_ok: Dictionary = game_state.salvage_inventory_by_max_rarity("magic", rr_rng)
+	_assert_true(bool(batch_ok.get("ok", false)) and int(batch_ok.get("count", 0)) == 2, "批次分解藍白應回收 2 件")
+	_assert_eq((game_state.player["inventory_equipment"] as Array).size(), 2, "批次分解後應完整保留黃裝與橘裝共 2 件")
+	_assert_true(int(game_state.player["materials"]["gold"]) > prev_gold, "分解後金幣應增加")
+	_assert_true(int(game_state.player["materials"]["stone_chunk"]) > prev_stone, "分解後石材應增加")
+
+	var single_sv: Dictionary = game_state.salvage_inventory_equipment(0, rr_rng)
+	_assert_true(bool(single_sv.get("ok", false)), "單件分解應可回收剩餘黃甲")
+	_assert_eq(int((single_sv["rewards"] as Dictionary).get("stone_chunk", 0)), 5, "分解 rare 應獲得 5 石材")
+	_assert_eq((game_state.player["inventory_equipment"] as Array).size(), 1, "單件分解後應只剩 1 件橘劍")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

@@ -1242,6 +1242,103 @@ func sell_inventory_equipment(inv_index: int) -> int:
 	return value
 
 
+## ─── v1.3.0 裝備分解與批次分解（僅回收背包裝備，絕不觸及穿戴中、稀有或傳說裝） ───
+
+func get_salvage_preview(eq: Dictionary) -> Dictionary:
+	var forge_cfg: Dictionary = DataDB.recipes_data.get("forge", {})
+	var table: Dictionary = forge_cfg.get("salvage_rewards", {})
+	var rid: String = str(eq.get("rarity", "common"))
+	var rule: Dictionary = table.get(rid, table.get("common", {"stone_chunk": 2, "gold": 8, "random_shards": 0}))
+	var ilvl: int = max(1, int(eq.get("item_level", 1)))
+	var gold_per_lv: int = int(forge_cfg.get("salvage_gold_per_level", 2))
+	return {
+		"stone_chunk": max(1, int(rule.get("stone_chunk", 2))),
+		"gold": max(1, int(rule.get("gold", 8)) + (ilvl - 1) * gold_per_lv),
+		"random_shards": max(0, int(rule.get("random_shards", 0)))
+	}
+
+
+func count_salvageable_by_max_rarity(max_rarity: String) -> int:
+	var allowed: Array[String] = ["common"]
+	if max_rarity == "magic":
+		allowed = ["common", "magic"]
+	elif max_rarity != "common":
+		return 0
+	var count: int = 0
+	for eq_v: Variant in player.get("inventory_equipment", []):
+		if typeof(eq_v) == TYPE_DICTIONARY and allowed.has(str((eq_v as Dictionary).get("rarity", "common"))):
+			count += 1
+	return count
+
+
+func salvage_inventory_equipment(inv_index: int, rng: RandomNumberGenerator = null) -> Dictionary:
+	if is_in_combat:
+		return {"ok": false, "error": "in_combat"}
+	var inv: Array = player.get("inventory_equipment", [])
+	if inv_index < 0 or inv_index >= inv.size():
+		return {"ok": false, "error": "invalid_index"}
+	var eq: Dictionary = inv[inv_index]
+	var preview: Dictionary = get_salvage_preview(eq)
+	var use_rng: RandomNumberGenerator = rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		use_rng.randomize()
+	var rewards: Dictionary = {
+		"stone_chunk": int(preview["stone_chunk"]),
+		"gold": int(preview["gold"])
+	}
+	var shard_pool: Array[String] = ["wood_shard", "water_shard", "fire_shard", "earth_shard"]
+	for _i in range(int(preview["random_shards"])):
+		var sh: String = shard_pool[use_rng.randi_range(0, shard_pool.size() - 1)]
+		rewards[sh] = int(rewards.get(sh, 0)) + 1
+	inv.remove_at(inv_index)
+	player["inventory_equipment"] = inv
+	for k_v: Variant in rewards.keys():
+		add_material(str(k_v), int(rewards[k_v]))
+	state_changed.emit()
+	return {"ok": true, "name_zh": str(eq.get("name_zh", "")), "rewards": rewards}
+
+
+func salvage_inventory_by_max_rarity(max_rarity: String, rng: RandomNumberGenerator = null) -> Dictionary:
+	if is_in_combat:
+		return {"ok": false, "error": "in_combat"}
+	var allowed: Array[String] = []
+	if max_rarity == "common":
+		allowed = ["common"]
+	elif max_rarity == "magic":
+		allowed = ["common", "magic"]
+	else:
+		return {"ok": false, "error": "unsupported_rarity"}
+	var use_rng: RandomNumberGenerator = rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		use_rng.randomize()
+	var shard_pool: Array[String] = ["wood_shard", "water_shard", "fire_shard", "earth_shard"]
+	var inv: Array = player.get("inventory_equipment", [])
+	var kept: Array = []
+	var salvaged_cnt: int = 0
+	var total_rewards: Dictionary = {}
+	for eq_v: Variant in inv:
+		if typeof(eq_v) != TYPE_DICTIONARY:
+			continue
+		var eq: Dictionary = eq_v
+		if allowed.has(str(eq.get("rarity", "common"))):
+			var preview: Dictionary = get_salvage_preview(eq)
+			total_rewards["stone_chunk"] = int(total_rewards.get("stone_chunk", 0)) + int(preview["stone_chunk"])
+			total_rewards["gold"] = int(total_rewards.get("gold", 0)) + int(preview["gold"])
+			for _i in range(int(preview["random_shards"])):
+				var sh: String = shard_pool[use_rng.randi_range(0, shard_pool.size() - 1)]
+				total_rewards[sh] = int(total_rewards.get(sh, 0)) + 1
+			salvaged_cnt += 1
+		else:
+			kept.append(eq)
+	if salvaged_cnt == 0:
+		return {"ok": false, "error": "none_matched", "count": 0, "rewards": {}}
+	player["inventory_equipment"] = kept
+	for k_v: Variant in total_rewards.keys():
+		add_material(str(k_v), int(total_rewards[k_v]))
+	state_changed.emit()
+	return {"ok": true, "count": salvaged_cnt, "rewards": total_rewards}
+
+
 ## ─── v1.0.0 裝備套裝共鳴、主動技能升級、居民職能、委託與環境預設 ───
 
 func get_active_equipment_sets() -> Array[Dictionary]:

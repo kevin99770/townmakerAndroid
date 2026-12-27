@@ -122,8 +122,8 @@ func generate_equipment(base_id: String = "", rarity_bonus: float = 0.0, rng: Ra
 	}
 
 
-## 鐵匠鋪洗鍊詞綴：保留基底、裝備等級與稀有度，重新擲取詞綴。
-func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
+## 鐵匠鋪洗鍊詞綴：保留基底、裝備等級與稀有度，重新擲取詞綴；傳入 locked_affix_index >= 0 可保留該條詞綴並維持原索引。
+func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null, locked_affix_index: int = -1) -> Dictionary:
 	var gen := rng if rng != null else RandomNumberGenerator.new()
 	var copy: Dictionary = equipment.duplicate(true)
 	var rarity_id: String = str(copy.get("rarity", "magic"))
@@ -134,8 +134,28 @@ func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null) 
 	var rarity_def: Dictionary = _find_rarity(rarity_id)
 	var base_def: Dictionary = get_base_by_id(str(copy.get("item_id", "")))
 	var slot: String = str(copy.get("slot", base_def.get("slot", "weapon")))
-	var count: int = gen.randi_range(int(rarity_def.get("min_affixes", 1)), int(rarity_def.get("max_affixes", 2)))
-	var new_affixes: Array[Dictionary] = _roll_affixes_for_slot(slot, count, gen, ilvl)
+	var min_a: int = int(rarity_def.get("min_affixes", 1))
+	var max_a: int = int(rarity_def.get("max_affixes", 2))
+	var count: int = gen.randi_range(min_a, max_a)
+
+	var old_affixes: Array = copy.get("affixes", [])
+	var new_affixes: Array[Dictionary] = []
+	if locked_affix_index >= 0 and locked_affix_index < old_affixes.size() and typeof(old_affixes[locked_affix_index]) == TYPE_DICTIONARY:
+		var locked: Dictionary = (old_affixes[locked_affix_index] as Dictionary).duplicate(true)
+		var locked_id: String = str(locked.get("id", ""))
+		if max_a >= 2:
+			count = max(count, 2)
+		var extra_need: int = max(0, count - 1)
+		var excluded: Array[String] = []
+		if not locked_id.is_empty():
+			excluded.append(locked_id)
+		var rolled: Array[Dictionary] = _roll_affixes_for_slot(slot, extra_need, gen, ilvl, excluded)
+		new_affixes = rolled
+		var insert_at: int = clampi(locked_affix_index, 0, new_affixes.size())
+		new_affixes.insert(insert_at, locked)
+	else:
+		new_affixes = _roll_affixes_for_slot(slot, count, gen, ilvl)
+
 	copy["affixes"] = new_affixes
 	if not copy.has("base_stats") or (copy["base_stats"] as Dictionary).is_empty():
 		copy["base_stats"] = scale_base_stats(base_def.get("base_stats", {}), ilvl)
@@ -158,12 +178,13 @@ func _scale_fixed_affixes(affixes: Array, item_level: int) -> Array:
 	return affixes
 
 
-func _roll_affixes_for_slot(slot: String, count: int, gen: RandomNumberGenerator, item_level: int = 1) -> Array[Dictionary]:
+func _roll_affixes_for_slot(slot: String, count: int, gen: RandomNumberGenerator, item_level: int = 1, excluded_ids: Array = []) -> Array[Dictionary]:
 	var candidates: Array[Dictionary] = []
 	for a_var: Variant in affixes_pool:
 		var a: Dictionary = a_var
 		var slots: Array = a.get("slots", [])
-		if slots.has(slot):
+		var aid: String = str(a.get("id", ""))
+		if slots.has(slot) and not excluded_ids.has(aid):
 			candidates.append(a)
 
 	var scale_cfg: Dictionary = affixes_data.get("level_scaling", {})
