@@ -53,15 +53,15 @@ timeout 30 godot --headless --path . --script res://tests/test_milestone2_v1.gd
 timeout 30 godot --headless --path . --script res://tests/test_polish_v1.gd
 ```
 
-| 測試腳本 | 涵蓋範圍 | 最近一次（`v1.9.0`）檢查數 |
+| 測試腳本 | 涵蓋範圍 | 最近一次（`v1.10.0`）檢查數 |
 | :--- | :--- | :---: |
 | [test_milestone0.gd](../tests/test_milestone0.gd) | 專案骨架、Autoload、空白場景切換與自動存檔 | `42` |
 | [test_milestone1_core.gd](../tests/test_milestone1_core.gd) | `CombatEngine`、`StatusSystem`、`EnvironmentCalc`、`DropResolver` 核心公式 | `37` |
 | [test_milestone1_mvp.gd](../tests/test_milestone1_mvp.gd) | 主塔 3 層基礎流程、家園網格、隨機秘境進出與結算 | `75` |
 | [test_milestone2.gd](../tests/test_milestone2.gd) | `LootGenerator` 詞綴、家園建築功能與天賦樹計算 | `34` |
 | [test_milestone2_v1.gd](../tests/test_milestone2_v1.gd) | 20 層主塔、Boss 遺物／符文、V1 擴充與相容性 | `555` |
-| [test_polish_v1.gd](../tests/test_polish_v1.gd) | 升級、4 技上限、29 節點天賦、套裝、拉霸、星鑽外觀、分解／洗鍊、地圖裝置、事件房、`T1～T5`、武器擴充、灌注、繁榮度、雙屬菁英、遠程射程、天賦連線鍵、建築換位、觸控捲動、功能卡與 `★T1`/`◆T2` 角標 | `996` |
-| **合計** | **全 6 套** | **`1,739` PASS** |
+| [test_polish_v1.gd](../tests/test_polish_v1.gd) | 升級、4 技上限、29 節點天賦、套裝、拉霸、星鑽外觀、分解／洗鍊、地圖裝置、事件房、`T1～T5`、武器擴充、灌注、繁榮度、雙屬菁英、遠程射程、天賦連線鍵、建築換位、觸控捲動、功能卡、`★T1`/`◆T2`、速度疾速連擊、四頭目二階與惡夢主塔 NG+ | `1,061` |
+| **合計** | **全 6 套** | **`1,804` PASS** |
 
 > 註：`test_polish_v1.gd` 會刻意模擬損毀存檔以驗證 `.bak` 還原機制，終端輸出預期會出現一筆模擬損毀錯誤／警告訊息，只要結尾印出 `POLISH_V1_TESTS_PASS` 且 exit code 為 `0` 即為正常。
 
@@ -108,7 +108,7 @@ timeout 30 godot --headless --verbose --path . --quit-after 3
    ```
 2. **版本號與內容物抽查**：
    - 確認 `version/code` 遞增、`version/name` 與 `HomelandModals` 顯示版本一致。
-   - 確認 APK 壓縮包內已打包全部 `data/**/*.json`（39 份）、匯入後 `.ctex` 貼圖與 `arm64-v8a` `.so` 函式庫。
+   - 確認 APK 壓縮包內已打包全部 `data/**/*.json`（40 份）、匯入後 `.ctex` 貼圖與 `arm64-v8a` `.so` 函式庫。
    - 記錄檔案大小與 SHA-256 前綴供測試回報比對。
 
 ---

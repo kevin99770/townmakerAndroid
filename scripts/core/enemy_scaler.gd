@@ -86,39 +86,101 @@ func apply_floor_scaling_and_affixes(
 		var idx: int = rng.randi_range(0, pool.size() - 1)
 		var def: Dictionary = pool[idx]
 		pool.remove_at(idx)
-		var raw_pct: float = rng.randf_range(float(def.get("min", 0.10)), float(def.get("max", 0.30))) * floor_scale
-		# 四捨五入到整數百分比方便玩家閱讀（如 0.30 / 0.32 / 0.36）
-		var pct_int: int = max(1, int(round(raw_pct * 100.0)))
-		var pct: float = float(pct_int) / 100.0
-		var stat_key: String = str(def.get("stat", ""))
-		match stat_key:
-			"max_hp_inc":
-				unit["max_hp"] = max(1, int(round(float(unit.get("max_hp", 40)) * (1.0 + pct))))
-				unit["hp"] = int(unit["max_hp"])
-			"damage_inc":
-				unit["damage_bonus_ratio"] = float(unit.get("damage_bonus_ratio", 0.0)) + pct
-			"crit_chance_inc":
-				unit["crit_chance_increased_ratio"] = float(unit.get("crit_chance_increased_ratio", 0.0)) + pct
-			"def_inc":
-				unit["def"] = max(0, int(round(float(unit.get("def", 2)) * (1.0 + pct))))
-			"speed_inc":
-				unit["speed"] = max(1, int(round(float(unit.get("speed", 10)) * (1.0 + pct))))
-			"physical_lifesteal":
-				unit["physical_lifesteal"] = clampf(float(unit.get("physical_lifesteal", 0.0)) + pct, 0.0, float(dmg_cfg.get("max_lifesteal", 0.50)))
-		var fmt: String = str(def.get("label_fmt", "%s +%d%%"))
-		var label_str: String = fmt % pct_int
-		applied_affixes.append({
-			"id": str(def.get("id", "")),
-			"name_zh": str(def.get("name_zh", "")),
-			"stat": stat_key,
-			"value": pct,
-			"percent": pct_int,
-			"label": label_str
-		})
+		applied_affixes.append(_roll_and_apply_affix(unit, def, floor_scale, rng, dmg_cfg))
 
 	unit["floor_affixes"] = applied_affixes
 	unit["total_crit_chance"] = compute_effective_crit(unit, max_crit, base_crit)
 	return unit
+
+
+## 套用惡夢主塔（NG+）全域倍率與額外不重複詞綴；供主塔戰鬥、怪物情資檢視與主塔畫布共用。
+func apply_nightmare_scaling(unit: Dictionary, floor_index: int = 1, deterministic_seed: int = 0) -> Dictionary:
+	var nm_cfg: Dictionary = (combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
+	if nm_cfg.is_empty():
+		return unit
+	var safe_floor: int = max(1, floor_index)
+	var cfg: Dictionary = combat_balance.get("enemy_floor_scaling", {})
+	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
+	var max_crit: float = float(dmg_cfg.get("max_crit_chance", 0.85))
+
+	var hp_mult: float = float(nm_cfg.get("hp_mult", 1.65))
+	var atk_mult: float = float(nm_cfg.get("atk_mult", 1.45))
+	var def_mult: float = float(nm_cfg.get("def_mult", 1.35))
+	unit["max_hp"] = max(1, int(round(float(unit.get("max_hp", 40)) * hp_mult)))
+	unit["hp"] = int(unit["max_hp"])
+	unit["atk"] = max(1, int(round(float(unit.get("atk", 10)) * atk_mult)))
+	unit["def"] = max(0, int(round(float(unit.get("def", 2)) * def_mult)))
+	unit["is_nightmare"] = true
+
+	var extra_affixes: int = max(0, int(nm_cfg.get("extra_affixes", 1)))
+	if extra_affixes > 0:
+		var existing: Array = unit.get("floor_affixes", [])
+		var existing_ids: Dictionary = {}
+		var updated_affixes: Array[Dictionary] = []
+		for ex_v: Variant in existing:
+			if typeof(ex_v) == TYPE_DICTIONARY:
+				var ex_d: Dictionary = ex_v
+				existing_ids[str(ex_d.get("id", ""))] = true
+				updated_affixes.append(ex_d)
+		var avail_pool: Array = []
+		for p_v: Variant in combat_balance.get("enemy_affix_pool", []):
+			if typeof(p_v) == TYPE_DICTIONARY and not existing_ids.has(str((p_v as Dictionary).get("id", ""))):
+				avail_pool.append((p_v as Dictionary).duplicate(true))
+		var rng := RandomNumberGenerator.new()
+		if deterministic_seed != 0:
+			rng.seed = deterministic_seed + 7919
+		else:
+			rng.randomize()
+		var floor_scale: float = 1.0 + float(safe_floor - 1) * float(cfg.get("affix_scale_per_floor", 0.03))
+		var picks: int = min(extra_affixes, avail_pool.size())
+		for _i in range(picks):
+			var idx: int = rng.randi_range(0, avail_pool.size() - 1)
+			var def: Dictionary = avail_pool[idx]
+			avail_pool.remove_at(idx)
+			updated_affixes.append(_roll_and_apply_affix(unit, def, floor_scale, rng, dmg_cfg))
+		unit["floor_affixes"] = updated_affixes
+
+	var base_crit: float = float(unit.get("base_crit_chance", float(cfg.get("enemy_base_crit_chance", 0.05))))
+	unit["total_crit_chance"] = compute_effective_crit(unit, max_crit, base_crit)
+	return unit
+
+
+func _roll_and_apply_affix(
+	unit: Dictionary,
+	def: Dictionary,
+	floor_scale: float,
+	rng: RandomNumberGenerator,
+	dmg_cfg: Dictionary
+) -> Dictionary:
+	var raw_pct: float = rng.randf_range(float(def.get("min", 0.10)), float(def.get("max", 0.30))) * floor_scale
+	# 四捨五入到整數百分比方便玩家閱讀（如 0.30 / 0.32 / 0.36）
+	var pct_int: int = max(1, int(round(raw_pct * 100.0)))
+	var pct: float = float(pct_int) / 100.0
+	var stat_key: String = str(def.get("stat", ""))
+	match stat_key:
+		"max_hp_inc":
+			unit["max_hp"] = max(1, int(round(float(unit.get("max_hp", 40)) * (1.0 + pct))))
+			unit["hp"] = int(unit["max_hp"])
+		"damage_inc":
+			unit["damage_bonus_ratio"] = float(unit.get("damage_bonus_ratio", 0.0)) + pct
+		"crit_chance_inc":
+			unit["crit_chance_increased_ratio"] = float(unit.get("crit_chance_increased_ratio", 0.0)) + pct
+		"def_inc":
+			unit["def"] = max(0, int(round(float(unit.get("def", 2)) * (1.0 + pct))))
+		"speed_inc":
+			unit["speed"] = max(1, int(round(float(unit.get("speed", 10)) * (1.0 + pct))))
+		"physical_lifesteal":
+			unit["physical_lifesteal"] = clampf(float(unit.get("physical_lifesteal", 0.0)) + pct, 0.0, float(dmg_cfg.get("max_lifesteal", 0.50)))
+	var fmt: String = str(def.get("label_fmt", "%s +%d%%"))
+	var label_str: String = fmt % pct_int
+	return {
+		"id": str(def.get("id", "")),
+		"name_zh": str(def.get("name_zh", "")),
+		"stat": stat_key,
+		"value": pct,
+		"percent": pct_int,
+		"label": label_str
+	}
 
 
 static func format_enemy_affixes(unit: Dictionary) -> String:

@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "四元素基礎、進階、菁英與頭目怪物定義（共 16 種，支援獨立立繪）",
+  "schema_version": 2,
+  "description": "四元素基礎、進階、菁英與頭目怪物定義（共 16 種，4 位主塔頭目含半血二階狂暴機制）",
   "enemies": [
     {
       "id": "wood_treant",
@@ -251,6 +251,16 @@
       "element_drop_rolls": { "min": 3, "max": 4, "chance": 1.0 },
       "boss_relic_id": "relic_emerald_bark",
       "boss_rune_id": "rune_wood_vigor",
+      "phase2": {
+        "hp_threshold": 0.50,
+        "title_zh": "古木覺醒",
+        "desc_zh": "喚醒古林根脈！獲得 35 護盾、回復 12% 最大生命、攻擊 +20%，並散播 2 層劇毒！",
+        "shield_add": 35,
+        "heal_ratio": 0.12,
+        "atk_mult": 1.20,
+        "apply_status_to_player": { "id": "poison", "stacks": 2 },
+        "vfx_element": "wood"
+      },
       "sprite_hint": "enemy_boss_forest"
     },
     {
@@ -270,6 +280,15 @@
       "element_drop_rolls": { "min": 3, "max": 4, "chance": 1.0 },
       "boss_relic_id": "relic_abyss_pearl",
       "boss_rune_id": "rune_water_flow",
+      "phase2": {
+        "hp_threshold": 0.50,
+        "title_zh": "深淵怒潮",
+        "desc_zh": "掀起深泉激流！獲得 50 護盾、攻擊 +22%，並對勇者附加潮濕狀態！",
+        "shield_add": 50,
+        "atk_mult": 1.22,
+        "apply_status_to_player": { "id": "wet", "stacks": 1 },
+        "vfx_element": "water"
+      },
       "sprite_hint": "enemy_boss_spring"
     },
     {
@@ -289,6 +308,16 @@
       "element_drop_rolls": { "min": 4, "max": 5, "chance": 1.0 },
       "boss_relic_id": "relic_ember_heart",
       "boss_rune_id": "rune_fire_ember",
+      "phase2": {
+        "hp_threshold": 0.50,
+        "title_zh": "熔核過載",
+        "desc_zh": "地心爐心超載！獲得 45 護盾、攻擊 +28%、暴率 +15%，並引爆 2 層燃燒！",
+        "shield_add": 45,
+        "atk_mult": 1.28,
+        "crit_bonus": 0.15,
+        "apply_status_to_player": { "id": "burn", "stacks": 2 },
+        "vfx_element": "fire"
+      },
       "sprite_hint": "enemy_boss_magma"
     },
     {
@@ -308,6 +337,17 @@
       "element_drop_rolls": { "min": 5, "max": 6, "chance": 1.0 },
       "boss_relic_id": "relic_monolith_seal",
       "boss_rune_id": "rune_earth_bastion",
+      "phase2": {
+        "hp_threshold": 0.50,
+        "title_zh": "古王霸域",
+        "desc_zh": "裂岩焚天！獲得 85 護盾、攻擊 +25%、防禦 +20%、屬性轉化為【火】元素，並施加破甲！",
+        "shield_add": 85,
+        "atk_mult": 1.25,
+        "def_mult": 1.20,
+        "element_shift": "fire",
+        "apply_status_to_player": { "id": "armor_break", "stacks": 1 },
+        "vfx_element": "fire"
+      },
       "sprite_hint": "enemy_boss_cavern"
     }
   ]

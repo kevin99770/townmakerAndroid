@@ -14,7 +14,7 @@ const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 
-const APP_VERSION_TEXT := "v1.9.0-test"
+const APP_VERSION_TEXT := "v1.10.0-test"
 
 signal message_emitted(text: String)
 
@@ -1969,16 +1969,18 @@ func _build_character_stats() -> void:
 	var core_lbl := Label.new()
 	core_lbl.add_theme_font_size_override("font_size", 21)
 	core_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var spd_val: int = int(u["speed"])
+	var base_ds_pct: float = CombatEngineRef.compute_double_strike_chance(spd_val, spd_val, DataDB.combat_balance) * 100.0
 	core_lbl.text = (
 		"【基礎戰鬥屬性】\n"
 		+ "等級：Lv.%d（EXP %d / %d）｜目前武器：%s\n"
 		+ "生命上限：%d（目前 %d）｜魔力上限：%d（目前 %d）\n"
-		+ "攻擊：%d｜防禦：%d｜速度：%d\n"
+		+ "攻擊：%d｜防禦：%d｜速度：%d（基礎疾速連擊 %.1f%%，每高敵 1 速再 +1%%，上限 45%%）\n"
 		+ "開戰護盾：+%d｜開戰額外 MP：+%d"
 	) % [
 		lvl, int(GameState.player.get("exp", 0)), GameState.get_exp_to_next_level(lvl), weapon_label,
 		int(u["max_hp"]), int(u["hp"]), int(u["max_mp"]), int(u["mp"]),
-		int(u["atk"]), int(u["def"]), int(u["speed"]),
+		int(u["atk"]), int(u["def"]), spd_val, base_ds_pct,
 		int(u.get("first_turn_shield", 0)), int(u.get("start_mp_bonus", 0))
 	]
 	core_card.add_child(core_lbl)
@@ -2062,15 +2064,16 @@ func _build_settings() -> void:
 	var unlocked_res: int = (GameState.player.get("residents", []) as Array).size()
 	var total_res: int = DataDB.get_all_residents().size()
 	var max_fl: int = int(GameState.tower.get("unlocked_max_floor", 1))
+	var nm_tag: String = ("｜惡夢最高 %dF" % int(GameState.tower.get("nightmare_unlocked_max_floor", 1))) if GameState.is_tower_nightmare_unlocked() else ""
 	var best_realm: int = int(GameState.player.get("best_realm_floor", 0))
 	var best_realm_text: String = ("%dF" % best_realm) if best_realm > 0 else "尚未挑戰"
 	var pros: Dictionary = GameState.compute_homeland_prosperity()
-	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜星鑽 %d｜繁榮度 %d（%s）｜主塔最高 %dF｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
+	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜星鑽 %d｜繁榮度 %d（%s）｜主塔最高 %dF%s｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
 		APP_VERSION_TEXT,
 		int(GameState.player.get("level", 1)),
 		GameState.get_gems(),
 		int(pros["score"]), str(pros["rank_zh"]),
-		max_fl,
+		max_fl, nm_tag,
 		best_realm_text,
 		unlocked_relics, total_relics,
 		unlocked_res, total_res,

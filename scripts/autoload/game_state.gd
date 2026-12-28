@@ -114,7 +114,11 @@ func reset_new_game() -> void:
 		"theme_start_floor": 1,
 		"player_cell": [0, 0],
 		"unlocked_max_floor": 1,
-		"floor_deltas": {}
+		"floor_deltas": {},
+		"difficulty": "normal",
+		"nightmare_unlocked": false,
+		"nightmare_unlocked_max_floor": 1,
+		"nightmare_floor_deltas": {}
 	}
 
 	realm = {
@@ -205,12 +209,72 @@ func can_switch_to_home() -> bool:
 	return true
 
 
+func is_tower_nightmare_unlocked() -> bool:
+	return bool(tower.get("nightmare_unlocked", false))
+
+
+func is_tower_nightmare() -> bool:
+	return str(tower.get("difficulty", "normal")) == "nightmare" and is_tower_nightmare_unlocked()
+
+
+func unlock_tower_nightmare() -> bool:
+	if bool(tower.get("nightmare_unlocked", false)):
+		return false
+	tower["nightmare_unlocked"] = true
+	if int(tower.get("nightmare_unlocked_max_floor", 0)) < 1:
+		tower["nightmare_unlocked_max_floor"] = 1
+	if not tower.has("nightmare_floor_deltas") or typeof(tower["nightmare_floor_deltas"]) != TYPE_DICTIONARY:
+		tower["nightmare_floor_deltas"] = {}
+	state_changed.emit()
+	return true
+
+
+func get_tower_unlocked_max_floor() -> int:
+	if is_tower_nightmare():
+		return max(1, int(tower.get("nightmare_unlocked_max_floor", 1)))
+	return max(1, int(tower.get("unlocked_max_floor", 1)))
+
+
+func set_tower_difficulty(diff: String) -> bool:
+	if diff not in ["normal", "nightmare"]:
+		return false
+	if diff == "nightmare" and not is_tower_nightmare_unlocked():
+		return false
+	if str(tower.get("difficulty", "normal")) == diff:
+		return true
+	tower["difficulty"] = diff
+	var f1: Dictionary = DataDB.get_tower_floor(1)
+	var start_c: Array = f1.get("start_cell", [1, 7])
+	tower["current_floor"] = 1
+	tower["theme_start_floor"] = 1
+	tower["player_cell"] = [int(start_c[0]), int(start_c[1])]
+	state_changed.emit()
+	return true
+
+
+func reset_nightmare_tower_run() -> bool:
+	if not is_tower_nightmare_unlocked():
+		return false
+	tower["difficulty"] = "nightmare"
+	tower["nightmare_floor_deltas"] = {}
+	var f1: Dictionary = DataDB.get_tower_floor(1)
+	var start_c: Array = f1.get("start_cell", [1, 7])
+	tower["current_floor"] = 1
+	tower["theme_start_floor"] = 1
+	tower["player_cell"] = [int(start_c[0]), int(start_c[1])]
+	state_changed.emit()
+	return true
+
+
 func set_tower_floor(floor_number: int, start_cell_override: Array = []) -> void:
 	var clamped_floor: int = max(1, floor_number)
 	var theme: Dictionary = DataDB.get_theme_for_floor(clamped_floor)
 	tower["current_floor"] = clamped_floor
 	tower["theme_start_floor"] = int(theme.get("start_floor", 1))
-	tower["unlocked_max_floor"] = max(int(tower.get("unlocked_max_floor", 1)), clamped_floor)
+	if is_tower_nightmare():
+		tower["nightmare_unlocked_max_floor"] = max(int(tower.get("nightmare_unlocked_max_floor", 1)), clamped_floor)
+	else:
+		tower["unlocked_max_floor"] = max(int(tower.get("unlocked_max_floor", 1)), clamped_floor)
 	if start_cell_override.size() == 2:
 		tower["player_cell"] = [int(start_cell_override[0]), int(start_cell_override[1])]
 	state_changed.emit()
@@ -459,6 +523,18 @@ func from_save_dict(data: Dictionary) -> void:
 		homeland["expedition"] = {}
 	if data.has("tower") and typeof(data["tower"]) == TYPE_DICTIONARY:
 		tower = (data["tower"] as Dictionary).duplicate(true)
+	if not tower.has("difficulty") or str(tower.get("difficulty", "normal")) not in ["normal", "nightmare"]:
+		tower["difficulty"] = "normal"
+	if not tower.has("nightmare_unlocked"):
+		tower["nightmare_unlocked"] = false
+	if not tower.has("nightmare_unlocked_max_floor"):
+		tower["nightmare_unlocked_max_floor"] = 1
+	if not tower.has("nightmare_floor_deltas") or typeof(tower["nightmare_floor_deltas"]) != TYPE_DICTIONARY:
+		tower["nightmare_floor_deltas"] = {}
+	if not tower.has("floor_deltas") or typeof(tower["floor_deltas"]) != TYPE_DICTIONARY:
+		tower["floor_deltas"] = {}
+	if not bool(tower["nightmare_unlocked"]) and str(tower["difficulty"]) == "nightmare":
+		tower["difficulty"] = "normal"
 	if data.has("realm") and typeof(data["realm"]) == TYPE_DICTIONARY:
 		realm = (data["realm"] as Dictionary).duplicate(true)
 	if not realm.has("map_device_mods") or typeof(realm["map_device_mods"]) != TYPE_ARRAY:
@@ -656,7 +732,8 @@ func move_homeland_object(instance_id: String, new_origin: Vector2i) -> bool:
 ## ─── 主塔樓層狀態差異（已開門／已拿道具／已擊殺怪） ───
 
 func get_floor_delta(floor_number: int) -> Dictionary:
-	var deltas: Dictionary = tower.get("floor_deltas", {})
+	var delta_key: String = "nightmare_floor_deltas" if is_tower_nightmare() else "floor_deltas"
+	var deltas: Dictionary = tower.get(delta_key, {})
 	var key := str(floor_number)
 	if not deltas.has(key):
 		deltas[key] = {
@@ -664,7 +741,7 @@ func get_floor_delta(floor_number: int) -> Dictionary:
 			"collected_pickups": [],
 			"defeated_enemies": []
 		}
-		tower["floor_deltas"] = deltas
+		tower[delta_key] = deltas
 	return deltas[key] as Dictionary
 
 

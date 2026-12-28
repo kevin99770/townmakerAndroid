@@ -9,6 +9,7 @@ const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
+const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
 
 var engine: CombatEngineRef
 var drop_resolver: DropResolverRef
@@ -18,6 +19,7 @@ var combat_ctx: Dictionary = {}
 var turn_count: int = 1
 var battle_over: bool = false
 var is_animating_turn: bool = false
+var last_player_action: Dictionary = {"type": "attack"}
 var _pending_result_is_win: bool = false
 var _pending_result_notice: String = ""
 
@@ -25,6 +27,7 @@ var root_margin: MarginContainer
 var header_label: Label
 var hero_card: PanelContainer
 var enemy_card: PanelContainer
+var enemy_title_label: Label
 var hero_img: TextureRect
 var enemy_img: TextureRect
 var hero_hp_bar: ProgressBar
@@ -38,6 +41,7 @@ var log_label: RichTextLabel
 var fx_layer: Control
 var vfx_layer: CombatVFXRef
 var skill_buttons: Dictionary = {}
+var repeat_btn: Button
 var potion_hp_btn: Button
 var potion_mp_btn: Button
 var basic_btn: Button
@@ -121,7 +125,11 @@ func _build_enemy_unit(ctx: Dictionary) -> Dictionary:
 	var floor_num: int = int(ctx.get("floor", GameState.tower.get("current_floor", 1)))
 	var tier_tag: String = "boss" if bool(def.get("is_boss", false)) else "normal"
 	var det_seed: int = floor_num * 997 + str(ctx.get("instance_id", eid)).hash()
-	EnemyScalerRef.new(DataDB.combat_balance).apply_floor_scaling_and_affixes(unit, floor_num, "tower", tier_tag, det_seed)
+	var scaler := EnemyScalerRef.new(DataDB.combat_balance)
+	scaler.apply_floor_scaling_and_affixes(unit, floor_num, "tower", tier_tag, det_seed)
+	if GameState.is_tower_nightmare():
+		scaler.apply_nightmare_scaling(unit, floor_num, det_seed)
+		unit["name_zh"] = "【惡夢】" + str(unit["name_zh"])
 	return unit
 
 
@@ -234,12 +242,12 @@ func _build_ui() -> void:
 
 	var e_def: Dictionary = enemy_unit.get("_def", {})
 	var is_boss: bool = bool(e_def.get("is_boss", false))
-	var e_title := Label.new()
-	e_title.text = "%s%s" % ["★ " if is_boss else "", str(enemy_unit.get("name_zh", "怪物"))]
-	e_title.add_theme_font_size_override("font_size", 24)
-	e_title.modulate = Color(1.0, 0.90, 0.48) if is_boss else elem_col.lightened(0.28)
-	e_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	enemy_vbox.add_child(e_title)
+	enemy_title_label = Label.new()
+	enemy_title_label.text = "%s%s" % ["★ " if is_boss else "", str(enemy_unit.get("name_zh", "怪物"))]
+	enemy_title_label.add_theme_font_size_override("font_size", 24)
+	enemy_title_label.modulate = Color(1.0, 0.90, 0.48) if is_boss else elem_col.lightened(0.28)
+	enemy_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	enemy_vbox.add_child(enemy_title_label)
 
 	var e_tex: Texture2D = SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", "")))
 	if e_tex != null:
@@ -311,18 +319,28 @@ func _build_ui() -> void:
 	action_row.add_child(defend_btn)
 
 	var sub_row := HBoxContainer.new()
-	sub_row.add_theme_constant_override("separation", 12)
+	sub_row.add_theme_constant_override("separation", 10)
 	root.add_child(sub_row)
 
+	repeat_btn = Button.new()
+	repeat_btn.text = "↻ 重複：普攻"
+	repeat_btn.custom_minimum_size = Vector2(215, 62)
+	repeat_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	repeat_btn.modulate = Color(0.84, 0.96, 1.0)
+	repeat_btn.pressed.connect(_repeat_last_action)
+	sub_row.add_child(repeat_btn)
+
 	potion_hp_btn = Button.new()
-	potion_hp_btn.custom_minimum_size = Vector2(220, 62)
+	potion_hp_btn.custom_minimum_size = Vector2(190, 62)
+	potion_hp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	potion_hp_btn.icon = SpriteLibraryRef.get_icon("hp")
 	potion_hp_btn.expand_icon = true
 	potion_hp_btn.pressed.connect(func() -> void: _use_potion("hp_potion_small"))
 	sub_row.add_child(potion_hp_btn)
 
 	potion_mp_btn = Button.new()
-	potion_mp_btn.custom_minimum_size = Vector2(220, 62)
+	potion_mp_btn.custom_minimum_size = Vector2(190, 62)
+	potion_mp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	potion_mp_btn.icon = SpriteLibraryRef.get_icon("mp")
 	potion_mp_btn.expand_icon = true
 	potion_mp_btn.pressed.connect(func() -> void: _use_potion("mp_potion_small"))
@@ -330,7 +348,8 @@ func _build_ui() -> void:
 
 	var storage_btn := Button.new()
 	storage_btn.text = "儲物空間（大藥水／裝備）"
-	storage_btn.custom_minimum_size = Vector2(260, 62)
+	storage_btn.custom_minimum_size = Vector2(235, 62)
+	storage_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	storage_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		_open_storage_modal()
@@ -338,15 +357,15 @@ func _build_ui() -> void:
 	sub_row.add_child(storage_btn)
 
 	var disabled_swap := Button.new()
-	disabled_swap.text = "切換裝備（戰鬥中禁用）"
+	disabled_swap.text = "切換裝備（禁用）"
 	disabled_swap.disabled = true
-	disabled_swap.custom_minimum_size = Vector2(220, 62)
+	disabled_swap.custom_minimum_size = Vector2(168, 62)
 	sub_row.add_child(disabled_swap)
 
 	var disabled_retreat := Button.new()
-	disabled_retreat.text = "撤退／回家（主塔禁用）"
+	disabled_retreat.text = "撤退回家（禁用）"
 	disabled_retreat.disabled = true
-	disabled_retreat.custom_minimum_size = Vector2(220, 62)
+	disabled_retreat.custom_minimum_size = Vector2(168, 62)
 	sub_row.add_child(disabled_retreat)
 
 	vfx_layer = CombatVFXRef.new()
@@ -700,6 +719,53 @@ func _use_potion(item_id: String) -> void:
 	_player_act({"type": "item", "item_id": item_id})
 
 
+func _repeat_last_action() -> void:
+	if battle_over or is_animating_turn:
+		return
+	var act: Dictionary = last_player_action.duplicate(true)
+	if str(act.get("type", "attack")) == "skill":
+		var sid: String = str(act.get("skill_id", ""))
+		var sk: Dictionary = DataDB.get_skill(sid)
+		var cds: Dictionary = hero_unit.get("cooldowns", {})
+		var eff_sk: Dictionary = CombatEngineRef.get_effective_skill_stats(sk, GameState.get_skill_level(sid), DataDB.combat_balance)
+		if sk.is_empty() or int(cds.get(sid, 0)) > 0 or int(hero_unit.get("mp", 0)) < int(eff_sk["mp_cost"]):
+			_append_log("[color=#B0BEC5]↻ 上次技能暫不可用（冷卻中或魔力不足），自動改用普通攻擊！[/color]")
+			act = {"type": "attack"}
+	_player_act(act)
+
+
+func _trigger_boss_phase2_if_ready() -> bool:
+	var p2: Dictionary = engine.check_and_trigger_boss_phase2(enemy_unit, hero_unit)
+	if not bool(p2.get("triggered", false)):
+		return false
+	AudioManager.play("crit")
+	var title_zh: String = str(p2.get("title_zh", "第二階段"))
+	var desc_zh: String = str(p2.get("desc_zh", ""))
+	if enemy_title_label != null:
+		enemy_title_label.text = "★ [二階] %s" % str(enemy_unit.get("name_zh", "頭目"))
+		enemy_title_label.modulate = Color(1.0, 0.42, 0.36)
+	if bool(p2.get("element_shifted", false)) and enemy_card != null:
+		var new_el: String = str(p2.get("element_after", "fire"))
+		var new_col := Color(str(DataDB.get_element(new_el).get("color_hex", "#FF7043")))
+		enemy_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(new_col.r, new_col.g, new_col.b, 0.96), 0.86, 18, 14))
+		enemy_shield_label.modulate = new_col.lightened(0.28)
+	_append_log("[color=#FF5252]═══ ★ 頭目狂暴二階：【%s】！ ═══[/color]" % title_zh)
+	if not desc_zh.is_empty():
+		_append_log("[color=#FFAB91]  → %s[/color]" % desc_zh)
+	if DisplayServer.get_name() != "headless" and enemy_img != null:
+		var e_pos: Vector2 = _card_fx_center(enemy_img, Vector2(640, 300))
+		if vfx_layer != null:
+			vfx_layer.spawn_hit_effect(e_pos, str(p2.get("vfx_element", "fire")), true, 1.48)
+		UIThemeHelperRef.spawn_floating_text(fx_layer, e_pos + Vector2(0, -68), "★二階狂暴：%s!" % title_zh, Color(1.0, 0.44, 0.32), 34, 72.0, 1.25)
+		if int(p2.get("shield_added", 0)) > 0:
+			UIThemeHelperRef.spawn_floating_text(fx_layer, e_pos + Vector2(36, -16), "護盾 +%d" % int(p2["shield_added"]), Color(0.55, 0.88, 1.0), 25, 52.0, 1.0)
+		if int(p2.get("healed_hp", 0)) > 0:
+			UIThemeHelperRef.spawn_floating_text(fx_layer, e_pos + Vector2(-46, -16), "+%d HP" % int(p2["healed_hp"]), Color(0.45, 0.98, 0.65), 25, 52.0, 1.0)
+		_shake_screen(15.0, 0.34)
+	_refresh_ui()
+	return true
+
+
 func _player_act(action: Dictionary) -> void:
 	if battle_over or is_animating_turn:
 		return
@@ -708,6 +774,9 @@ func _player_act(action: Dictionary) -> void:
 		AudioManager.play("error")
 		_append_log("[color=#FFAB91]無法執行：%s[/color]" % str(res.get("error", "")))
 		return
+
+	if str(action.get("type", "")) in ["attack", "skill", "defend"]:
+		last_player_action = action.duplicate(true)
 
 	is_animating_turn = true
 	_refresh_ui()
@@ -747,6 +816,13 @@ func _player_act(action: Dictionary) -> void:
 		_handle_defeat()
 		return
 
+	# 頭目半血第二階段觸發檢查（於敵人反擊前先覺醒）
+	if _trigger_boss_phase2_if_ready():
+		if DisplayServer.get_name() != "headless":
+			await get_tree().create_timer(0.55).timeout
+			if not is_inside_tree():
+				return
+
 	# 短暫喘息後進入怪物反擊回合
 	if DisplayServer.get_name() != "headless":
 		await get_tree().create_timer(0.24).timeout
@@ -784,6 +860,13 @@ func _player_act(action: Dictionary) -> void:
 		_handle_defeat()
 		return
 
+	# 若敵方受燃燒／劇毒持續傷掉至半血以下，也於回合末觸發頭目二階
+	if _trigger_boss_phase2_if_ready():
+		if DisplayServer.get_name() != "headless":
+			await get_tree().create_timer(0.45).timeout
+			if not is_inside_tree():
+				return
+
 	turn_count += 1
 	is_animating_turn = false
 	GameState.sync_player_after_combat(hero_unit)
@@ -816,6 +899,15 @@ func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -
 			var label_txt: String = ("暴擊 -%d!" % dmg) if is_crit else ("-%d" % dmg)
 			var col: Color = Color(1.0, 0.88, 0.30) if is_crit else (Color(1.0, 0.96, 0.85) if is_hero else Color(1.0, 0.45, 0.42))
 			_play_hit_fx(enemy_img if is_hero else hero_img, hero_img if is_hero else enemy_img, atk_elem, label_txt, col, is_crit)
+			if res.has("double_strike") and DisplayServer.get_name() != "headless":
+				var ds: Dictionary = res["double_strike"]
+				var ds_dmg_info: Dictionary = ds.get("damage", {})
+				var ds_dmg: int = int(ds_dmg_info.get("final_damage", 0))
+				var ds_crit: bool = bool(ds_dmg_info.get("is_crit", false))
+				var ds_target: TextureRect = enemy_img if is_hero else hero_img
+				if ds_target != null:
+					var ds_pos: Vector2 = _card_fx_center(ds_target, Vector2(560, 290)) + Vector2(36, -86)
+					UIThemeHelperRef.spawn_floating_text(fx_layer, ds_pos, "⚡連擊 -%d%s" % [ds_dmg, "!" if ds_crit else ""], Color(1.0, 0.90, 0.38) if ds_crit else Color(0.55, 0.96, 1.0), 28 if ds_crit else 25, 64.0, 1.05)
 	elif atype == "skill":
 		var sk_elem: String = str(res.get("skill_element", DataDB.get_skill(str(action.get("skill_id", ""))).get("element", "physical")))
 		var restored_hp: int = int(res.get("restored_hp", 0))
@@ -866,6 +958,8 @@ func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -
 		var actor_img: TextureRect = hero_img if is_hero else enemy_img
 		if actor_img != null:
 			var ls_hp: int = int(res.get("lifesteal_healed", 0))
+			if res.has("double_strike"):
+				ls_hp += int((res["double_strike"] as Dictionary).get("lifesteal_healed", 0))
 			var rg_hp: int = int(res.get("regen_hp", 0))
 			if ls_hp > 0:
 				var ls_tag: String = "物吸" if str(res.get("lifesteal_type", "physical")) == "physical" else "元吸"
@@ -882,23 +976,32 @@ func _handle_victory() -> void:
 	if not inst_id.is_empty():
 		GameState.mark_tower_flag(floor_num, "defeated_enemies", inst_id)
 
+	var is_nm: bool = GameState.is_tower_nightmare()
+	var nm_cfg: Dictionary = (DataDB.combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
+	var gold_mult: float = float(nm_cfg.get("gold_mult", 1.80)) if is_nm else 1.0
+	var mat_mult: float = float(nm_cfg.get("material_mult", 1.50)) if is_nm else 1.0
+	var exp_mult: float = float(nm_cfg.get("exp_mult", 1.75)) if is_nm else 1.0
+
 	var enemy_def: Dictionary = enemy_unit.get("_def", {})
 	var base_drops: Dictionary = {}
 	for drop_var: Variant in enemy_def.get("neutral_drops", []):
 		var d: Dictionary = drop_var
-		var amt: int = int(d.get("min", 1))
+		var raw_amt: int = int(d.get("min", 1))
 		var iid: String = str(d.get("item_id", ""))
 		if not iid.is_empty():
+			var amt: int = max(1, int(round(float(raw_amt) * (gold_mult if iid == "gold" else mat_mult))))
 			GameState.add_material(iid, amt)
 			base_drops[iid] = amt
 
 	var elem_map: Dictionary = DataDB.realm_rules.get("reverse_drop", {}).get("element_material_map", {})
-	var elem_mat: String = str(elem_map.get(str(enemy_unit.get("element", "")), ""))
+	var base_elem: String = str(enemy_def.get("element", enemy_unit.get("element", "")))
+	var elem_mat: String = str(elem_map.get(base_elem, ""))
 	if not elem_mat.is_empty():
-		GameState.add_material(elem_mat, 1)
-		base_drops[elem_mat] = int(base_drops.get(elem_mat, 0)) + 1
+		var shard_amt: int = max(1, int(round(1.0 * mat_mult)))
+		GameState.add_material(elem_mat, shard_amt)
+		base_drops[elem_mat] = int(base_drops.get(elem_mat, 0)) + shard_amt
 
-	var exp_gain: int = int(enemy_def.get("base_exp", 15))
+	var exp_gain: int = max(1, int(round(float(int(enemy_def.get("base_exp", 15))) * exp_mult)))
 	var lv_res: Dictionary = GameState.add_exp(exp_gain)
 	GameState.advance_expedition_battle(1)
 
@@ -915,24 +1018,59 @@ func _handle_victory() -> void:
 		GameState.add_rune(boss_rune_id, 1)
 		var rn_def: Dictionary = DataDB.get_rune(boss_rune_id)
 		bonus_notes.append("符文【%s】×1" % str(rn_def.get("name_zh", boss_rune_id)))
-	if bool(enemy_def.get("is_boss", false)):
+
+	var drop_rng := RandomNumberGenerator.new()
+	drop_rng.randomize()
+	var is_boss: bool = bool(enemy_def.get("is_boss", false))
+	if is_boss:
 		var gem_res: Dictionary = GameState.award_tower_boss_gems(str(enemy_def.get("id", "")))
 		var g_amt: int = int(gem_res.get("gems", 0))
 		if g_amt > 0:
 			bonus_notes.append("星鑽 +%d%s" % [g_amt, "（首殺！）" if bool(gem_res.get("is_first_kill", false)) else ""])
-		var boss_card_rng := RandomNumberGenerator.new()
-		boss_card_rng.randomize()
-		var boss_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "tower_boss", boss_card_rng)
+		var boss_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "tower_boss", drop_rng)
 		if not boss_card_id.is_empty():
 			GameState.add_craft_card(boss_card_id, 1)
 			var c_def: Dictionary = DataDB.get_craft_card(boss_card_id)
 			bonus_notes.append("功能卡【%s】×1" % str(c_def.get("name_zh", boss_card_id)))
-	if str(enemy_def.get("id", "")) == "boss_cavern_monarch":
+
+	# 惡夢主塔 NG+ 專屬高裝等掉落與頭目加碼獎勵
+	if is_nm:
+		var eq_ilvl: int = floor_num + int(nm_cfg.get("equip_ilvl_bonus", 8))
+		var should_drop_eq: bool = is_boss or (drop_rng.randf() < float(nm_cfg.get("equip_drop_chance", 0.35)))
+		if should_drop_eq:
+			var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
+			var force_rar: String = ""
+			if is_boss:
+				force_rar = "unique" if drop_rng.randf() < 0.25 else str(nm_cfg.get("boss_equip_min_rarity", "rare"))
+			var nm_eq: Dictionary = loot_gen.generate_equipment("", 0.35, drop_rng, force_rar, eq_ilvl)
+			var inv: Array = GameState.player.get("inventory_equipment", [])
+			inv.append(nm_eq)
+			GameState.player["inventory_equipment"] = inv
+			bonus_notes.append("惡夢裝備【%s】(iLv.%d)" % [str(nm_eq.get("name_zh", "裝備")), int(nm_eq.get("item_level", eq_ilvl))])
+		if is_boss:
+			var nm_gems: int = int(nm_cfg.get("boss_bonus_gems", 10))
+			if nm_gems > 0:
+				GameState.add_gems(nm_gems)
+				bonus_notes.append("惡夢頭目星鑽 +%d" % nm_gems)
+			var extra_cards: int = max(0, int(nm_cfg.get("boss_bonus_cards", 1)))
+			for _ci in range(extra_cards):
+				var nm_cid: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "tower_boss", drop_rng)
+				if not nm_cid.is_empty():
+					GameState.add_craft_card(nm_cid, 1)
+					var nm_cdef: Dictionary = DataDB.get_craft_card(nm_cid)
+					bonus_notes.append("惡夢加碼卡【%s】×1" % str(nm_cdef.get("name_zh", nm_cid)))
+
+	if str(enemy_def.get("id", "")) == str(nm_cfg.get("unlock_boss_id", "boss_cavern_monarch")):
 		var joined_20: Array[Dictionary] = GameState.check_and_unlock_residents(floor_num)
 		for rd: Dictionary in joined_20:
 			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
-		bonus_notes.append("★ 恭喜通關固定主塔 20F！")
-	elif bool(enemy_def.get("is_boss", false)):
+		if is_nm:
+			bonus_notes.append("🔥 恭喜制霸惡夢主塔 20F！（可於主塔重置惡夢再次挑戰）")
+		else:
+			bonus_notes.append("★ 恭喜通關固定主塔 20F！")
+			if GameState.unlock_tower_nightmare():
+				bonus_notes.append("🔥 已解鎖【惡夢主塔 NG+】！可於主塔上方切換高難度重刷 1～20F")
+	elif is_boss:
 		var joined_b: Array[Dictionary] = GameState.check_and_unlock_residents(floor_num)
 		for rd: Dictionary in joined_b:
 			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
@@ -1066,6 +1204,15 @@ func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary,
 				_append_log("[color=%s]%s 普攻%s造成 %d 傷（護盾吸收 %d）[/color]" % [
 					col_hex, actor_name, crit_txt, int(dmg_info.get("final_damage", 0)), int(hit_info.get("absorbed", 0))
 				])
+				if res.has("double_strike"):
+					var ds: Dictionary = res["double_strike"]
+					var ds_dmg: Dictionary = ds.get("damage", {})
+					var ds_crit_txt: String = "【暴擊】" if bool(ds_dmg.get("is_crit", false)) else ""
+					_append_log("[color=#80DEEA]  ⚡ %s 疾速連擊%s！追加造成 %d 傷（觸發率 %.0f%%）[/color]" % [
+						actor_name, ds_crit_txt, int(ds_dmg.get("final_damage", 0)), float(ds.get("chance", 0.0)) * 100.0
+					])
+					if int(ds.get("lifesteal_healed", 0)) > 0:
+						_append_log("[color=#F48FB1]    → 連擊吸血回復 %d HP[/color]" % int(ds["lifesteal_healed"]))
 		"skill":
 			var sk: Dictionary = DataDB.get_skill(str(action.get("skill_id", "")))
 			var restored_hp: int = int(res.get("restored_hp", 0))
@@ -1127,7 +1274,12 @@ func _format_statuses(unit: Dictionary) -> String:
 func _refresh_ui() -> void:
 	var floor_num: int = int(combat_ctx.get("floor", GameState.tower.get("current_floor", 1)))
 	var theme_name: String = str(DataDB.get_theme_for_floor(floor_num).get("name_zh", ""))
-	header_label.text = "固定主塔 %dF（%s）— 第 %d 回合｜無撤退・禁換裝" % [floor_num, theme_name, turn_count]
+	var is_nm: bool = GameState.is_tower_nightmare()
+	header_label.text = "%s %dF（%s）— 第 %d 回合｜無撤退・禁換裝" % [
+		"🔥 惡夢主塔" if is_nm else "固定主塔",
+		floor_num, theme_name, turn_count
+	]
+	header_label.modulate = Color(1.0, 0.56, 0.52) if is_nm else Color(0.98, 0.87, 0.52)
 
 	_update_bar(hero_hp_bar, int(hero_unit["hp"]), int(hero_unit["max_hp"]), "HP")
 	_update_bar(hero_mp_bar, int(hero_unit["mp"]), int(hero_unit["max_mp"]), "MP")
@@ -1135,8 +1287,9 @@ func _refresh_ui() -> void:
 	var h_inc_pct: float = float(hero_unit.get("crit_chance_increased_ratio", 0.0)) * 100.0
 	var h_regen_txt: String = "禁回" if bool(hero_unit.get("disable_hp_regen", false)) else ("+%d" % int(hero_unit.get("hp_regen_per_turn", 0)))
 	var h_crit_tag: String = ("(相對+%0.f%%)" % h_inc_pct) if h_inc_pct > 0.01 else ""
-	hero_stats_label.text = "攻 %d｜防 %d｜速 %d\n暴率 %.1f%%%s（暴傷 %.0f%%）｜閃避 %.0f%%\n回血 %s｜物吸 %.0f%%｜元吸 %.0f%%\n狀態：%s" % [
-		int(hero_unit["atk"]), int(hero_unit["def"]), int(hero_unit["speed"]),
+	var h_ds_pct: float = engine.get_double_strike_chance(hero_unit, enemy_unit) * 100.0
+	hero_stats_label.text = "攻 %d｜防 %d｜速 %d(連%.0f%%)\n暴率 %.1f%%%s（暴傷 %.0f%%）｜閃避 %.0f%%\n回血 %s｜物吸 %.0f%%｜元吸 %.0f%%\n狀態：%s" % [
+		int(hero_unit["atk"]), int(hero_unit["def"]), int(hero_unit["speed"]), h_ds_pct,
 		float(hero_unit.get("total_crit_chance", 0.05)) * 100.0,
 		h_crit_tag,
 		float(hero_unit.get("total_crit_multiplier", 1.5)) * 100.0,
@@ -1153,10 +1306,17 @@ func _refresh_ui() -> void:
 	for w: Variant in elem_def.get("weak_to", []):
 		weak_names.append(DataDB.get_element_display_name(str(w)))
 	_update_bar(enemy_hp_bar, int(enemy_unit["hp"]), int(enemy_unit["max_hp"]), "HP")
-	enemy_shield_label.text = "屬性：%s（弱點：%s）｜護盾 %d" % [
+	var e_def_cur: Dictionary = enemy_unit.get("_def", {})
+	var p2_badge: String = ""
+	if bool(enemy_unit.get("phase2_triggered", false)):
+		p2_badge = "｜🔥二階狂暴"
+	elif typeof(e_def_cur.get("phase2", null)) == TYPE_DICTIONARY:
+		p2_badge = "｜半血二階"
+	enemy_shield_label.text = "屬性：%s（弱點：%s）｜護盾 %d%s" % [
 		DataDB.get_element_display_name(elem_id),
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
-		int(enemy_unit.get("shield", 0))
+		int(enemy_unit.get("shield", 0)),
+		p2_badge
 	]
 	var e_affix_str: String = EnemyScalerRef.format_enemy_affixes(enemy_unit)
 	var e_crit_pct: float = float(enemy_unit.get("total_crit_chance", 0.05)) * 100.0
@@ -1194,6 +1354,20 @@ func _refresh_ui() -> void:
 			btn.text = "%s%s%s\n[%s｜MP:%d]%s" % [prefix, lv_tag, str(sk.get("name_zh", "")), el_name, mp_cost, tag_str]
 			btn.disabled = locked or int(hero_unit["mp"]) < mp_cost
 			btn.modulate = (matchup["color"] if not is_eq_sk or str(matchup["tag"]).contains("克") else Color(1.0, 0.92, 0.58)) if not btn.disabled else Color(0.76, 0.76, 0.80)
+
+	if repeat_btn != null:
+		var r_type: String = str(last_player_action.get("type", "attack"))
+		var r_label: String = "普攻"
+		if r_type == "defend":
+			r_label = "防禦"
+		elif r_type == "skill":
+			var r_sid: String = str(last_player_action.get("skill_id", ""))
+			var r_sk: Dictionary = DataDB.get_skill(r_sid)
+			var r_eff: Dictionary = CombatEngineRef.get_effective_skill_stats(r_sk, GameState.get_skill_level(r_sid), DataDB.combat_balance)
+			var r_unavail: bool = r_sk.is_empty() or int(cds.get(r_sid, 0)) > 0 or int(hero_unit.get("mp", 0)) < int(r_eff["mp_cost"])
+			r_label = ("%s→普攻" % str(r_sk.get("name_zh", "技")).left(3)) if r_unavail else str(r_sk.get("name_zh", "技能")).left(5)
+		repeat_btn.text = "↻ 重複：%s" % r_label
+		repeat_btn.disabled = locked
 
 	var cons: Dictionary = GameState.player.get("consumables", {})
 	var hp_cnt: int = int(cons.get("hp_potion_small", 0))

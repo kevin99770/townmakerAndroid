@@ -1337,6 +1337,15 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				var ls_tag: String = "物吸" if str(res.get("lifesteal_type", "physical")) == "physical" else "元吸"
 				_spawn_cell_popup(_get_player_cell(), "%s +%d" % [ls_tag, int(res["lifesteal_healed"])], Color(0.98, 0.48, 0.62), 20)
 				msg += " %s+%d" % [ls_tag, int(res["lifesteal_healed"])]
+			if res.has("double_strike"):
+				var ds: Dictionary = res["double_strike"]
+				var ds_dmg: int = int((ds.get("damage", {}) as Dictionary).get("final_damage", 0))
+				var ds_crit: bool = bool((ds.get("damage", {}) as Dictionary).get("is_crit", false))
+				AudioManager.play("crit" if ds_crit else "hit")
+				_spawn_cell_popup(ec, "⚡連擊 -%d%s" % [ds_dmg, "!" if ds_crit else ""], Color(0.55, 0.96, 1.0), 25 if ds_crit else 22)
+				msg += " ⚡連擊-%d" % ds_dmg
+				if int(ds.get("lifesteal_healed", 0)) > 0:
+					_spawn_cell_popup(_get_player_cell(), "吸血 +%d" % int(ds["lifesteal_healed"]), Color(0.98, 0.48, 0.62), 19)
 		if int(e.get("hp", 0)) <= 0:
 			var is_gold_boss: bool = (str(e.get("rarity_tier", "")) == "gold_boss")
 			if DisplayServer.get_name() != "headless":
@@ -1475,6 +1484,11 @@ func _advance_enemies_turn_animated() -> void:
 				AudioManager.play("hit")
 				_spawn_cell_popup(player_cell, "-%d" % dmg_taken, Color(1.0, 0.45, 0.42))
 				status_label.text += " ｜受反擊 -%d HP" % dmg_taken
+				if eres.has("double_strike"):
+					var e_ds: Dictionary = eres["double_strike"]
+					var e_ds_dmg: int = int((e_ds.get("hit", {}) as Dictionary).get("hp_damage", 0))
+					_spawn_cell_popup(player_cell, "⚡連擊 -%d" % e_ds_dmg, Color(1.0, 0.62, 0.36), 21)
+					status_label.text += " ⚡連擊-%d" % e_ds_dmg
 		elif dist <= 6:
 			# 反風箏：被遠射警戒、菁英或小黃王在射程內且視線無阻時，有機會以元素反擊彈回擊
 			var can_bolt: bool = (dist <= bolt_range) and _has_realm_los(e_cell, player_cell) and (is_alerted or r_tier == "elite" or r_tier == "gold_boss")

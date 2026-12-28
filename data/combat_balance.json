@@ -1,6 +1,6 @@
 {
-  "schema_version": 3,
-  "description": "戰鬥公式、四大基礎屬性轉換、等級成長與主塔／秘境共用怪物層數強化詞綴（主塔與隨機秘境共用）",
+  "schema_version": 4,
+  "description": "戰鬥公式、四大基礎屬性轉換、速度疾速連擊、惡夢主塔與怪物層數強化詞綴（主塔與隨機秘境共用）",
   "damage": {
     "min_damage": 1,
     "base_crit_chance": 0.05,
@@ -12,7 +12,12 @@
     "max_element_resistance": 0.75,
     "defend_damage_multiplier": 0.5,
     "defend_mp_recovery": 8,
-    "basic_attack_mp_recovery": 4
+    "basic_attack_mp_recovery": 4,
+    "speed_double_strike_base_speed": 10,
+    "speed_double_strike_per_point": 0.015,
+    "speed_double_strike_adv_per_point": 0.01,
+    "speed_double_strike_max_chance": 0.45,
+    "speed_double_strike_damage_mult": 0.55
   },
   "attributes": {
     "base_value": 10,
@@ -26,7 +31,7 @@
     },
     "descs_zh": {
       "str": "每點：攻擊 +2、HP上限 +3、暴擊傷害 +1%",
-      "agi": "每點：速度 +0.5、閃避 +0.8%、暴擊率相對 +4%",
+      "agi": "每點：速度 +0.5（速>10 觸發疾速連擊）、閃避 +0.8%、暴擊率相對 +4%",
       "int": "每點：MP上限 +5、攻擊 +1、總傷害 +1.2%（每 4 點回魔 +1）",
       "vit": "每點：HP上限 +14、防禦 +1（每 3 點回血 +1）"
     },
@@ -124,7 +129,22 @@
       { "id": "spring", "name_zh": "地泉之層", "element": "water", "start_floor": 6, "end_floor": 10 },
       { "id": "magma", "name_zh": "熔岩之層", "element": "fire", "start_floor": 11, "end_floor": 15 },
       { "id": "cavern", "name_zh": "岩洞之層", "element": "earth", "start_floor": 16, "end_floor": 20 }
-    ]
+    ],
+    "nightmare_mode": {
+      "unlock_boss_id": "boss_cavern_monarch",
+      "hp_mult": 1.65,
+      "atk_mult": 1.45,
+      "def_mult": 1.35,
+      "extra_affixes": 1,
+      "exp_mult": 1.75,
+      "gold_mult": 1.80,
+      "material_mult": 1.50,
+      "equip_drop_chance": 0.35,
+      "boss_equip_min_rarity": "rare",
+      "equip_ilvl_bonus": 8,
+      "boss_bonus_gems": 10,
+      "boss_bonus_cards": 1
+    }
   },
   "leveling": {
     "base_exp": 40,

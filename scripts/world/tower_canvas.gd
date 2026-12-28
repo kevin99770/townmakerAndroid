@@ -55,6 +55,7 @@ var _c_stairs_tex: Texture2D
 var _c_hero_tex: Texture2D
 var _c_aura_def: Dictionary = {}
 var _c_trail_def: Dictionary = {}
+var _c_is_nightmare: bool = false
 
 var _active_touches: Dictionary = {}
 var _touch_down_pos := Vector2.ZERO
@@ -187,6 +188,8 @@ func _rebuild_floor_cache() -> void:
 
 	_c_enemies_by_cell.clear()
 	var fl_num: int = int(floor_data.get("floor", GameState.tower.get("current_floor", 1)))
+	var is_nm: bool = GameState.is_tower_nightmare()
+	_c_is_nightmare = is_nm
 	var scaler := EnemyScalerRef.new(DataDB.combat_balance)
 	for e_var: Variant in floor_data.get("enemies", []):
 		var e: Dictionary = e_var
@@ -198,6 +201,8 @@ func _rebuild_floor_cache() -> void:
 			var det_seed: int = fl_num * 997 + str(e.get("id", eid)).hash()
 			var prev_u := {"max_hp": 100, "hp": 100, "atk": 10, "def": 5, "speed": 10}
 			scaler.apply_floor_scaling_and_affixes(prev_u, fl_num, "tower", "boss" if is_boss else "normal", det_seed)
+			if is_nm:
+				scaler.apply_nightmare_scaling(prev_u, fl_num, det_seed)
 			_c_enemies_by_cell[Vector2i(int(ec[0]), int(ec[1]))] = {
 				"is_boss": is_boss,
 				"e_tex": SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", ""))),
@@ -430,6 +435,10 @@ func _draw_theme_backdrop(theme_id: String) -> void:
 			top_col = Color(0.18, 0.15, 0.11)
 			bot_col = Color(0.08, 0.07, 0.06)
 			glow_col = Color(0.84, 0.68, 0.38, 0.12)
+	if _c_is_nightmare:
+		top_col = top_col.lerp(Color(0.28, 0.06, 0.14), 0.45)
+		bot_col = bot_col.lerp(Color(0.10, 0.03, 0.06), 0.45)
+		glow_col = Color(0.95, 0.24, 0.40, 0.17)
 	var strips: int = 6
 	var strip_h: float = (size.y / float(strips)) + 2.0
 	for i in range(strips):

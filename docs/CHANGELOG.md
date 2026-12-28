@@ -4,6 +4,21 @@
 
 ---
 
+## v1.10.0（2026-12-28）
+
+- **主塔 4 大頭目半血第二階段機制**（[enemies.json](../data/enemies.json) `schema_version: 2`、[combat_engine.gd](../scripts/core/combat_engine.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)）：
+  - 無頭引擎新增 `CombatEngine.check_and_trigger_boss_phase2()`（每場戰鬥 HP 首次降至 `<= 50%` 時觸發一次），實作 5F 翡翠樹衛「古木覺醒」（護盾 +35、回血 12%、ATK ×1.20、劇毒×2）、10F 深泉水魔「深淵怒潮」（護盾 +50、ATK ×1.22、潮濕×1）、15F 熔核炎像「熔核過載」（護盾 +45、ATK ×1.28、暴率 +15%、燃燒×2）、20F 穹岩古王「古王霸域」（護盾 +85、ATK ×1.25、DEF ×1.20、**元素由土轉為火並同步更新抗性**、破甲×1）。
+  - 戰鬥中觸發時提供專屬狂暴橫幅飄字、元素特效、震動與戰報演出，並於敵人情資檢視彈窗預告二階效果（同時修復 `on_hit_status` 異常狀態名稱讀取鍵 `id`）。
+- **惡夢主塔（NG+ 高難度重刷模式）**（[combat_balance.json](../data/combat_balance.json) `schema_version: 4`、[enemy_scaler.gd](../scripts/core/enemy_scaler.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[tower_canvas.gd](../scripts/world/tower_canvas.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)）：
+  - 通關固定主塔 20F 擊敗 `boss_cavern_monarch` 後自動解鎖；惡夢樓層狀態（`nightmare_floor_deltas`）與最高層（`nightmare_unlocked_max_floor`）與普通主塔完全隔離，舊存檔自動遷移。
+  - 主塔上方可隨時切換 `🔥惡夢主塔 / 🛡切回普通`，並支援二次確認 **`重置惡夢`** 重生 1～20F 怪物與寶箱（保留傳送點與背包）；`EnemyScaler.apply_nightmare_scaling()` 疊加 `HP ×1.65 / ATK ×1.45 / DEF ×1.35` 與 `+1` 不重複強化詞綴；擊殺獎勵 `EXP ×1.75 / 金 ×1.80 / 材 ×1.50`、一般怪 35%／頭目必掉稀有以上高裝等裝備（`iLv = 樓層 + 8`），頭目再加碼 `+10` 星鑽與 `+1` 張功能卡。
+- **速度 `speed` 落地「疾速連擊」機制**（[combat_balance.json](../data/combat_balance.json)、[combat_engine.gd](../scripts/core/combat_engine.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 主塔與秘境共用 `CombatEngine.compute_double_strike_chance()`：普攻命中且目標存活時，依 `clamp(max(0, 攻速 - 10) × 1.5% + max(0, 攻速 - 防速) × 1.0%, 0%, 45%)` 觸發 `0.55×` 追加普攻（可暴擊與吸血、不遞迴），並同步於人物屬性面板、主塔資訊與雙模式戰報顯示 `⚡連擊`。
+- **戰鬥與主塔 QoL 操作升級**：
+  - 主塔戰鬥底部新增 **`↻ 重複上次行動`** 快捷鈕（記憶普攻／技能／防禦，技能冷卻或缺魔時自動安全降級為普攻）。
+  - 主塔非戰鬥頂部新增 **`儲物空間`** 彈窗（採用 `EquipmentGridUI` + `TouchScrollContainer` + `tree_exited` 閉包清理），支援免返家園即時查看／穿戴／卸下裝備及飲用大小紅藍藥水。
+- 驗證：40 份 JSON、無頭匯入、全 6 套測試共 **`1,804`** 項檢查通過（`test_polish_v1.gd` **`1,061`** 項）；`V1100_SMOKE_OK` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.9.0（2026-12-28）
 
 - **裝備調整功能卡系統（原 `Q8`）**（[craft_cards.json](../data/craft_cards.json) `schema_version: 1`、[craft_card_system.gd](../scripts/core/craft_card_system.gd)、[loot_generator.gd](../scripts/core/loot_generator.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：

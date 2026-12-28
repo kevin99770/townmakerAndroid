@@ -198,6 +198,23 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 					if rng.randf() <= float(on_hit_dict.get("chance", 0.0)):
 						result["status_applied"] = status_system.apply_status(target, str(on_hit_dict.get("id", "")), int(on_hit_dict.get("stacks", 1)), -1, float(actor.get("atk", 1)))
 
+				# 速度疾速連擊（Headless 共用：固定主塔與隨機秘境皆生效，不遞迴連擊）
+				if int(target.get("hp", 0)) > 0 and int(actor.get("hp", 0)) > 0:
+					var ds_chance: float = get_double_strike_chance(actor, target)
+					if ds_chance > 0.0 and rng.randf() < ds_chance:
+						var ds_mult: float = float(dmg_cfg.get("speed_double_strike_damage_mult", 0.55))
+						var ds_crit: bool = _roll_crit(actor, target)
+						var ds_calc: Dictionary = calculate_damage(actor, target, atk_elem, ds_mult, ds_crit, bool(target.get("is_guarding", false)))
+						var ds_hit: Dictionary = status_system.apply_damage_with_shield(target, int(ds_calc["final_damage"]))
+						var ds_ls: Dictionary = _apply_lifesteal(actor, atk_elem, int(ds_hit.get("hp_damage", 0)))
+						result["double_strike"] = {
+							"chance": ds_chance,
+							"damage": ds_calc,
+							"hit": ds_hit,
+							"lifesteal_healed": int(ds_ls["healed"]),
+							"lifesteal_type": str(ds_ls["type"])
+						}
+
 		"skill":
 			var skill_id: String = str(action.get("skill_id", ""))
 			var skill_def: Dictionary = skills_by_id.get(skill_id, {})
@@ -323,6 +340,107 @@ func apply_battle_start_relics(actor: Dictionary) -> Dictionary:
 	if mp_gain > 0:
 		actor["mp"] = min(int(actor.get("max_mp", 50)), int(actor.get("mp", 0)) + mp_gain)
 	return {"shield_added": shield_gain, "mp_recovered": mp_gain}
+
+
+## 計算速度「疾速連擊」機率（無頭共用：供 CombatEngine、屬性面板與戰報統一使用）。
+static func compute_double_strike_chance(actor_speed: int, target_speed: int, p_combat_balance: Dictionary = {}) -> float:
+	var dmg_cfg: Dictionary = p_combat_balance.get("damage", {})
+	var base_spd: int = int(dmg_cfg.get("speed_double_strike_base_speed", 10))
+	var per_pt: float = float(dmg_cfg.get("speed_double_strike_per_point", 0.015))
+	var adv_pt: float = float(dmg_cfg.get("speed_double_strike_adv_per_point", 0.01))
+	var max_chance: float = float(dmg_cfg.get("speed_double_strike_max_chance", 0.45))
+	var raw: float = float(max(0, actor_speed - base_spd)) * per_pt + float(max(0, actor_speed - target_speed)) * adv_pt
+	return clampf(raw, 0.0, max_chance)
+
+
+func get_double_strike_chance(actor: Dictionary, target: Dictionary = {}) -> float:
+	var actor_spd: int = int(actor.get("speed", 10))
+	var target_spd: int = int(target.get("speed", actor_spd)) if not target.is_empty() else actor_spd
+	return CombatEngine.compute_double_strike_chance(actor_spd, target_spd, combat_balance)
+
+
+## 檢查並觸發主塔頭目半血第二階段機制（每場戰鬥僅觸發一次；支援護盾、回血、攻防暴率強化、屬性轉換與異常反擊）。
+func check_and_trigger_boss_phase2(boss_unit: Dictionary, target_unit: Dictionary = {}) -> Dictionary:
+	if bool(boss_unit.get("phase2_triggered", false)) or int(boss_unit.get("hp", 0)) <= 0:
+		return {"triggered": false}
+	var p2_cfg: Dictionary = boss_unit.get("phase2", {})
+	if p2_cfg.is_empty():
+		var def_d: Variant = boss_unit.get("_def", {})
+		if typeof(def_d) == TYPE_DICTIONARY:
+			p2_cfg = (def_d as Dictionary).get("phase2", {})
+	if p2_cfg.is_empty():
+		return {"triggered": false}
+	var max_hp: int = max(1, int(boss_unit.get("max_hp", 1)))
+	var cur_hp: int = int(boss_unit.get("hp", 0))
+	var threshold: float = float(p2_cfg.get("hp_threshold", 0.50))
+	if float(cur_hp) / float(max_hp) > threshold:
+		return {"triggered": false}
+
+	boss_unit["phase2_triggered"] = true
+
+	var shield_add: int = max(0, int(p2_cfg.get("shield_add", 0)))
+	if shield_add > 0:
+		boss_unit["shield"] = int(boss_unit.get("shield", 0)) + shield_add
+
+	var healed_hp: int = 0
+	var heal_ratio: float = float(p2_cfg.get("heal_ratio", 0.0))
+	if heal_ratio > 0.0:
+		var heal_amt: int = max(1, int(round(float(max_hp) * heal_ratio)))
+		var hp_before: int = int(boss_unit.get("hp", 0))
+		boss_unit["hp"] = min(max_hp, hp_before + heal_amt)
+		healed_hp = int(boss_unit["hp"]) - hp_before
+
+	var atk_mult: float = float(p2_cfg.get("atk_mult", 1.0))
+	if atk_mult > 0.0 and not is_equal_approx(atk_mult, 1.0):
+		boss_unit["atk"] = max(1, int(round(float(boss_unit.get("atk", 10)) * atk_mult)))
+
+	var def_mult: float = float(p2_cfg.get("def_mult", 1.0))
+	if def_mult > 0.0 and not is_equal_approx(def_mult, 1.0):
+		boss_unit["def"] = max(0, int(round(float(boss_unit.get("def", 0)) * def_mult)))
+
+	var crit_bonus: float = float(p2_cfg.get("crit_bonus", 0.0))
+	if crit_bonus > 0.0:
+		boss_unit["crit_chance_bonus"] = float(boss_unit.get("crit_chance_bonus", 0.0)) + crit_bonus
+		var dmg_cfg: Dictionary = combat_balance.get("damage", {})
+		var base_c: float = float(boss_unit.get("base_crit_chance", float(dmg_cfg.get("base_crit_chance", 0.05))))
+		var inc_c: float = float(boss_unit.get("crit_chance_increased_ratio", 0.0))
+		var max_c: float = float(dmg_cfg.get("max_crit_chance", 0.85))
+		boss_unit["total_crit_chance"] = clampf(base_c * (1.0 + inc_c) + float(boss_unit["crit_chance_bonus"]), 0.0, max_c)
+
+	var elem_shift: String = str(p2_cfg.get("element_shift", ""))
+	var element_shifted: bool = false
+	if not elem_shift.is_empty():
+		boss_unit["element"] = elem_shift
+		element_shifted = true
+		var res_map: Dictionary = (boss_unit.get("resistances", {}) as Dictionary).duplicate(true)
+		res_map[elem_shift] = maxf(float(res_map.get(elem_shift, 0.0)), 0.40)
+		var shift_elem_def: Dictionary = elements_by_id.get(elem_shift, {})
+		for weak_v: Variant in shift_elem_def.get("weak_to", []):
+			res_map[str(weak_v)] = minf(float(res_map.get(str(weak_v), 0.0)), -0.15)
+		boss_unit["resistances"] = res_map
+
+	var status_applied: Dictionary = {}
+	var st_cfg: Variant = p2_cfg.get("apply_status_to_player", null)
+	if typeof(st_cfg) == TYPE_DICTIONARY and not target_unit.is_empty() and int(target_unit.get("hp", 0)) > 0:
+		var st_d: Dictionary = st_cfg
+		var st_id: String = str(st_d.get("id", ""))
+		if not st_id.is_empty():
+			status_applied = status_system.apply_status(target_unit, st_id, int(st_d.get("stacks", 1)), -1, float(boss_unit.get("atk", 10)))
+
+	return {
+		"triggered": true,
+		"title_zh": str(p2_cfg.get("title_zh", "第二階段")),
+		"desc_zh": str(p2_cfg.get("desc_zh", "")),
+		"shield_added": shield_add,
+		"healed_hp": healed_hp,
+		"atk_after": int(boss_unit.get("atk", 10)),
+		"def_after": int(boss_unit.get("def", 0)),
+		"crit_bonus": crit_bonus,
+		"element_shifted": element_shifted,
+		"element_after": str(boss_unit.get("element", "physical")),
+		"status_applied": status_applied,
+		"vfx_element": str(p2_cfg.get("vfx_element", boss_unit.get("element", "fire")))
+	}
 
 
 func _roll_dodge(defender: Dictionary) -> bool:

@@ -1114,6 +1114,110 @@ func _run_all() -> void:
 	game_state.from_save_dict({"schema_version": 1, "active_scene": "homeland", "player": {}, "homeland": {}, "tower": {}, "realm": {"active": false}})
 	_assert_true(game_state.player.has("craft_cards") and (game_state.realm.get("pending_loot", {}) as Dictionary).has("cards"), "舊存檔遷移後應補齊 craft_cards 與 pending_loot.cards")
 
+	# ── 23. v1.10.0 速度「疾速連擊」無頭規則、四頭目半血二階狂暴與惡夢主塔 NG+ ──
+	_assert_eq(int(data_db.combat_balance.get("schema_version", 0)), 4, "combat_balance.json schema_version 應升級為 4")
+	_assert_eq(int(data_db.enemies_raw.get("schema_version", 0)), 2, "enemies.json schema_version 應升級為 2")
+
+	var v110_rng := RandomNumberGenerator.new()
+	v110_rng.seed = 20261228
+	var eng_v110 := CombatEngine.new(
+		data_db.elements_raw,
+		data_db.statuses_by_id,
+		data_db.combat_balance,
+		data_db.skills_by_id,
+		data_db.items_by_id,
+		v110_rng
+	)
+	_assert_true(absf(CombatEngine.compute_double_strike_chance(10, 10, data_db.combat_balance)) < 0.0001, "雙防速皆為 10 時疾速連擊率應為 0%")
+	_assert_true(absf(CombatEngine.compute_double_strike_chance(24, 12, data_db.combat_balance) - 0.33) < 0.001, "速度 24 對 12 時疾速連擊率應為 33%")
+	_assert_true(absf(CombatEngine.compute_double_strike_chance(99, 10, data_db.combat_balance) - 0.45) < 0.001, "超高速度時疾速連擊率應鎖定上限 45%")
+
+	var ds_triggers: int = 0
+	var ds_ls_healed: int = 0
+	for _ds_i in range(40):
+		var fast_hero := {"hp": 100, "max_hp": 200, "mp": 50, "max_mp": 50, "atk": 40, "def": 5, "speed": 45, "physical_lifesteal": 0.25, "statuses": {}, "cooldowns": {}, "shield": 0}
+		var slow_target := {"hp": 500, "max_hp": 500, "atk": 10, "def": 5, "speed": 10, "element": "wood", "statuses": {}, "cooldowns": {}, "shield": 0}
+		var ds_res: Dictionary = eng_v110.execute_action(fast_hero, slow_target, {"type": "attack"}, "tower")
+		if ds_res.has("double_strike"):
+			ds_triggers += 1
+			var ds_d: Dictionary = ds_res["double_strike"]
+			_assert_true(int((ds_d.get("damage", {}) as Dictionary).get("final_damage", 0)) >= 1, "疾速連擊追加傷害應 >= 1")
+			ds_ls_healed += int(ds_d.get("lifesteal_healed", 0))
+	_assert_true(ds_triggers >= 5 and ds_triggers <= 35, "45 速打 10 速 40 次普攻應穩定觸發疾速連擊 (actual=%d)" % ds_triggers)
+	_assert_true(ds_ls_healed > 0, "疾速連擊應可正常觸發物理吸血")
+
+	# 四位主塔頭目皆須具備資料驅動 phase2 定義，且半血僅觸發一次
+	for boss_id: String in ["boss_forest_guardian", "boss_spring_leviathan", "boss_magma_colossus", "boss_cavern_monarch"]:
+		var b_def: Dictionary = data_db.get_enemy(boss_id)
+		_assert_true(typeof(b_def.get("phase2", null)) == TYPE_DICTIONARY and not (b_def["phase2"] as Dictionary).is_empty(), "頭目 %s 必須具備 phase2 設定" % boss_id)
+
+	var b5_def: Dictionary = data_db.get_enemy("boss_forest_guardian")
+	var b5_unit := {"hp": 120, "max_hp": 200, "atk": 20, "def": 8, "speed": 10, "element": "wood", "shield": 0, "statuses": {}, "_def": b5_def}
+	var p2_hero := {"hp": 150, "max_hp": 150, "atk": 30, "def": 10, "speed": 10, "statuses": {}, "shield": 0}
+	var b5_above: Dictionary = eng_v110.check_and_trigger_boss_phase2(b5_unit, p2_hero)
+	_assert_true(not bool(b5_above.get("triggered", true)), "頭目 HP > 50% 時不可觸發二階")
+	b5_unit["hp"] = 90
+	var b5_p2: Dictionary = eng_v110.check_and_trigger_boss_phase2(b5_unit, p2_hero)
+	_assert_true(bool(b5_p2.get("triggered", false)), "5F 翡翠樹衛 HP <= 50% 應觸發古木覺醒")
+	_assert_eq(int(b5_unit["shield"]), 35, "5F 頭目二階應獲得 35 護盾")
+	_assert_true(int(b5_unit["hp"]) > 90 and int(b5_unit["atk"]) > 20, "5F 頭目二階應回血並提升攻擊力")
+	_assert_true((p2_hero["statuses"] as Dictionary).has("poison"), "5F 頭目二階應對勇者附加劇毒")
+	var b5_repeat: Dictionary = eng_v110.check_and_trigger_boss_phase2(b5_unit, p2_hero)
+	_assert_true(not bool(b5_repeat.get("triggered", true)), "同一場戰鬥頭目二階不可重複觸發")
+
+	var b20_def: Dictionary = data_db.get_enemy("boss_cavern_monarch")
+	var b20_unit := {"hp": 180, "max_hp": 400, "atk": 40, "def": 20, "speed": 12, "element": "earth", "resistances": {"wood": -0.15, "water": 0.15, "fire": 0.15, "earth": 0.45}, "shield": 0, "statuses": {}, "_def": b20_def}
+	var p2_hero20 := {"hp": 200, "max_hp": 200, "atk": 35, "def": 12, "speed": 10, "statuses": {}, "shield": 0}
+	var b20_p2: Dictionary = eng_v110.check_and_trigger_boss_phase2(b20_unit, p2_hero20)
+	_assert_true(bool(b20_p2.get("triggered", false)) and bool(b20_p2.get("element_shifted", false)), "20F 穹岩古王二階應觸發並轉換屬性")
+	_assert_eq(str(b20_unit["element"]), "fire", "20F 頭目二階應由土屬性轉換為火屬性")
+	_assert_eq(int(b20_unit["shield"]), 85, "20F 頭目二階應獲得 85 護盾")
+	_assert_true(int(b20_unit["def"]) > 20 and (p2_hero20["statuses"] as Dictionary).has("armor_break"), "20F 頭目二階應提升防禦並附加破甲")
+
+	# EnemyScaler 惡夢縮放驗證（數值提升 + 額外不重複詞綴）
+	var nm_scaler := EnemyScaler.new(data_db.combat_balance)
+	var nm_u := {"max_hp": 100, "hp": 100, "atk": 20, "def": 10, "speed": 10}
+	nm_scaler.apply_floor_scaling_and_affixes(nm_u, 10, "tower", "normal", 10101)
+	var base_hp_before: int = int(nm_u["max_hp"])
+	var base_af_cnt: int = (nm_u.get("floor_affixes", []) as Array).size()
+	nm_scaler.apply_nightmare_scaling(nm_u, 10, 10101)
+	_assert_true(bool(nm_u.get("is_nightmare", false)), "套用惡夢縮放後應標記 is_nightmare=true")
+	_assert_true(int(nm_u["max_hp"]) > int(round(float(base_hp_before) * 1.5)), "惡夢縮放後最大生命應顯著高於普通模式")
+	var nm_affixes: Array = nm_u.get("floor_affixes", [])
+	_assert_eq(nm_affixes.size(), base_af_cnt + 1, "惡夢主塔怪物應多 1 條不重複詞綴")
+	var seen_af_ids: Dictionary = {}
+	for af_v: Variant in nm_affixes:
+		var aid: String = str((af_v as Dictionary).get("id", ""))
+		_assert_true(not seen_af_ids.has(aid), "惡夢額外詞綴不可與原有詞綴重複: %s" % aid)
+		seen_af_ids[aid] = true
+
+	# 惡夢主塔 NG+ 狀態、獨立樓層紀錄、重置與舊存檔遷移
+	game_state.reset_new_game()
+	_assert_true(not game_state.is_tower_nightmare_unlocked(), "新遊戲尚未通關 20F 前不可解鎖惡夢主塔")
+	_assert_true(not game_state.set_tower_difficulty("nightmare"), "未解鎖前不可切換至惡夢主塔")
+	game_state.set_tower_floor(5)
+	game_state.mark_tower_flag(1, "defeated_enemies", "f1_e1")
+	_assert_true(game_state.unlock_tower_nightmare(), "首次通關 20F 應成功解鎖惡夢主塔")
+	_assert_true(not game_state.unlock_tower_nightmare(), "重複呼叫解鎖惡夢應回傳 false")
+	_assert_true(game_state.set_tower_difficulty("nightmare"), "解鎖後應可切換至惡夢主塔")
+	_assert_true(game_state.is_tower_nightmare(), "切換後 is_tower_nightmare() 應為 true")
+	_assert_eq(game_state.get_tower_unlocked_max_floor(), 1, "惡夢模式初始最高解鎖層應獨立由 1F 起算")
+	_assert_true(not (game_state.get_floor_delta(1).get("defeated_enemies", []) as Array).has("f1_e1"), "惡夢樓層進度應與普通主塔完全隔離")
+	game_state.set_tower_floor(6)
+	game_state.mark_tower_flag(1, "defeated_enemies", "nm_e1")
+	_assert_eq(game_state.get_tower_unlocked_max_floor(), 6, "惡夢模式爬層應更新 nightmare_unlocked_max_floor")
+	_assert_true(game_state.set_tower_difficulty("normal"), "應可隨時切回普通主塔")
+	_assert_eq(game_state.get_tower_unlocked_max_floor(), 5, "切回普通主塔後應保有原本 5F 解鎖進度")
+	_assert_true((game_state.get_floor_delta(1).get("defeated_enemies", []) as Array).has("f1_e1"), "切回普通主塔後應保留普通擊殺進度")
+	_assert_true(game_state.reset_nightmare_tower_run(), "應可重置惡夢主塔樓層進度")
+	_assert_true(game_state.is_tower_nightmare(), "重置惡夢後應維持於惡夢模式")
+	_assert_true(not (game_state.get_floor_delta(1).get("defeated_enemies", []) as Array).has("nm_e1"), "重置惡夢後 1F 惡夢怪物應全面重生")
+	_assert_eq(game_state.get_tower_unlocked_max_floor(), 6, "重置惡夢應保留已解鎖的惡夢傳送點層數")
+
+	game_state.from_save_dict({"schema_version": 1, "active_scene": "homeland", "player": {}, "homeland": {}, "tower": {"current_floor": 3, "unlocked_max_floor": 5, "difficulty": "nightmare"}, "realm": {"active": false}})
+	_assert_true(not game_state.is_tower_nightmare(), "舊存檔未解鎖惡夢時即使 difficulty 異常也應安全降回 normal")
+	_assert_true(game_state.tower.has("nightmare_floor_deltas") and game_state.tower.has("nightmare_unlocked_max_floor"), "舊存檔遷移後應補齊惡夢主塔欄位")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)
