@@ -11,7 +11,7 @@ const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
 const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
 const ElementInfusionRef = preload("res://scripts/core/element_infusion.gd")
 
-const APP_VERSION_TEXT := "v1.6.0-test"
+const APP_VERSION_TEXT := "v1.7.0-test"
 
 signal message_emitted(text: String)
 

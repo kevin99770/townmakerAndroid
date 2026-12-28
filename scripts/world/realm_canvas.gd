@@ -28,6 +28,7 @@ var enemy_visual_cells: Dictionary = {}
 var enemy_hop_height: float = 0.0
 var hover_cell := Vector2i(-1, -1)
 var hover_path: Array[Vector2i] = []
+var player_weapon_range: int = 1
 var walkability_checker: Callable
 var _ripples: Array[Dictionary] = []
 var _trail_points: Array[Dictionary] = []
@@ -673,23 +674,44 @@ func _draw_actor(entry: Dictionary, origin: Vector2, tw: float, th: float, font:
 				draw_string(font, body_pos + Vector2(-24, -52 * zoom), "勇者", HORIZONTAL_ALIGNMENT_CENTER, 48, fsz, Color(0.92, 0.98, 1.0))
 	else:
 		var e: Dictionary = entry["data"]
-		var emp_elem: String = str(e.get("empowered_element", e.get("element", "physical")))
+		var emp_list: Array = e.get("empowered_elements", [str(e.get("empowered_element", e.get("element", "physical")))])
+		if emp_list.is_empty():
+			emp_list = [str(e.get("empowered_element", e.get("element", "physical")))]
+		var emp_elem: String = str(emp_list[0])
+		var is_dual: bool = bool(e.get("is_dual_element", false)) and emp_list.size() >= 2
+		var sec_elem: String = str(emp_list[1]) if is_dual else ""
 		var r_tier: String = str(e.get("rarity_tier", "normal"))
 		var is_gold_boss: bool = (r_tier == "gold_boss")
 		var is_elite: bool = (r_tier == "elite")
 		var elem_col := Color(str(DataDB.get_element(emp_elem).get("color_hex", "#CCCCCC")))
+		var sec_col := Color(str(DataDB.get_element(sec_elem).get("color_hex", "#FFFFFF"))) if is_dual else elem_col
 		var pulse: float = 0.5 + 0.5 * sin(_anim_time * (4.2 if is_gold_boss else 2.8))
 
-		# 菁英／小黃王專屬發光光環底座
+		# 菁英／小黃王專屬發光光環底座（雙屬性再加第二屬性外環）
 		if is_gold_boss:
 			var g_ring := Color(1.0, 0.84, 0.18, 0.36 + 0.20 * pulse)
 			IsoGridRef.draw_diamond(self, base_pos, g_ring, Color(1.0, 0.94, 0.42, 0.98), tw * (0.86 + 0.06 * pulse), th * (0.86 + 0.06 * pulse))
-			IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0), Color(1.0, 0.72, 0.12, 0.85), tw * 0.66, th * 0.66)
+			IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0), sec_col if is_dual else Color(1.0, 0.72, 0.12, 0.85), tw * 0.68, th * 0.68)
 		elif is_elite:
 			var b_ring := Color(0.24, 0.66, 1.0, 0.32 + 0.16 * pulse)
 			IsoGridRef.draw_diamond(self, base_pos, b_ring, Color(0.58, 0.88, 1.0, 0.95), tw * 0.76, th * 0.76)
+			if is_dual:
+				IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0), sec_col, tw * 0.86, th * 0.86)
 		else:
 			IsoGridRef.draw_diamond(self, base_pos, Color(elem_col.r, elem_col.g, elem_col.b, 0.25), Color(elem_col.r, elem_col.g, elem_col.b, 0.75), tw * 0.56, th * 0.56)
+
+		# 遠程武器可直射目標提示環（dist 2..player_weapon_range 且無牆阻擋）
+		if player_weapon_range > 1:
+			var ec_arr_r: Array = e.get("cell", [-1, -1])
+			var ec_r := Vector2i(int(ec_arr_r[0]), int(ec_arr_r[1]))
+			var r_dist: int = IsoGridRef.manhattan(player_cell, ec_r)
+			if r_dist > 1 and r_dist <= player_weapon_range:
+				var tiles_r: Dictionary = floor_state.get("tiles", {})
+				var los_clear: bool = IsoGridRef.has_line_of_sight(player_cell, ec_r, func(c: Vector2i) -> bool:
+					return str(tiles_r.get("%d,%d" % [c.x, c.y], "wall")) == "wall"
+				)
+				if los_clear:
+					IsoGridRef.draw_diamond(self, base_pos, Color(0, 0, 0, 0), Color(1.0, 0.92, 0.35, 0.55 + 0.35 * pulse), tw * 0.96, th * 0.96)
 
 		var size_mult: float = 1.20 if is_gold_boss else (1.08 if is_elite else 1.0)
 		var e_pos: Vector2 = base_pos + Vector2(0.0, -enemy_hop_height * zoom)
@@ -713,10 +735,10 @@ func _draw_actor(entry: Dictionary, origin: Vector2, tw: float, th: float, font:
 			IsoGridRef.draw_iso_box(self, e_pos, 54.0 * zoom * size_mult, 27.0 * zoom * size_mult, 38.0 * zoom * size_mult, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
 
 		if font != null:
-			var el_zh: String = DataDB.get_element_display_name(emp_elem)
+			var el_zh: String = "%s/%s" % [DataDB.get_element_display_name(emp_elem), DataDB.get_element_display_name(sec_elem)] if is_dual else DataDB.get_element_display_name(emp_elem)
 			var tag_prefix: String = "★王 " if is_gold_boss else ("◆菁 " if is_elite else "")
 			var tag_col: Color = Color(1.0, 0.90, 0.28) if is_gold_boss else (Color(0.60, 0.90, 1.0) if is_elite else elem_col.lightened(0.35))
-			draw_string(font, e_pos + Vector2(-56, bar_y - 5.0), "%s[%s]%d" % [tag_prefix, el_zh, hp_cur], HORIZONTAL_ALIGNMENT_CENTER, 112, fsz, tag_col)
+			draw_string(font, e_pos + Vector2(-72, bar_y - 5.0), "%s[%s]%d" % [tag_prefix, el_zh, hp_cur], HORIZONTAL_ALIGNMENT_CENTER, 144, fsz, tag_col)
 			_draw_affix_badges(e.get("floor_affixes", []), e_pos + Vector2(0.0, bar_y - 22.0), font)
 
 

@@ -1,6 +1,6 @@
 {
-  "schema_version": 4,
-  "description": "隨機秘境（D3 式多層遞增）生成、程序地貌主題、多變地形結構、每層環境詞綴、地圖裝置詞條、菁英與小黃王、家園環境強化與逆向掉落規則",
+  "schema_version": 5,
+  "description": "隨機秘境（D3 式多層遞增）生成、程序地貌主題、多變地形結構、每層環境詞綴、地圖裝置詞條、菁英與小黃王、家園環境強化（線性無上限）、雙屬性混搭菁英、遠程反風箏與逆向掉落規則",
   "allow_mid_run_home_visit": false,
   "protect_equipped_gear_on_death": true,
   "map_device_max_active": 2,
@@ -95,11 +95,31 @@
     }
   },
   "environment_scaling": {
-    "enemy_hp_per_weight": 0.02,
-    "enemy_atk_per_weight": 0.015,
+    "enemy_hp_per_weight": 0.018,
+    "enemy_atk_per_weight": 0.012,
     "enemy_res_per_weight": 0.005,
     "rarity_bonus_per_weight": 0.01,
     "max_env_bonus_resistance": 0.5
+  },
+  "dual_element_rules": {
+    "elite_chance": 0.45,
+    "gold_boss_chance": 0.65,
+    "secondary_hp_bonus": 0.14,
+    "secondary_atk_bonus": 0.10,
+    "secondary_res_factor": 0.75,
+    "drop_bonus_mult": 1.35,
+    "rarity_bonus": 0.15,
+    "equip_drop_bonus": 0.10
+  },
+  "ranged_combat_rules": {
+    "default_melee_range": 1,
+    "alert_pursue_steps": 2,
+    "elite_pursue_steps": 2,
+    "counter_bolt_range": 3,
+    "counter_bolt_damage_mult": 0.75,
+    "counter_bolt_chance_normal_alerted": 0.35,
+    "counter_bolt_chance_elite": 0.60,
+    "counter_bolt_chance_gold_boss": 0.80
   },
   "floor_scaling": {
     "enemy_hp_per_floor": 0.18,

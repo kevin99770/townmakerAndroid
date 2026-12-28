@@ -224,13 +224,31 @@ func generate_floor(
 		)
 		instance["min_rarity"] = ""
 
+		var dual_cfg: Dictionary = realm_rules.get("dual_element_rules", {})
+		var active_env_elems: Array[String] = env_calc.pick_active_elements(env_snapshot)
+		var r_tier_now: String = ""
 		if i < gold_boss_count:
 			_apply_rarity_tier(instance, "gold_boss", 2, rng)
+			r_tier_now = "gold_boss"
 			c = _pick_far_cell(c, open_cells, start_cell, exit_cell)
 		elif guaranteed_elites_left > 0 or rng.randf() < elite_chance or (safe_floor >= 2 and i == gold_boss_count):
 			_apply_rarity_tier(instance, "elite", 1, rng)
+			r_tier_now = "elite"
 			if guaranteed_elites_left > 0:
 				guaranteed_elites_left -= 1
+
+		instance["bonus_rarity"] = 0.0
+		if active_env_elems.size() >= 2 and (r_tier_now == "elite" or r_tier_now == "gold_boss"):
+			var dual_ch: float = float(dual_cfg.get("gold_boss_chance", 0.65)) if r_tier_now == "gold_boss" else float(dual_cfg.get("elite_chance", 0.45))
+			if rng.randf() < dual_ch and env_calc.apply_secondary_element(instance, env_snapshot, rng):
+				instance["drop_mult"] = float(instance.get("drop_mult", 1.0)) * float(dual_cfg.get("drop_bonus_mult", 1.35))
+				instance["equip_chance"] = minf(1.0, float(instance.get("equip_chance", 0.35)) + float(dual_cfg.get("equip_drop_bonus", 0.10)))
+				instance["bonus_rarity"] = float(dual_cfg.get("rarity_bonus", 0.15))
+				var raw_n: String = str(instance.get("name_zh", ""))
+				if raw_n.begins_with("【黃王】"):
+					instance["name_zh"] = raw_n.replace("【黃王】", "【黃王・雙屬】")
+				elif raw_n.begins_with("【菁英】"):
+					instance["name_zh"] = raw_n.replace("【菁英】", "【菁英・雙屬】")
 
 		if not combat_balance.is_empty():
 			enemy_scaler.apply_floor_scaling_and_affixes(instance, safe_floor, "realm", str(instance.get("rarity_tier", "normal")), int(run_seed) + safe_floor * 503 + i * 71)
@@ -297,9 +315,12 @@ func generate_floor(
 
 	var total_rarity_bonus: float = env_calc.get_rarity_bonus(env_snapshot) + float(safe_floor - 1) * float(scale_cfg.get("rarity_bonus_per_floor", 0.12)) + float(floor_affix.get("rarity_bonus", 0.0)) + mod_rarity_bonus
 	var elite_cnt: int = 0
+	var dual_cnt: int = 0
 	for e: Dictionary in enemies:
 		if str(e.get("rarity_tier", "normal")) == "elite":
 			elite_cnt += 1
+		if bool(e.get("is_dual_element", false)):
+			dual_cnt += 1
 
 	return {
 		"seed": run_seed,
@@ -317,6 +338,7 @@ func generate_floor(
 		"events": events,
 		"elite_count": elite_cnt,
 		"gold_boss_count": gold_boss_count,
+		"dual_element_count": dual_cnt,
 		"rarity_bonus": total_rarity_bonus
 	}
 

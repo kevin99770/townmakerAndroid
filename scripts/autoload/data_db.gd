@@ -212,6 +212,26 @@ func get_skill_upgrade_config() -> Dictionary:
 	})
 
 
+func get_item_range(item_id: String) -> int:
+	var item_def: Dictionary = get_item(item_id)
+	return max(1, int(item_def.get("range", 1)))
+
+
+func get_skill_range(skill_id: String) -> int:
+	var sk_def: Dictionary = get_skill(skill_id)
+	if str(sk_def.get("target", "enemy")) == "self":
+		return 0
+	return max(1, int(sk_def.get("range", 1)))
+
+
+func get_dual_element_rules() -> Dictionary:
+	return realm_rules.get("dual_element_rules", {})
+
+
+func get_ranged_combat_rules() -> Dictionary:
+	return realm_rules.get("ranged_combat_rules", {})
+
+
 func get_rarity_def(rarity_id: String) -> Dictionary:
 	for r_var: Variant in affixes_data.get("rarities", []):
 		var r: Dictionary = r_var

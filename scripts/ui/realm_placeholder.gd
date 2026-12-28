@@ -329,8 +329,10 @@ func _build_ui() -> void:
 		var sk_lv: int = GameState.get_skill_level(sid)
 		var eff_sk: Dictionary = CombatEngineRef.get_effective_skill_stats(sk, sk_lv, DataDB.combat_balance)
 		var lv_tag: String = ("Lv.%d " % sk_lv) if sk_lv > 1 else ""
+		var sk_rng: int = DataDB.get_skill_range(sid)
+		var rng_tag: String = (" [射%d]" % sk_rng) if sk_rng > 1 else ""
 		var btn := Button.new()
-		btn.text = "%s%s%s (MP:%d)" % ["★" if is_eq else "", lv_tag, str(sk.get("name_zh", sid)), int(eff_sk["mp_cost"])]
+		btn.text = "%s%s%s%s (MP:%d)" % ["★" if is_eq else "", lv_tag, str(sk.get("name_zh", sid)), rng_tag, int(eff_sk["mp_cost"])]
 		btn.custom_minimum_size = Vector2(166, 54)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if is_eq:
@@ -396,9 +398,10 @@ func _on_dpad_dir(delta: Vector2i) -> void:
 func _on_dpad_center_action() -> void:
 	if is_animating:
 		return
-	var adj_idx: int = _find_adjacent_enemy_index(_get_player_cell())
-	if adj_idx >= 0:
-		_perform_turn_action({"type": "attack"}, floor_state["enemies"][adj_idx])
+	var w_rng: int = max(1, int(hero_unit.get("weapon_range", 1)))
+	var target_idx: int = _find_nearest_enemy_in_range(_get_player_cell(), w_rng)
+	if target_idx >= 0:
+		_perform_turn_action({"type": "attack"}, floor_state["enemies"][target_idx])
 	else:
 		_perform_turn_action({"type": "defend"}, null)
 
@@ -638,19 +641,38 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	if old_m != null:
 		old_m.queue_free()
 
-	var emp_elem: String = str(enemy.get("empowered_element", enemy.get("element", "wood")))
+	var emp_list: Array = enemy.get("empowered_elements", [str(enemy.get("empowered_element", enemy.get("element", "wood")))])
+	if emp_list.is_empty():
+		emp_list = [str(enemy.get("empowered_element", enemy.get("element", "wood")))]
+	var emp_elem: String = str(emp_list[0])
+	var is_dual: bool = bool(enemy.get("is_dual_element", false)) and emp_list.size() >= 2
+	var emp_names: PackedStringArray = []
+	var emp_set: Dictionary = {}
+	var weak_set: Dictionary = {}
+	var weak_names: PackedStringArray = []
+	for e_id_v: Variant in emp_list:
+		var eid: String = str(e_id_v)
+		emp_set[eid] = true
+		emp_names.append(DataDB.get_element_display_name(eid))
+		var e_def_i: Dictionary = DataDB.get_element(eid)
+		for w: Variant in e_def_i.get("weak_to", []):
+			var wid: String = str(w)
+			if not weak_set.has(wid):
+				weak_set[wid] = true
+				weak_names.append(DataDB.get_element_display_name(wid))
+
 	var r_tier: String = str(enemy.get("rarity_tier", "normal"))
 	var elem_def: Dictionary = DataDB.get_element(emp_elem)
 	var border_col: Color = Color(1.0, 0.85, 0.22) if r_tier == "gold_boss" else (Color(0.38, 0.78, 1.0) if r_tier == "elite" else Color(str(elem_def.get("color_hex", "#ECEFF1"))))
-	var weak_names: PackedStringArray = []
-	for w: Variant in elem_def.get("weak_to", []):
-		weak_names.append(DataDB.get_element_display_name(str(w)))
 
 	var elem_map: Dictionary = DataDB.realm_rules.get("reverse_drop", {}).get("element_material_map", {})
 	var drop_names: PackedStringArray = []
-	var excluded_mat: String = str(DataDB.get_item(str(elem_map.get(emp_elem, ""))).get("name_zh", DataDB.get_element_display_name(emp_elem) + "碎片"))
+	var excluded_mats: PackedStringArray = []
+	for e_id_v2: Variant in emp_list:
+		var ex_id: String = str(e_id_v2)
+		excluded_mats.append(str(DataDB.get_item(str(elem_map.get(ex_id, ""))).get("name_zh", DataDB.get_element_display_name(ex_id) + "碎片")))
 	for e_key: Variant in elem_map.keys():
-		if str(e_key) == emp_elem:
+		if emp_set.has(str(e_key)):
 			continue
 		drop_names.append(str(DataDB.get_item(str(elem_map[e_key])).get("name_zh", str(elem_map[e_key]))))
 
@@ -669,7 +691,7 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(580, 300)
+	card.custom_minimum_size = Vector2(580, 320)
 	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(border_col, 0.96, 26, 22))
 	center.add_child(card)
 
@@ -678,7 +700,7 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	card.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "[%s] %s" % [DataDB.get_element_display_name(emp_elem), str(enemy.get("name_zh", "秘境怪"))]
+	title.text = "[%s] %s" % ["/".join(emp_names), str(enemy.get("name_zh", "秘境怪"))]
 	title.add_theme_font_size_override("font_size", 26)
 	title.modulate = border_col.lightened(0.25)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -687,6 +709,7 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	var equip_pct: int = int(round(float(enemy.get("equip_chance", 0.35)) * 100.0))
 	var min_rar: String = str(enemy.get("min_rarity", ""))
 	var min_rar_note: String = ("（保底%s以上）" % DataDB.get_rarity_display_name(min_rar)) if not min_rar.is_empty() else ""
+	var dual_note: String = ("｜雙屬稀有 +%d%%" % int(round(float(enemy.get("bonus_rarity", 0.0)) * 100.0))) if is_dual else ""
 	var af_str: String = EnemyScalerRef.format_enemy_affixes(enemy)
 	var e_base_c: float = float(enemy.get("base_crit_chance", 0.05)) * 100.0
 	var e_inc_c: float = float(enemy.get("crit_chance_increased_ratio", 0.0)) * 100.0
@@ -697,13 +720,13 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 19)
-	body.text = "HP：%d / %d　｜　攻：%d　｜　防：%d　｜　速：%d\n暴率：%s%s\n層數詞綴：%s\n弱點屬性：%s（克制 ×1.35）\n掉落倍率：×%.2f｜掉裝率：%d%%%s\n\n【逆向掉落提示】\n✖ 排除掉落：%s\n✔ 可能掉落：%s" % [
+	body.text = "HP：%d / %d　｜　攻：%d　｜　防：%d　｜　速：%d\n暴率：%s%s\n層數詞綴：%s\n弱點屬性：%s（克制 ×1.35）\n掉落倍率：×%.2f｜掉裝率：%d%%%s%s\n\n【逆向掉落提示】\n✖ 排除掉落：%s\n✔ 可能掉落：%s" % [
 		int(enemy.get("hp", 0)), int(enemy.get("max_hp", 1)),
 		int(enemy.get("atk", 10)), int(enemy.get("def", 4)), int(enemy.get("speed", 10)),
 		crit_line, dmg_line, af_str,
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
-		float(enemy.get("drop_mult", 1.0)), equip_pct, min_rar_note,
-		excluded_mat,
+		float(enemy.get("drop_mult", 1.0)), equip_pct, min_rar_note, dual_note,
+		"、".join(excluded_mats),
 		"、".join(drop_names)
 	]
 	vbox.add_child(body)
@@ -1068,14 +1091,19 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 	var player_cell: Vector2i = _get_player_cell()
 	var enemy_idx: int = _find_alive_enemy_index(cell)
 	if enemy_idx >= 0:
-		if IsoGridRef.manhattan(player_cell, cell) == 1:
-			canvas.add_tap_ripple(cell, Color(1.0, 0.56, 0.25))
+		var dist_e: int = IsoGridRef.manhattan(player_cell, cell)
+		var w_rng: int = max(1, int(hero_unit.get("weapon_range", 1)))
+		if dist_e == 1 or (dist_e <= w_rng and _has_realm_los(player_cell, cell)):
+			canvas.add_tap_ripple(cell, Color(1.0, 0.82, 0.28) if dist_e > 1 else Color(1.0, 0.56, 0.25))
 			_perform_turn_action({"type": "attack"}, floor_state["enemies"][enemy_idx])
 		else:
 			canvas.add_tap_ripple(cell, Color(0.62, 0.85, 1.0))
 			AudioManager.play("tap")
 			_open_enemy_inspect_modal(floor_state["enemies"][enemy_idx])
-			status_label.text = "已開啟怪物情資：移動至相鄰格或用方向鍵即可開戰！"
+			if dist_e <= w_rng:
+				status_label.text = "視線被牆壁阻擋！請調整站位或靠近後攻擊。"
+			else:
+				status_label.text = "已開啟怪物情資（距離 %d 格｜武器射程 %d 格）。" % [dist_e, w_rng]
 		return
 
 	var clicked_tile: String = str(floor_state.get("tiles", {}).get("%d,%d" % [cell.x, cell.y], "wall"))
@@ -1197,12 +1225,13 @@ func _cast_quick_skill(skill_id: String) -> void:
 	if str(sk.get("target", "enemy")) == "self":
 		_perform_turn_action({"type": "skill", "skill_id": skill_id}, null)
 		return
-	var adj_idx: int = _find_adjacent_enemy_index(_get_player_cell())
-	if adj_idx < 0:
+	var sk_rng: int = DataDB.get_skill_range(skill_id)
+	var target_idx: int = _find_nearest_enemy_in_range(_get_player_cell(), sk_rng)
+	if target_idx < 0:
 		AudioManager.play("error")
-		status_label.text = "周圍 1 格內沒有怪物！"
+		status_label.text = "射程 %d 格內沒有可視怪物！" % sk_rng
 		return
-	_perform_turn_action({"type": "skill", "skill_id": skill_id}, floor_state["enemies"][adj_idx])
+	_perform_turn_action({"type": "skill", "skill_id": skill_id}, floor_state["enemies"][target_idx])
 
 
 func _drink_potion(item_id: String) -> void:
@@ -1221,8 +1250,8 @@ func _compute_env_total() -> int:
 	return total
 
 
-func _roll_equipment_rarity_with_floor(min_rarity: String) -> String:
-	var rarity_bonus: float = float(floor_state.get("rarity_bonus", 0.0))
+func _roll_equipment_rarity_with_floor(min_rarity: String, extra_rarity_bonus: float = 0.0) -> String:
+	var rarity_bonus: float = float(floor_state.get("rarity_bonus", 0.0)) + extra_rarity_bonus
 	var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
 	var rolled_id: String = str(loot_gen.roll_rarity(rarity_bonus, rng).get("id", "common"))
 	var order := ["common", "magic", "rare", "unique"]
@@ -1267,10 +1296,18 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		var e: Dictionary = target_enemy
 		var ec_arr: Array = e.get("cell", [0, 0])
 		var ec := Vector2i(int(ec_arr[0]), int(ec_arr[1]))
+		var hit_dist: int = IsoGridRef.manhattan(_get_player_cell(), ec)
+		if hit_dist >= 2:
+			e["alerted"] = true
+		var emp_list: Array = e.get("empowered_elements", [str(e.get("empowered_element", e.get("element", "physical")))])
+		var emp_tag_parts: PackedStringArray = []
+		for el_v: Variant in emp_list:
+			emp_tag_parts.append(DataDB.get_element_display_name(str(el_v)))
+		var emp_tag: String = "/".join(emp_tag_parts)
 		if bool(res.get("dodged", false)):
 			AudioManager.play("step")
 			_spawn_cell_popup(ec, "閃避!", Color(0.75, 0.96, 1.0), 25)
-			msg = "[%s]%s 閃避了你的攻擊！" % [DataDB.get_element_display_name(str(e.get("empowered_element", "physical"))), str(e.get("name_zh", ""))]
+			msg = "[%s]%s 閃避了你的攻擊！" % [emp_tag, str(e.get("name_zh", ""))]
 		else:
 			var dmg_info: Dictionary = res.get("damage", {})
 			var dmg_amt: int = int(dmg_info.get("final_damage", 0))
@@ -1281,8 +1318,9 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
 				vfx_layer.spawn_hit_effect(e_px, fx_elem, is_crit, 0.96 if is_crit else 0.74)
 			var bonus_tag: String = " 追擊!" if res.has("bonus_vs_status_triggered") else ""
+			var ranged_tag: String = " 遠射" if hit_dist >= 2 else ""
 			_spawn_cell_popup(ec, ("暴擊 -%d!%s" % [dmg_amt, bonus_tag]) if is_crit else ("-%d%s" % [dmg_amt, bonus_tag]), Color(1.0, 0.88, 0.30) if is_crit else Color(1.0, 0.95, 0.82), 27 if is_crit else 23)
-			msg = "對[%s]%s%s 造成 %d 傷害！" % [DataDB.get_element_display_name(str(e.get("empowered_element", "physical"))), str(e.get("name_zh", "")), bonus_tag, dmg_amt]
+			msg = "%s對[%s]%s%s 造成 %d 傷害！" % [ranged_tag, emp_tag, str(e.get("name_zh", "")), bonus_tag, dmg_amt]
 			if int(res.get("lifesteal_healed", 0)) > 0:
 				var ls_tag: String = "物吸" if str(res.get("lifesteal_type", "physical")) == "physical" else "元吸"
 				_spawn_cell_popup(_get_player_cell(), "%s +%d" % [ls_tag, int(res["lifesteal_healed"])], Color(0.98, 0.48, 0.62), 20)
@@ -1298,18 +1336,18 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 					return
 			e["alive"] = false
 			var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
-			var emp_elem: String = str(e.get("empowered_element", e.get("element", "wood")))
 			var drop_mult: float = float(e.get("drop_mult", 1.0))
-			var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops(e_def, emp_elem, rng, drop_mult)
+			var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops_multi(e_def, emp_list, rng, drop_mult)
 			for mid: String in drops.keys():
 				GameState.add_realm_pending_material(mid, int(drops[mid]))
 			var loot_note := ""
 			var eq_chance: float = float(e.get("equip_chance", 0.35))
 			if rng.randf() < eq_chance:
 				var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
-				var force_rar: String = _roll_equipment_rarity_with_floor(str(e.get("min_rarity", "")))
+				var extra_rar: float = float(e.get("bonus_rarity", 0.0))
+				var force_rar: String = _roll_equipment_rarity_with_floor(str(e.get("min_rarity", "")), extra_rar)
 				var drop_ilvl: int = max(1, int(GameState.realm.get("floor_index", 1)) + (1 if is_gold_boss else 0))
-				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)), rng, force_rar, drop_ilvl)
+				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)) + extra_rar, rng, force_rar, drop_ilvl)
 				GameState.add_realm_pending_equipment(rolled_eq)
 				var r_zh: String = DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common")))
 				loot_note = "＋[Lv.%d %s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", ""))]
@@ -1382,6 +1420,11 @@ func _advance_enemies_turn_animated() -> void:
 	var gs: Array = floor_state.get("grid_size", [11, 11])
 	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
 	var move_anims: Array[Dictionary] = []
+	var ranged_cfg: Dictionary = DataDB.get_ranged_combat_rules()
+	var alert_steps: int = max(1, int(ranged_cfg.get("alert_pursue_steps", 2)))
+	var elite_steps: int = max(1, int(ranged_cfg.get("elite_pursue_steps", 2)))
+	var bolt_range: int = max(2, int(ranged_cfg.get("counter_bolt_range", 3)))
+	var bolt_mult: float = float(ranged_cfg.get("counter_bolt_damage_mult", 0.75))
 
 	for e_var: Variant in floor_state.get("enemies", []):
 		var e: Dictionary = e_var
@@ -1390,6 +1433,8 @@ func _advance_enemies_turn_animated() -> void:
 		var ec_arr: Array = e.get("cell", [0, 0])
 		var e_cell := Vector2i(int(ec_arr[0]), int(ec_arr[1]))
 		var dist: int = IsoGridRef.manhattan(e_cell, player_cell)
+		var r_tier: String = str(e.get("rarity_tier", "normal"))
+		var is_alerted: bool = bool(e.get("alerted", false))
 		if dist == 1:
 			var eres: Dictionary = engine.execute_action(e, hero_unit, {"type": "attack"}, "realm")
 			if bool(eres.get("dodged", false)):
@@ -1406,22 +1451,71 @@ func _advance_enemies_turn_animated() -> void:
 				AudioManager.play("hit")
 				_spawn_cell_popup(player_cell, "-%d" % dmg_taken, Color(1.0, 0.45, 0.42))
 				status_label.text += " ｜受反擊 -%d HP" % dmg_taken
-		elif dist <= 4:
-			for n: Vector2i in IsoGridRef.get_neighbors4(e_cell):
-				if not IsoGridRef.is_in_bounds(n, grid_size):
-					continue
-				if str(floor_state.get("tiles", {}).get("%d,%d" % [n.x, n.y], "wall")) != "floor":
-					continue
-				if n == player_cell or _find_alive_enemy_index(n) >= 0:
-					continue
-				if IsoGridRef.manhattan(n, player_cell) < dist:
+		elif dist <= 6:
+			# 反風箏：被遠射警戒、菁英或小黃王在射程內且視線無阻時，有機會以元素反擊彈回擊
+			var can_bolt: bool = (dist <= bolt_range) and _has_realm_los(e_cell, player_cell) and (is_alerted or r_tier == "elite" or r_tier == "gold_boss")
+			var bolt_chance: float = 0.0
+			if can_bolt:
+				bolt_chance = float(ranged_cfg.get("counter_bolt_chance_gold_boss", 0.80)) if r_tier == "gold_boss" else (float(ranged_cfg.get("counter_bolt_chance_elite", 0.60)) if r_tier == "elite" else float(ranged_cfg.get("counter_bolt_chance_normal_alerted", 0.35)))
+			if can_bolt and rng.randf() < bolt_chance:
+				if rng.randf() < float(hero_unit.get("dodge_chance", 0.0)):
+					AudioManager.play("step")
+					_spawn_cell_popup(player_cell, "閃避!", Color(0.75, 0.96, 1.0), 22)
+					status_label.text += " ｜閃避遠距反擊!"
+				else:
+					var bolt_elem: String = str(e.get("empowered_element", e.get("element", "fire")))
+					var b_calc: Dictionary = engine.calculate_damage(e, hero_unit, bolt_elem, bolt_mult, false, bool(hero_unit.get("is_guarding", false)))
+					var raw_dmg: int = max(1, int(b_calc.get("final_damage", 1)))
+					var cur_shield: int = int(hero_unit.get("shield", 0))
+					var absorbed: int = min(cur_shield, raw_dmg)
+					hero_unit["shield"] = cur_shield - absorbed
+					var hp_dmg: int = raw_dmg - absorbed
+					hero_unit["hp"] = max(0, int(hero_unit.get("hp", 0)) - hp_dmg)
+					AudioManager.play("hit")
+					if DisplayServer.get_name() != "headless" and vfx_layer != null:
+						var h_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(player_cell.x), float(player_cell.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+						vfx_layer.spawn_hit_effect(h_px, bolt_elem, false, 0.72)
+					_spawn_cell_popup(player_cell, "反擊 -%d" % hp_dmg, Color(1.0, 0.56, 0.32), 21)
+					status_label.text += " ｜遭[%s]遠距反擊 -%d" % [DataDB.get_element_display_name(bolt_elem), hp_dmg]
+					if int(hero_unit.get("hp", 0)) <= 0:
+						is_animating = false
+						AudioManager.play("defeat")
+						SceneRouter.exit_realm("death")
+						return
+			else:
+				# 追擊步數：警戒中／菁英／小黃王可急行 2 格追擊（停於相鄰 1 格），一般未警戒怪維持 1 格
+				var max_steps: int = elite_steps if (r_tier == "elite" or r_tier == "gold_boss") else (alert_steps if is_alerted else 1)
+				var from_vec := Vector2(float(e_cell.x), float(e_cell.y))
+				var cur_cell: Vector2i = e_cell
+				var cur_dist: int = dist
+				var moved_any: bool = false
+				for _st in range(max_steps):
+					if cur_dist <= 1:
+						break
+					var stepped: bool = false
+					for n: Vector2i in IsoGridRef.get_neighbors4(cur_cell):
+						if not IsoGridRef.is_in_bounds(n, grid_size):
+							continue
+						if str(floor_state.get("tiles", {}).get("%d,%d" % [n.x, n.y], "wall")) != "floor":
+							continue
+						if n == player_cell or _find_alive_enemy_index(n) >= 0:
+							continue
+						var nd: int = IsoGridRef.manhattan(n, player_cell)
+						if nd < cur_dist:
+							e["cell"] = [n.x, n.y]
+							cur_cell = n
+							cur_dist = nd
+							stepped = true
+							moved_any = true
+							break
+					if not stepped:
+						break
+				if moved_any:
 					move_anims.append({
 						"id": str(e.get("instance_id", "")),
-						"from": Vector2(float(e_cell.x), float(e_cell.y)),
-						"to": Vector2(float(n.x), float(n.y))
+						"from": from_vec,
+						"to": Vector2(float(cur_cell.x), float(cur_cell.y))
 					})
-					e["cell"] = [n.x, n.y]
-					break
 
 	# 環境詞綴週期效果（例：灼熱地熱 scorching_ground 每 3 回合場上全員微幅灼傷）
 	floor_turn_count += 1
@@ -1457,6 +1551,13 @@ func _advance_enemies_turn_animated() -> void:
 	SaveManager.save_game()
 
 
+func _has_realm_los(from_cell: Vector2i, to_cell: Vector2i) -> bool:
+	var tiles_d: Dictionary = floor_state.get("tiles", {})
+	return IsoGridRef.has_line_of_sight(from_cell, to_cell, func(c: Vector2i) -> bool:
+		return str(tiles_d.get("%d,%d" % [c.x, c.y], "wall")) == "wall"
+	)
+
+
 func _find_alive_enemy_index(cell: Vector2i) -> int:
 	var enemies: Array = floor_state.get("enemies", [])
 	for i in range(enemies.size()):
@@ -1477,7 +1578,28 @@ func _find_adjacent_enemy_index(cell: Vector2i) -> int:
 	return -1
 
 
+func _find_nearest_enemy_in_range(cell: Vector2i, max_range: int) -> int:
+	var safe_range: int = max(1, max_range)
+	var enemies: Array = floor_state.get("enemies", [])
+	var best_idx: int = -1
+	var best_dist: int = 999
+	for i in range(enemies.size()):
+		var e: Dictionary = enemies[i]
+		if not bool(e.get("alive", true)):
+			continue
+		var ec_arr: Array = e.get("cell", [-1, -1])
+		var ec := Vector2i(int(ec_arr[0]), int(ec_arr[1]))
+		var d: int = IsoGridRef.manhattan(cell, ec)
+		if d > safe_range or d >= best_dist:
+			continue
+		if d == 1 or _has_realm_los(cell, ec):
+			best_dist = d
+			best_idx = i
+	return best_idx
+
+
 func _refresh() -> void:
+	canvas.player_weapon_range = max(1, int(hero_unit.get("weapon_range", 1)))
 	canvas.walkability_checker = func(p: Vector2i) -> bool: return _is_realm_cell_walkable(p)
 	canvas.set_state(floor_state, _get_player_cell(), not is_animating)
 
@@ -1495,10 +1617,13 @@ func _refresh() -> void:
 	var alive_count: int = 0
 	var alive_elite: int = 0
 	var alive_gold: int = 0
+	var alive_dual: int = 0
 	for e_var: Variant in floor_state.get("enemies", []):
 		var ed: Dictionary = e_var
 		if bool(ed.get("alive", true)):
 			alive_count += 1
+			if bool(ed.get("is_dual_element", false)):
+				alive_dual += 1
 			var rt: String = str(ed.get("rarity_tier", "normal"))
 			if rt == "gold_boss":
 				alive_gold += 1
@@ -1510,8 +1635,11 @@ func _refresh() -> void:
 	_update_bar(mp_bar, int(hero_unit.get("mp", 0)), int(hero_unit.get("max_mp", 50)), "MP")
 	_update_bar(exp_bar, int(GameState.player.get("exp", 0)), GameState.get_exp_to_next_level(lv), "Lv.%d EXP" % lv)
 
+	var w_rng_cur: int = max(1, int(hero_unit.get("weapon_range", 1)))
 	if dpad != null:
-		dpad.set_center_label("⚔" if _find_adjacent_enemy_index(_get_player_cell()) >= 0 else "盾")
+		var has_adj: bool = _find_adjacent_enemy_index(_get_player_cell()) >= 0
+		var has_rng: bool = (not has_adj) and w_rng_cur > 1 and _find_nearest_enemy_in_range(_get_player_cell(), w_rng_cur) >= 0
+		dpad.set_center_label("⚔" if has_adj else ("◎射" if has_rng else "盾"))
 
 	var active_mod_names: String = RealmMapDeviceRef.format_mod_names(DataDB.realm_rules, GameState.realm.get("map_device_mods", []))
 	var ev_left: int = 0
@@ -1520,13 +1648,14 @@ func _refresh() -> void:
 			ev_left += 1
 	var rb_cnt: int = (GameState.realm.get("run_buffs", {}) as Dictionary).size()
 	var rb_note: String = ("｜奇遇增益×%d" % rb_cnt) if rb_cnt > 0 else ""
+	var dual_tag: String = ("/雙%d" % alive_dual) if alive_dual > 0 else ""
 	var af_line: String = ("詞綴：%s\n" % str(af.get("desc", ""))) if not af.is_empty() else "詞綴：無特殊環境效果\n"
 	info_label.text = (
-		"護盾：%d｜暴 %.0f%%｜閃 %.0f%%\n"
+		"護盾：%d｜暴 %.0f%%｜閃 %.0f%%｜射 %d格\n"
 		+ "回血 +%d｜物吸 %.0f%%｜元吸 %.0f%%\n"
 		+ "%s"
 		+ "裝置：%s%s\n"
-		+ "稀有 +%.0f%%｜怪 %d (★%d/◆%d)｜奇遇 %d\n"
+		+ "稀有 +%.0f%%｜怪 %d (★%d/◆%d%s)｜奇遇 %d\n"
 		+ "環境：木%d 水%d 火%d 土%d\n"
 		+ "藥水：HP %d/%d｜MP %d/%d\n\n"
 		+ "【累積臨時背包】\n"
@@ -1538,13 +1667,14 @@ func _refresh() -> void:
 		int(hero_unit.get("shield", 0)),
 		float(hero_unit.get("total_crit_chance", 0.05)) * 100.0,
 		float(hero_unit.get("dodge_chance", 0.0)) * 100.0,
+		w_rng_cur,
 		int(hero_unit.get("hp_regen_per_turn", 0)),
 		float(hero_unit.get("physical_lifesteal", 0.0)) * 100.0,
 		float(hero_unit.get("elemental_lifesteal", 0.0)) * 100.0,
 		af_line,
 		active_mod_names, rb_note,
 		float(floor_state.get("rarity_bonus", 0.0)) * 100.0,
-		alive_count, alive_gold, alive_elite, ev_left,
+		alive_count, alive_gold, alive_elite, dual_tag, ev_left,
 		int(snap.get("wood", 0)), int(snap.get("water", 0)),
 		int(snap.get("fire", 0)), int(snap.get("earth", 0)),
 		int(cons.get("hp_potion_small", 0)), int(cons.get("hp_potion_large", 0)),

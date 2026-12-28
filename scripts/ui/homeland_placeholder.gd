@@ -640,6 +640,22 @@ func _open_realm_preview_modal() -> void:
 	t_lbl.modulate = Color(1.0, 0.90, 0.52)
 	vbox.add_child(t_lbl)
 
+	var active_cnt: int = 0
+	for ek4: String in ["wood", "water", "fire", "earth"]:
+		if int(weights.get(ek4, 0)) > 0:
+			active_cnt += 1
+	var dual_rules: Dictionary = DataDB.get_dual_element_rules()
+	var dual_note: String = ""
+	if active_cnt >= 2:
+		dual_note = "\n\n【混搭雙屬性菁英】\n偵測到 %d 種環境權重 → 菁英 %d%%／小黃王 %d%% 機率強化雙屬性（同時排除 2 種碎片，掉落 ×%.2f、掉裝 +%d%%、稀有 +%d%%）！" % [
+			active_cnt,
+			int(round(float(dual_rules.get("elite_chance", 0.45)) * 100.0)),
+			int(round(float(dual_rules.get("gold_boss_chance", 0.65)) * 100.0)),
+			float(dual_rules.get("drop_bonus_mult", 1.35)),
+			int(round(float(dual_rules.get("equip_drop_bonus", 0.10)) * 100.0)),
+			int(round(float(dual_rules.get("rarity_bonus", 0.15)) * 100.0))
+		]
+
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 19)
@@ -649,14 +665,15 @@ func _open_realm_preview_modal() -> void:
 		+ "主要威脅：【%s】強化怪（建議攜帶【%s】屬性克制技能：%s）\n\n"
 		+ "【逆向掉落提示】\n"
 		+ "打強化【%s】怪 → ✖ 排除掉落 %s　｜　✔ 平均掉落 %s\n"
-		+ "（想刷火靈碎片，建議家園多放木／水／土設施！）"
+		+ "（想刷火靈碎片，建議家園多放木／水／土設施！）%s"
 	) % [
 		int(weights.get("wood", 0)), int(weights.get("water", 0)), int(weights.get("fire", 0)), int(weights.get("earth", 0)),
 		rar_bonus,
 		"、".join(prob_parts),
 		dom_zh, counter_zh,
 		"已配備 ✓" if has_counter_skill else "尚未配備！建議去天賦石碑調整",
-		dom_zh, excluded_zh, "、".join(drop_names)
+		dom_zh, excluded_zh, "、".join(drop_names),
+		dual_note
 	]
 	vbox.add_child(body)
 

@@ -684,7 +684,7 @@ func _run_all() -> void:
 	_assert_eq((game_state.player["inventory_equipment"] as Array).size(), 1, "單件分解後應只剩 1 件橘劍")
 
 	# 17. v1.4.0 戰鬥儲物共用格狀工具、地圖裝置詞條、秘境事件房生成與結算、舊存檔遷移
-	_assert_eq(int(data_db.realm_rules.get("schema_version", 0)), 4, "realm_rules.json schema_version 應升級為 4")
+	_assert_true(int(data_db.realm_rules.get("schema_version", 0)) >= 4, "realm_rules.json schema_version 應至少為 4")
 	_assert_eq((data_db.get_all_realm_events() as Array).size(), 5, "realm_events.json 應定義 5 種奇遇事件房")
 	var eq_ui_scr := load("res://scripts/ui/equipment_grid_ui.gd") as GDScript
 	_assert_true(eq_ui_scr != null, "EquipmentGridUI 共用腳本應可載入")
@@ -879,6 +879,87 @@ func _run_all() -> void:
 	var pros_max: Dictionary = game_state.compute_homeland_prosperity()
 	_assert_true(int(pros_max["score"]) >= 500, "擺放足夠噴泉後繁榮度應可達 500 以上")
 	_assert_eq(str(pros_max["rank_zh"]), "奇蹟領地", "繁榮度達 500 稱號應對齊 cosmetics.json 為奇蹟領地")
+
+	# ─── v1.7.0 家園線性係數、雙屬性混搭菁英、逆向雙排除與秘境遠程射程驗證 ───
+	_assert_eq(int(data_db.realm_rules.get("schema_version", 0)), 5, "realm_rules.json schema_version 應為 5")
+	var env_sc: Dictionary = data_db.realm_rules.get("environment_scaling", {})
+	_assert_true(absf(float(env_sc.get("enemy_hp_per_weight", 0.0)) - 0.018) < 0.0001, "環境 HP 線性係數應微調為 0.018")
+	_assert_true(absf(float(env_sc.get("enemy_atk_per_weight", 0.0)) - 0.012) < 0.0001, "環境 ATK 線性係數應微調為 0.012")
+	_assert_true(data_db.get_dual_element_rules().has("gold_boss_chance"), "realm_rules 應含 dual_element_rules")
+	_assert_true(data_db.get_ranged_combat_rules().has("counter_bolt_damage_mult"), "realm_rules 應含 ranged_combat_rules")
+
+	var EnvCalcRefV17: Variant = preload("res://scripts/core/environment_calc.gd")
+	var DropResRefV17: Variant = preload("res://scripts/core/drop_resolver.gd")
+	var RealmGenRefV17: Variant = preload("res://scripts/core/realm_generator.gd")
+	var IsoGridRefV17: Variant = preload("res://scripts/world/iso_grid.gd")
+
+	var env_c17: Variant = EnvCalcRefV17.new(data_db.realm_rules)
+	var dr_17: Variant = DropResRefV17.new(data_db.realm_rules)
+	var rng_17 := RandomNumberGenerator.new()
+	rng_17.seed = 17001
+	var sample_e17: Dictionary = data_db.get_enemy("fire_imp")
+	var single_inst: Dictionary = env_c17.empower_enemy(sample_e17, {"fire": 20}, rng_17)
+	_assert_true(not bool(env_c17.apply_secondary_element(single_inst, {"fire": 20}, rng_17)), "單一元素權重時不可賦予第二屬性")
+	var mixed_w := {"fire": 20, "water": 20}
+	var dual_inst: Dictionary = env_c17.empower_enemy(sample_e17, mixed_w, rng_17)
+	var hp_before_dual: int = int(dual_inst["max_hp"])
+	var atk_before_dual: int = int(dual_inst["atk"])
+	var got_sec: bool = bool(env_c17.apply_secondary_element(dual_inst, mixed_w, rng_17))
+	_assert_true(got_sec, "雙元素權重混搭時應成功賦予第二強化屬性")
+	_assert_true(bool(dual_inst.get("is_dual_element", false)), "is_dual_element 應為 true")
+	_assert_eq((dual_inst.get("empowered_elements", []) as Array).size(), 2, "雙屬怪 empowered_elements 應有 2 個元素")
+	_assert_true(str(dual_inst["empowered_elements"][0]) != str(dual_inst["empowered_elements"][1]), "雙屬怪兩屬性必須不重複")
+	_assert_true(int(dual_inst["max_hp"]) > hp_before_dual and int(dual_inst["atk"]) > atk_before_dual, "雙屬加成應提高 HP 與 ATK")
+
+	var allowed_dual: Array[String] = dr_17.get_allowed_drop_elements_multi(["fire", "water"])
+	_assert_eq(allowed_dual.size(), 2, "排除火／水後應僅剩 2 種可掉落元素")
+	var saw_wood := false
+	var saw_earth := false
+	var saw_excluded := false
+	for _r in range(200):
+		var d17: Dictionary = dr_17.resolve_realm_enemy_drops_multi(sample_e17, ["fire", "water"], rng_17, 1.35)
+		if d17.has("fire_shard") or d17.has("water_shard"):
+			saw_excluded = true
+		if d17.has("wood_shard"):
+			saw_wood = true
+		if d17.has("earth_shard"):
+			saw_earth = true
+	_assert_true(not saw_excluded, "雙屬火／水逆向掉落 200 次不可出現任何火／水靈碎片")
+	_assert_true(saw_wood and saw_earth, "雙屬火／水逆向掉落應可掉木靈與土靈碎片")
+
+	var rg_17: Variant = RealmGenRefV17.new(data_db.realm_rules, data_db.enemies_by_id, data_db.combat_balance)
+	var found_dual_floor := false
+	var checked_dual_bonus := false
+	for sd in range(10, 26):
+		var fl17: Dictionary = rg_17.generate_floor(sd * 97, 3, mixed_w)
+		if int(fl17.get("dual_element_count", 0)) > 0:
+			found_dual_floor = true
+			for e_d17_v: Variant in fl17.get("enemies", []):
+				var e_d17: Dictionary = e_d17_v
+				if bool(e_d17.get("is_dual_element", false)):
+					if float(e_d17.get("bonus_rarity", 0.0)) >= 0.14 and str(e_d17.get("name_zh", "")).contains("雙屬"):
+						checked_dual_bonus = true
+					break
+			if checked_dual_bonus:
+				break
+	_assert_true(found_dual_floor and checked_dual_bonus, "混搭家園生成秘境 3F 時應出現帶雙屬標籤與 bonus_rarity 的菁英／小黃王")
+
+	# 視線阻擋（LoS）與武器／技能射程驗證
+	var los_tiles := {"1,1": "floor", "2,1": "chasm", "3,1": "floor", "2,2": "wall", "3,2": "floor"}
+	_assert_true(bool(IsoGridRefV17.has_line_of_sight(Vector2i(1, 1), Vector2i(3, 1), func(c: Vector2i) -> bool: return str(los_tiles.get("%d,%d" % [c.x, c.y], "wall")) == "wall")), "深淵 chasm 不可阻擋遠程視線")
+	_assert_true(not bool(IsoGridRefV17.has_line_of_sight(Vector2i(1, 2), Vector2i(3, 2), func(c: Vector2i) -> bool: return str(los_tiles.get("%d,%d" % [c.x, c.y], "wall")) == "wall")), "牆壁 wall 應阻擋遠程視線")
+	_assert_eq(data_db.get_item_range("hunter_longbow"), 3, "獵影長弓射程應為 3")
+	_assert_eq(data_db.get_item_range("arcane_staff"), 2, "奧術法杖射程應為 2")
+	_assert_eq(data_db.get_item_range("starter_sword"), 1, "鐵製短劍射程應為 1")
+	_assert_eq(data_db.get_skill_range("frost_wave"), 2, "寒潮湧動射程應為 2")
+	_assert_eq(data_db.get_skill_range("thorn_dart"), 3, "毒藤刺射程應為 3")
+	_assert_eq(data_db.get_skill_range("solar_burst"), 2, "烈陽爆裂射程應為 2")
+	_assert_eq(data_db.get_skill_range("glacier_lance"), 3, "冰晶貫刺射程應為 3")
+	_assert_eq(data_db.get_skill_range("ember_slash"), 1, "餘燼斬射程應為 1")
+	_assert_eq(data_db.get_skill_range("emerald_bloom"), 0, "自身治療技射程應為 0")
+	game_state.reset_new_game()
+	game_state.player["equipment"]["weapon"] = {"item_id": "hunter_longbow", "rarity": "common", "item_level": 1, "affixes": []}
+	_assert_eq(int(game_state.build_player_combat_unit().get("weapon_range", 0)), 3, "裝備獵影長弓後戰鬥單位 weapon_range 應為 3")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

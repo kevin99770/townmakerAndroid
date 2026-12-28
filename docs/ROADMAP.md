@@ -64,6 +64,8 @@
 - [x] ✅ 完成 v1.4.0 戰鬥儲物格狀檢視、地圖裝置詞條與秘境事件房：抽離共用 `EquipmentGridUI` 統一主塔／秘境儲物空間為方格＋右側詳情卡；新增 `RealmMapDevice` 與 6 種可選地圖裝置詞條（最多啟用 2 項）；新增 `data/realm_events.json` 5 種程序事件房（`run_buffs` 單局有效；全 6 套無頭測試共 1,157 項檢查通過）
 - [x] ✅ 完成 v1.5.0 PoE 式 `T1～T5` 詞綴階級區間與儲物空間閉包洩漏修復：`data/affixes.json`（`schema_version: 3`）新增 `affix_tiers`、`LootGenerator` 依 `item_level` 解鎖階級與區間、`EquipmentGridUI`/鐵匠鋪顯示 `[T1]～[T5]` 徽章與 `(min～max)` 範圍；修復 `CombatStorageModal`/`RealmStorageModal` `render_ref` 循環參照（`--verbose` 零洩漏）；彙整 [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)（全 6 套無頭測試共 1,600 項檢查通過）
 - [x] ✅ 完成 v1.6.0 武器擴充與自由多元素碎片注入鍛造：新增 5 種武器（奧術法杖、獵影長弓［高傷／高暴／閃避］、雙影匕首、狂戰巨斧、堡壘戰鎚）、`ElementInfusion` 支援 0～4 種碎片風險注入（武器元素傷害／防具抗性／飾品功能）、`CombatEngine` 套用 `element_damage_bonus`；建立 [EQUIPMENT_AND_AFFIXES.md](EQUIPMENT_AND_AFFIXES.md)（全 6 套無頭測試共 1,646 項檢查通過）
+- [x] ✅ 完成 v1.6.1 繁榮度與稱號對齊：`compute_homeland_prosperity()` 改讀功能建築 `prosperity`（`lucky_stall=28`）與 `cosmetics.json` 里程碑稱號（補齊 `500 奇蹟領地`；全 6 套無頭測試共 1,654 項檢查通過）
+- [x] ✅ 完成 v1.7.0 家園／秘境深度強化：環境係數線性微調（`0.018 / 0.012`）、混搭雙屬性菁英／小黃王與逆向雙排除掉寶、秘境武器／技能遠程射程（`長弓3/法杖2`＋4 招遠程元素技＋Bresenham 視線檢查）與反風箏 AI（2 格追擊＋元素反擊彈；全 6 套無頭測試共 1,683 項檢查通過、`V170_SMOKE_OK` 零洩漏）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

@@ -4,7 +4,14 @@
 
 ---
 
-## v1.6.1 細項修正（2026-12-28）
+## v1.7.0（2026-12-28）
+
+- **家園線性環境係數微調**（`data/realm_rules.json` `schema_version: 5`）：維持設施無數量上限與線性成長，將 `enemy_hp_per_weight` 由 `0.02` 微調為 **`0.018`**、`enemy_atk_per_weight` 由 `0.015` 微調為 **`0.012`**。
+- **混搭雙屬性菁英／小黃王**：`EnvironmentCalc` 新增 `apply_secondary_element()`；當家園快照有 `>= 2` 種權重 `> 0` 元素時，秘境菁英（**45%**）與金色小黃王（**65%**）有機會附帶第二不重複強化屬性（`HP +14% / ATK +10% / 副抗 ×0.75`），並獎勵掉落倍率 **`×1.35`**、掉裝率 **`+10%`**（上限保留 `1.0`）、稀有度 **`+15%`**；`DropResolver.resolve_realm_enemy_drops_multi()` **嚴格同時排除兩項屬性碎片**。同步更新 `RealmCanvas` 雙外環／`[火/水]` 角標、怪物情資與家園秘境預覽卡。
+- **隨機秘境遠程射程與反風箏 AI**：`data/items.json`（`schema_version: 3`）設定 `獵影長弓` 射程 `3`、`奧術法杖` 射程 `2`；`data/skills.json`（`schema_version: 2`）設定 `寒潮湧動 (2)`、`毒藤刺 (3)`、`烈陽爆裂 (2)`、`冰晶貫刺 (3)`；`IsoGrid.has_line_of_sight()` 實作僅 `wall` 阻擋的 Bresenham 視線檢查；`RealmPlaceholder` 支援遠程點擊射擊、技能自動索敵、方向鍵中心遠射，以及被遠射警戒／菁英／小黃王的 **2 格急行追擊與元素反擊彈（`0.75×`）**。
+- 驗證：39 份 JSON、無頭匯入、全 6 套測試共 **`1,683`** 項檢查通過（`test_polish_v1.gd` **`940`** 項）；`V170_SMOKE_OK` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
+## v1.6.1 細項修正（2026-12-28，`890eefc`）
 
 - 修正 [game_state.gd](../scripts/autoload/game_state.gd) `compute_homeland_prosperity()`：功能建築改為優先讀取 `data/buildings.json` 的 `prosperity` 欄位（未指定時維持預設 `20`，`lucky_stall` 正確計為 `28`）；稱號改由 `data/cosmetics.json` 的 `prosperity_milestones` 動態決定（補齊 **`500 奇蹟領地`**）。
 - 同步更新 [BUILDINGS_AND_RESIDENTS.md](BUILDINGS_AND_RESIDENTS.md) 與 [test_polish_v1.gd](../tests/test_polish_v1.gd)（新增 8 項斷言，全 6 套無頭測試共 **`1,654`** 項通過）。

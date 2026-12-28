@@ -1,6 +1,6 @@
 {
-  "schema_version": 2,
-  "description": "基礎材料、元素碎片、消耗品與裝備基底範本（含武器基礎暴率與 6 件進階專屬技能裝備）",
+  "schema_version": 3,
+  "description": "基礎材料、元素碎片、消耗品與裝備基底範本（含武器基礎暴率、秘境射程 range 與專屬技能裝備）",
   "items": [
     {
       "id": "gold",
@@ -204,6 +204,7 @@
       "category": "equipment",
       "slot": "weapon",
       "element": "physical",
+      "range": 2,
       "base_stats": { "atk": 13, "max_mp": 35, "elemental_lifesteal": 0.08, "base_crit_chance": 0.10 },
       "stackable": false
     },
@@ -213,6 +214,7 @@
       "category": "equipment",
       "slot": "weapon",
       "element": "physical",
+      "range": 3,
       "base_stats": { "atk": 19, "base_crit_chance": 0.14, "dodge_chance": 0.08 },
       "stackable": false
     },

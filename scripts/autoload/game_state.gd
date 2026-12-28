@@ -628,6 +628,7 @@ func build_player_combat_unit() -> Dictionary:
 	for ak: String in ["str", "agi", "int", "vit"]:
 		bonus_acc[ak] = int(raw_attrs.get(ak, 10))
 	var weapon_base_crit: float = unarmed_crit
+	var weapon_range: int = 1
 
 	var equip: Dictionary = player.get("equipment", {})
 	for slot_key: Variant in equip.keys():
@@ -637,6 +638,7 @@ func build_player_combat_unit() -> Dictionary:
 		var eq: Dictionary = eq_var
 		var eq_base: Dictionary = DataDB.get_equipment_base_stats(eq)
 		if str(slot_key) == "weapon":
+			weapon_range = DataDB.get_item_range(str(eq.get("item_id", "")))
 			if eq_base.has("base_crit_chance"):
 				weapon_base_crit = float(eq_base["base_crit_chance"])
 			else:
@@ -755,6 +757,7 @@ func build_player_combat_unit() -> Dictionary:
 		"start_mp_bonus": max(0, int(bonus_acc["start_mp_bonus"])),
 		"element": "physical",
 		"attack_element": "physical",
+		"weapon_range": weapon_range,
 		"resistances": resistances,
 		"element_damage_bonus": {
 			"wood": float(bonus_acc["elem_dmg_wood"]),

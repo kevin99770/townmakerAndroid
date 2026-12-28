@@ -9,16 +9,19 @@ func _init(p_realm_rules: Dictionary = {}) -> void:
 	realm_rules = p_realm_rules
 
 
-## 取得某強化屬性怪物允許掉落的元素材料池。
-func get_allowed_drop_elements(empowered_element: String) -> Array[String]:
+## 取得同時排除複數強化屬性後允許掉落的元素材料池。
+func get_allowed_drop_elements_multi(excluded_elements: Array) -> Array[String]:
 	var reverse_cfg: Dictionary = realm_rules.get("reverse_drop", {})
 	var mat_map: Dictionary = reverse_cfg.get("element_material_map", {})
 	var mode: String = str(reverse_cfg.get("mode", "strict_exclude_uniform"))
+	var excluded_set: Dictionary = {}
+	for ex_v: Variant in excluded_elements:
+		excluded_set[str(ex_v)] = true
 	var result: Array[String] = []
 
 	for elem_id_variant: Variant in mat_map.keys():
 		var elem_id: String = str(elem_id_variant)
-		if mode == "strict_exclude_uniform" and elem_id == empowered_element:
+		if mode == "strict_exclude_uniform" and excluded_set.has(elem_id):
 			continue
 		result.append(elem_id)
 
@@ -29,8 +32,13 @@ func get_allowed_drop_elements(empowered_element: String) -> Array[String]:
 	return result
 
 
-## 結算擊殺單隻隨機秘境怪物的材料掉落（支援菁英／小黃王／層數倍率，仍嚴格遵守逆向排除）。
-func resolve_realm_enemy_drops(enemy_def: Dictionary, empowered_element: String, rng: RandomNumberGenerator = null, drop_multiplier: float = 1.0) -> Dictionary:
+## 取得某強化屬性怪物允許掉落的元素材料池（單屬性相容介面）。
+func get_allowed_drop_elements(empowered_element: String) -> Array[String]:
+	return get_allowed_drop_elements_multi([empowered_element])
+
+
+## 結算擊殺單隻隨機秘境怪物的材料掉落（支援雙屬性嚴格雙排除與倍率加成）。
+func resolve_realm_enemy_drops_multi(enemy_def: Dictionary, excluded_elements: Array, rng: RandomNumberGenerator = null, drop_multiplier: float = 1.0) -> Dictionary:
 	var generator := rng if rng != null else RandomNumberGenerator.new()
 	var drops: Dictionary = {}
 	var mult: float = maxf(1.0, drop_multiplier)
@@ -49,14 +57,14 @@ func resolve_realm_enemy_drops(enemy_def: Dictionary, empowered_element: String,
 			if amt > 0 and not item_id.is_empty():
 				drops[item_id] = int(drops.get(item_id, 0)) + amt
 
-	# 2. 元素材料套用逆向掉落規則
+	# 2. 元素材料套用逆向掉落規則（排除全部強化屬性）
 	var elem_cfg: Dictionary = enemy_def.get("element_drop_rolls", {})
 	if generator.randf() <= float(elem_cfg.get("chance", 0.0)):
 		var min_rolls: int = int(elem_cfg.get("min", 1))
 		var max_rolls: int = int(elem_cfg.get("max", min_rolls))
 		var rolls: int = max(1, int(round(float(generator.randi_range(min_rolls, max_rolls)) * mult)))
 		var mat_map: Dictionary = realm_rules.get("reverse_drop", {}).get("element_material_map", {})
-		var allowed_elements: Array[String] = get_allowed_drop_elements(empowered_element)
+		var allowed_elements: Array[String] = get_allowed_drop_elements_multi(excluded_elements)
 		for _i in range(rolls):
 			var picked_elem: String = allowed_elements[generator.randi_range(0, allowed_elements.size() - 1)]
 			var mat_id: String = str(mat_map.get(picked_elem, ""))
@@ -64,3 +72,8 @@ func resolve_realm_enemy_drops(enemy_def: Dictionary, empowered_element: String,
 				drops[mat_id] = int(drops.get(mat_id, 0)) + 1
 
 	return drops
+
+
+## 結算擊殺單隻隨機秘境怪物的材料掉落（單屬性相容介面）。
+func resolve_realm_enemy_drops(enemy_def: Dictionary, empowered_element: String, rng: RandomNumberGenerator = null, drop_multiplier: float = 1.0) -> Dictionary:
+	return resolve_realm_enemy_drops_multi(enemy_def, [empowered_element], rng, drop_multiplier)

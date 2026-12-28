@@ -16,21 +16,38 @@ func get_total_weight(env_weights: Dictionary) -> int:
 	return total
 
 
+func pick_active_elements(env_weights: Dictionary) -> Array[String]:
+	var active: Array[String] = []
+	for key: Variant in env_weights.keys():
+		if max(0, int(env_weights[key])) > 0:
+			active.append(str(key))
+	active.sort()
+	return active
+
+
 ## 依家園環境快照挑選本次怪物受強化的屬性（權重全為 0 時保留怪物原屬性）。
-func pick_empowered_element(env_weights: Dictionary, fallback_element: String, rng: RandomNumberGenerator) -> String:
-	var total: int = get_total_weight(env_weights)
-	if total <= 0:
+func pick_empowered_element(env_weights: Dictionary, fallback_element: String, rng: RandomNumberGenerator, exclude_element: String = "") -> String:
+	var filtered_total: int = 0
+	for elem_id: Variant in env_weights.keys():
+		var eid: String = str(elem_id)
+		if eid == exclude_element:
+			continue
+		filtered_total += max(0, int(env_weights[elem_id]))
+	if filtered_total <= 0:
 		return fallback_element
 
-	var roll: int = rng.randi_range(1, total)
+	var roll: int = rng.randi_range(1, filtered_total)
 	var accum: int = 0
 	for elem_id: Variant in env_weights.keys():
+		var eid: String = str(elem_id)
+		if eid == exclude_element:
+			continue
 		var w: int = max(0, int(env_weights[elem_id]))
 		if w <= 0:
 			continue
 		accum += w
 		if roll <= accum:
-			return str(elem_id)
+			return eid
 	return fallback_element
 
 
@@ -44,8 +61,8 @@ func empower_enemy(enemy_def: Dictionary, env_weights: Dictionary, rng: RandomNu
 	var elem_weight: int = max(0, int(env_weights.get(empowered_element, 0)))
 
 	var scaling: Dictionary = realm_rules.get("environment_scaling", {})
-	var hp_mult: float = 1.0 + float(elem_weight) * float(scaling.get("enemy_hp_per_weight", 0.02))
-	var atk_mult: float = 1.0 + float(elem_weight) * float(scaling.get("enemy_atk_per_weight", 0.015))
+	var hp_mult: float = 1.0 + float(elem_weight) * float(scaling.get("enemy_hp_per_weight", 0.018))
+	var atk_mult: float = 1.0 + float(elem_weight) * float(scaling.get("enemy_atk_per_weight", 0.012))
 	var res_bonus: float = min(
 		float(scaling.get("max_env_bonus_resistance", 0.5)),
 		float(elem_weight) * float(scaling.get("enemy_res_per_weight", 0.005))
@@ -62,6 +79,8 @@ func empower_enemy(enemy_def: Dictionary, env_weights: Dictionary, rng: RandomNu
 		"base_element": base_element,
 		"element": empowered_element,
 		"empowered_element": empowered_element,
+		"empowered_elements": [empowered_element],
+		"is_dual_element": false,
 		"env_weight_applied": elem_weight,
 		"hp": max_hp,
 		"max_hp": max_hp,
@@ -75,6 +94,36 @@ func empower_enemy(enemy_def: Dictionary, env_weights: Dictionary, rng: RandomNu
 		"shield": 0,
 		"is_guarding": false
 	}
+
+
+## 在家園有 >= 2 種啟用元素權重時，為菁英／小黃王附加第二強化屬性。
+func apply_secondary_element(instance: Dictionary, env_weights: Dictionary, rng: RandomNumberGenerator) -> bool:
+	var primary: String = str(instance.get("empowered_element", instance.get("element", "")))
+	var sec_elem: String = pick_empowered_element(env_weights, "", rng, primary)
+	if sec_elem.is_empty() or sec_elem == primary:
+		return false
+
+	var dual_cfg: Dictionary = realm_rules.get("dual_element_rules", {})
+	var scaling: Dictionary = realm_rules.get("environment_scaling", {})
+	var hp_bonus: float = float(dual_cfg.get("secondary_hp_bonus", 0.14))
+	var atk_bonus: float = float(dual_cfg.get("secondary_atk_bonus", 0.10))
+	var res_factor: float = float(dual_cfg.get("secondary_res_factor", 0.75))
+	var sec_weight: int = max(0, int(env_weights.get(sec_elem, 0)))
+	var max_res: float = float(scaling.get("max_env_bonus_resistance", 0.5))
+	var sec_res_bonus: float = minf(max_res, float(sec_weight) * float(scaling.get("enemy_res_per_weight", 0.005)) * res_factor)
+
+	instance["max_hp"] = max(1, int(round(float(instance.get("max_hp", 40)) * (1.0 + hp_bonus))))
+	instance["hp"] = int(instance["max_hp"])
+	instance["atk"] = max(1, int(round(float(instance.get("atk", 10)) * (1.0 + atk_bonus))))
+	var res_dict: Dictionary = (instance.get("resistances", {}) as Dictionary).duplicate(true)
+	res_dict[sec_elem] = float(res_dict.get(sec_elem, 0.0)) + sec_res_bonus
+	instance["resistances"] = res_dict
+
+	var emp_list: Array = [primary, sec_elem]
+	instance["empowered_elements"] = emp_list
+	instance["secondary_element"] = sec_elem
+	instance["is_dual_element"] = true
+	return true
 
 
 func get_rarity_bonus(env_weights: Dictionary) -> float:

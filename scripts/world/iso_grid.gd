@@ -128,3 +128,36 @@ static func find_path(start: Vector2i, goal: Vector2i, grid_size: Vector2i, is_w
 		path.push_front(step)
 		step = came_from[step]
 	return path
+
+
+## 簡易整數 Bresenham 視線檢查（排除起終點）；任一經過格被 is_blocking 判定為 true 即視為遮擋。
+static func has_line_of_sight(from: Vector2i, to: Vector2i, is_blocking: Callable) -> bool:
+	if from == to:
+		return true
+	var x0: int = from.x
+	var y0: int = from.y
+	var x1: int = to.x
+	var y1: int = to.y
+	var dx: int = absi(x1 - x0)
+	var dy: int = -absi(y1 - y0)
+	var sx: int = 1 if x0 < x1 else -1
+	var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx + dy
+	while true:
+		var e2: int = 2 * err
+		if e2 >= dy:
+			if x0 == x1:
+				break
+			err += dy
+			x0 += sx
+		if e2 <= dx:
+			if y0 == y1:
+				break
+			err += dx
+			y0 += sy
+		if x0 == x1 and y0 == y1:
+			break
+		if bool(is_blocking.call(Vector2i(x0, y0))):
+			return false
+	return true
+
