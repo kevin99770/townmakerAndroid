@@ -1,6 +1,7 @@
 # ROADMAP — 里程碑與進度追蹤
 
-> 狀態圖示：`✅ 已完成` ／ `🚧 進行中` ／ `⏳ 待辦` ／ `🔮 未來擴充（V2+）`
+> 狀態圖示：`✅ 已完成` ／ `🚧 進行中` ／ `⏳ 待辦` ／ `🔮 未來擴充（V2+）`  
+> 各版本詳細異動已獨立拆至 [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -10,6 +11,7 @@
 - [x] ✅ 建立 [AGENTS.md](../AGENTS.md) 與 [README.md](../README.md)
 - [x] ✅ 建立核心設計文件（[GDD.md](GDD.md)、[COMBAT_MECHANICS.md](COMBAT_MECHANICS.md)、[HOMELAND_AND_REALM.md](HOMELAND_AND_REALM.md)）
 - [x] ✅ 建立架構、美術管線與工作流（[ARCHITECTURE.md](ARCHITECTURE.md)、[ART_PIPELINE.md](ART_PIPELINE.md)、[WORKFLOW.md](WORKFLOW.md)）
+- [x] ✅ 補齊完整數值參考與工程文件（[EQUIPMENT_AND_AFFIXES.md](EQUIPMENT_AND_AFFIXES.md)、[SKILLS_AND_TALENTS.md](SKILLS_AND_TALENTS.md)、[MONSTERS_AND_TOWER.md](MONSTERS_AND_TOWER.md)、[BUILDINGS_AND_RESIDENTS.md](BUILDINGS_AND_RESIDENTS.md)、[TESTING_AND_RELEASE.md](TESTING_AND_RELEASE.md)、[CHANGELOG.md](CHANGELOG.md)、[OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)）
 - [x] ✅ 補齊「待決定事項」中的 MVP 核心細節（Q1～Q6 已全部定案）
 - [ ] ⏳ 本機桌機準備 Godot 4.8-stable 與 Android Export Templates
 

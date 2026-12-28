@@ -21,11 +21,18 @@
 1. **任何系統實作前，先核對並同步更新對應的 `docs/*.md`**：
    - 遊戲總體與範圍：`docs/GDD.md`
    - 戰鬥規則與公式：`docs/COMBAT_MECHANICS.md`
+   - 裝備、詞綴與灌注：`docs/EQUIPMENT_AND_AFFIXES.md`
+   - 技能、屬性與天賦樹：`docs/SKILLS_AND_TALENTS.md`
+   - 怪物、主塔與秘境數值：`docs/MONSTERS_AND_TOWER.md`
    - 家園、環境與逆向秘境：`docs/HOMELAND_AND_REALM.md`
+   - 建築、居民、委託與外觀：`docs/BUILDINGS_AND_RESIDENTS.md`
    - 技術架構與資料格式：`docs/ARCHITECTURE.md`
    - 美術規格與 Gemini 提示詞：`docs/ART_PIPELINE.md`
    - 開發與驗證流程：`docs/WORKFLOW.md`
+   - 測試、洩漏排查與上架：`docs/TESTING_AND_RELEASE.md`
    - 里程碑與待辦清單：`docs/ROADMAP.md`
+   - 版本演進紀錄：`docs/CHANGELOG.md`
+   - 待討論事項追蹤：`docs/OPEN_QUESTIONS.md`
 2. **核心邏輯與 UI 分離（Headless Core）**：
    - 「固定主塔（獨立回合制戰鬥畫面）」與「隨機秘境（原格回合操作）」**必須共用同一套戰鬥與數值規則引擎**，禁止撰寫兩份獨立公式。
 3. **資料驅動（Data-Driven）**：
