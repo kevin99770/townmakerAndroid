@@ -352,10 +352,10 @@ func _run_all() -> void:
 	for ak: String in ["str", "agi", "int", "vit"]:
 		_assert_eq(int(game_state.player.get("attributes", {}).get(ak, 0)), 10, "重置後屬性 %s 應歸回 10" % ak)
 
-	# 29 節點四分支天賦樹與血債血償（disable_hp_regen）驗證
-	_assert_eq(int(data_db.talent_tree_data.get("schema_version", 0)), 2, "talent_tree.json schema_version 應為 2")
+	# 53 節點四分支跨界交聯天賦樹與血債血償（disable_hp_regen）驗證
+	_assert_eq(int(data_db.talent_tree_data.get("schema_version", 0)), 3, "talent_tree.json schema_version 應為 3")
 	var t_nodes: Array = data_db.talent_tree_data.get("nodes", [])
-	_assert_eq(t_nodes.size(), 29, "talent_tree.json v2 應有 29 個節點")
+	_assert_eq(t_nodes.size(), 53, "talent_tree.json v3 應有 53 個節點")
 	var keystone_cnt: int = 0
 	var branch_set: Dictionary = {}
 	for n_var: Variant in t_nodes:
@@ -363,8 +363,8 @@ func _run_all() -> void:
 		branch_set[str(nd.get("branch", ""))] = true
 		if str(nd.get("type", "")) == "keystone":
 			keystone_cnt += 1
-	_assert_eq(keystone_cnt, 5, "天賦樹應有 5 個核心大點 (Keystone)")
-	for br: String in ["core", "berserk", "bastion", "shadow", "arcane"]:
+	_assert_eq(keystone_cnt, 9, "天賦樹應有 9 個核心大點 (Keystone)")
+	for br: String in ["core", "berserk", "bastion", "shadow", "arcane", "hybrid"]:
 		_assert_true(branch_set.has(br), "天賦樹應包含分支 %s" % br)
 
 	game_state.reset_new_game()
@@ -1242,6 +1242,142 @@ func _run_all() -> void:
 	_assert_true(bool(flip2.get("ok", false)) and not bool(flip2.get("flip_h", true)), "再次翻轉建築應切回 flip_h=false")
 	var flip_empty: Dictionary = game_state.toggle_homeland_object_flip_at(Vector2i(14, 14))
 	_assert_true(not bool(flip_empty.get("ok", true)), "空地呼叫翻轉應回傳 ok=false")
+
+	# ── 25. v1.12.0 53 節點四樹交聯天賦拓撲、退點尋路、8 項新戰鬥機制與流派構築預設 ──
+	var tc12 := TalentCalc.new(data_db.talent_tree_data)
+	var asym_edges: int = 0
+	for n_v: Variant in data_db.talent_tree_data.get("nodes", []):
+		var nd: Dictionary = n_v
+		var nid: String = str(nd.get("id", ""))
+		for nb_v: Variant in nd.get("connections", []):
+			var nb_def: Dictionary = tc12.get_node_def(str(nb_v))
+			if nb_def.is_empty() or not (nb_def.get("connections", []) as Array).has(nid):
+				asym_edges += 1
+	_assert_eq(asym_edges, 0, "53 節點天賦樹所有連線必須嚴格雙向對稱")
+
+	# 移除 origin_core 後，其餘 52 節點仍須透過 4 條跨界橋樑互連成單一閉環
+	var ring_seen: Dictionary = {"atk_1": true}
+	var ring_q: Array[String] = ["atk_1"]
+	while not ring_q.is_empty():
+		var cur_n: String = ring_q.pop_front()
+		for nb_v2: Variant in tc12.get_node_def(cur_n).get("connections", []):
+			var nb2: String = str(nb_v2)
+			if nb2 != "origin_core" and not ring_seen.has(nb2):
+				ring_seen[nb2] = true
+				ring_q.append(nb2)
+	_assert_eq(ring_seen.size(), 52, "移除起點核心後四象限仍應透過跨界橋樑全部連通 (52 節點)")
+	_assert_true(tc12.is_cross_branch_edge("crit_1", "bridge_bb_1"), "狂戰到北橋應判定為跨界交聯邊")
+	_assert_true(not tc12.is_cross_branch_edge("atk_1", "atk_2"), "同象限連線不應誤判為跨界邊")
+
+	# 跨象限尋路與沿路一鍵點亮：從狂戰跨北橋抵達磐石 shield_1，完全不經過 def_1
+	game_state.reset_new_game()
+	game_state.player["level"] = 12
+	_assert_true(game_state.allocate_talent("atk_1"), "應可點亮 atk_1")
+	_assert_true(game_state.allocate_talent("crit_1"), "應可點亮 crit_1")
+	var bridge_path: Array[String] = tc12.find_shortest_path("shield_1", game_state.player["allocated_talents"])
+	_assert_eq(bridge_path.size(), 2, "已點 crit_1 後跨北橋至 shield_1 最短路徑應為 2 步 (bridge_bb_1 -> shield_1)")
+	var path_alloc: Dictionary = game_state.allocate_talent_path("shield_1")
+	_assert_true(bool(path_alloc.get("ok", false)) and int(path_alloc.get("spent", 0)) == 2, "應可透過 allocate_talent_path 沿跨界橋一鍵點亮 2 點")
+	_assert_true(game_state.player["allocated_talents"].has("bridge_bb_1") and game_state.player["allocated_talents"].has("shield_1"), "沿路點亮應包含跨界橋節點與目標節點")
+
+	# 安全單點退點：支撐點不可退，葉節點可免費退還
+	_assert_true(not tc12.can_deallocate("bridge_bb_1", game_state.player["allocated_talents"]), "支撐 shield_1 的橋樑節點不應允許單點退還")
+	_assert_true(tc12.can_deallocate("shield_1", game_state.player["allocated_talents"]), "末端葉節點 shield_1 應允許安全退點")
+	_assert_true(game_state.deallocate_talent("shield_1"), "deallocate_talent 應成功退還 shield_1")
+	_assert_true(not game_state.player["allocated_talents"].has("shield_1"), "退點後 allocated_talents 應移除 shield_1")
+
+	# 8 項新無頭戰鬥機制驗證（雙模式共用 CombatEngine）
+	var rng12 := RandomNumberGenerator.new()
+	rng12.seed = 20261228
+	var eng12 := CombatEngine.new(data_db.elements_raw, data_db.statuses_by_id, data_db.combat_balance, data_db.skills_by_id, data_db.items_by_id, rng12)
+
+	# (1) double_strike_bonus 疊加疾速連擊率
+	var ds_plain: float = eng12.get_double_strike_chance({"speed": 10, "double_strike_bonus": 0.0}, {"speed": 10})
+	var ds_boost: float = eng12.get_double_strike_chance({"speed": 10, "double_strike_bonus": 0.22}, {"speed": 10})
+	_assert_true(is_equal_approx(ds_plain, 0.0) and absf(ds_boost - 0.22) < 0.0001, "double_strike_bonus 應疊加於疾速連擊機率")
+
+	# (2) 必中 cannot_be_dodged + 禁暴 disable_crit（不屈戰神核心）
+	var jugg_actor := {"hp": 200, "max_hp": 200, "mp": 50, "max_mp": 50, "atk": 40, "def": 10, "speed": 10, "base_crit_chance": 0.85, "crit_chance_bonus": 0.50, "cannot_be_dodged": true, "disable_crit": true, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var max_dodge_dummy := {"hp": 500, "max_hp": 500, "mp": 0, "max_mp": 0, "atk": 10, "def": 0, "speed": 10, "dodge_chance": 0.60, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var jugg_dodged: int = 0
+	var jugg_crit: int = 0
+	for _ji in range(20):
+		var jr: Dictionary = eng12.execute_action(jugg_actor, max_dodge_dummy, {"type": "attack"}, "tower")
+		if bool(jr.get("dodged", false)):
+			jugg_dodged += 1
+		if bool((jr.get("damage", {}) as Dictionary).get("is_crit", false)):
+			jugg_crit += 1
+	_assert_eq(jugg_dodged, 0, "cannot_be_dodged=true 時攻擊高閃避敵人應 100% 必中")
+	_assert_eq(jugg_crit, 0, "disable_crit=true 時即使高暴率也不應暴擊")
+
+	# (3) 暴擊獲盾 crit_shield_gain 與 (4) 荊棘反傷 thorns_reflect_ratio
+	var crit_hero := {"hp": 200, "max_hp": 200, "mp": 50, "max_mp": 50, "atk": 40, "def": 5, "speed": 10, "base_crit_chance": 0.85, "crit_chance_bonus": 0.50, "crit_shield_gain": 14, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var thorn_enemy := {"hp": 300, "max_hp": 300, "mp": 0, "max_mp": 0, "atk": 10, "def": 0, "speed": 10, "thorns_reflect_ratio": 0.30, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var ct_res: Dictionary = eng12.execute_action(crit_hero, thorn_enemy, {"type": "attack"}, "tower")
+	_assert_true(int(ct_res.get("crit_shield_added", 0)) >= 14, "暴擊命中應觸發 crit_shield_gain 並回傳 crit_shield_added")
+	_assert_true(int(ct_res.get("thorns_damage", 0)) > 0, "命中帶荊棘反傷目標應回傳 thorns_damage 並對攻擊方造成反傷")
+
+	# (5) 防禦額外獲盾 shield_on_defend
+	var def_hero := {"hp": 200, "max_hp": 200, "mp": 20, "max_mp": 50, "atk": 20, "def": 10, "speed": 10, "shield_on_defend": 22, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var def_res: Dictionary = eng12.execute_action(def_hero, thorn_enemy, {"type": "defend"}, "tower")
+	_assert_eq(int(def_res.get("defend_shield_added", 0)), 22, "防禦時應觸發 shield_on_defend +22 護盾")
+	_assert_eq(int(def_hero.get("shield", 0)), 22, "防禦後角色護盾值應增加至 22")
+
+	# (6) 技能法力節流 skill_mp_discount
+	var ember_def: Dictionary = data_db.get_skill("ember_slash")
+	var mp_full: int = CombatEngine.get_actor_skill_mp_cost(ember_def, {"skill_levels": {}, "skill_mp_discount": 0}, data_db.combat_balance)
+	var mp_disc: int = CombatEngine.get_actor_skill_mp_cost(ember_def, {"skill_levels": {}, "skill_mp_discount": 2}, data_db.combat_balance)
+	var mp_floor: int = CombatEngine.get_actor_skill_mp_cost(ember_def, {"skill_levels": {}, "skill_mp_discount": 99}, data_db.combat_balance)
+	_assert_eq(mp_disc, mp_full - 2, "skill_mp_discount=2 應使餘燼斬耗魔減少 2 MP")
+	_assert_eq(mp_floor, 1, "技能耗魔減免後最低仍應維持 1 MP")
+
+	# (7) 異常目標增傷 status_damage_bonus（僅對負面異常生效，對純護盾不生效）
+	var hex_actor := {"atk": 40, "status_damage_bonus": 0.35, "element": "physical", "statuses": {}}
+	var clean_target := {"def": 0, "element": "physical", "resistances": {}, "statuses": {"shield": {"stacks": 1, "duration": 2}}}
+	var burn_target := {"def": 0, "element": "physical", "resistances": {}, "statuses": {"burn": {"stacks": 1, "duration": 2}}}
+	var d_clean: int = int(eng12.calculate_damage(hex_actor, clean_target, "physical", 1.0, false, false)["final_damage"])
+	var d_burn: int = int(eng12.calculate_damage(hex_actor, burn_target, "physical", 1.0, false, false)["final_damage"])
+	_assert_true(d_burn > d_clean, "status_damage_bonus 應對燃燒等異常目標顯著增傷且不對純護盾誤觸發")
+
+	# (8) 閃避反擊 dodge_counter_ratio（跨界核心：血影反擊）
+	var riposte_def := {"hp": 200, "max_hp": 200, "mp": 50, "max_mp": 50, "atk": 40, "def": 5, "speed": 12, "dodge_chance": 0.60, "dodge_counter_ratio": 0.75, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var rip_attacker := {"hp": 400, "max_hp": 400, "mp": 0, "max_mp": 0, "atk": 20, "def": 0, "speed": 10, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var dc_triggered: int = 0
+	for _ri in range(25):
+		var rr: Dictionary = eng12.execute_action(rip_attacker, riposte_def, {"type": "attack"}, "realm")
+		if rr.has("dodge_counter"):
+			dc_triggered += 1
+	_assert_true(dc_triggered > 0 and int(rip_attacker["hp"]) < 400, "閃避成功且具備 dodge_counter_ratio 時應立即反擊並扣除攻擊者血量")
+
+	# (9) all_elem_dmg 與 3 組流派構築預設存檔遷移驗證
+	var prism_b: Dictionary = tc12.compute_bonuses(["arcane_prism", "keystone_plague_weaver"])
+	_assert_true(absf(float(prism_b["elem_dmg_fire"]) - 0.26) < 0.0001 and absf(float(prism_b["elem_dmg_water"]) - 0.26) < 0.0001, "all_elem_dmg 應同時累加四元素傷害加成")
+
+	game_state.reset_new_game()
+	game_state.player["level"] = 10
+	game_state.player["unspent_stat_points"] = 15
+	game_state.allocate_attribute("str", 10)
+	game_state.allocate_attribute("agi", 5)
+	_assert_true(bool(game_state.allocate_talent_path("notable_warlord_aegis").get("ok", false)), "應可點亮跨界顯著戰神壁壘")
+	var saved_p: Dictionary = game_state.save_build_preset(0, "戰盾測試")
+	_assert_true(bool(saved_p.get("ok", false)), "應可儲存流派預設至槽位 0")
+	var saved_t_cnt: int = (game_state.player["allocated_talents"] as Array).size()
+	game_state.reset_talents()
+	game_state.reset_attributes()
+	_assert_eq((game_state.player["allocated_talents"] as Array).size(), 0, "重置後天賦應為 0")
+	game_state.is_in_combat = true
+	_assert_true(not bool(game_state.apply_build_preset(0).get("ok", true)), "戰鬥中應禁止套用流派預設")
+	game_state.is_in_combat = false
+	var applied_p: Dictionary = game_state.apply_build_preset(0)
+	_assert_true(bool(applied_p.get("ok", false)), "非戰鬥狀態應可一鍵套用流派預設")
+	_assert_eq((game_state.player["allocated_talents"] as Array).size(), saved_t_cnt, "套用流派預設應還原全部天賦點")
+	_assert_eq(int(game_state.player["attributes"]["str"]), 20, "套用流派預設應還原力量配點")
+	var save_dict_p: Dictionary = game_state.to_save_dict()
+	game_state.reset_new_game()
+	game_state.from_save_dict(save_dict_p)
+	_assert_eq(str((game_state.get_build_presets()[0] as Dictionary).get("name", "")), "戰盾測試", "build_presets 應正確寫入並還原自存檔")
+	game_state.from_save_dict({"schema_version": 1, "active_scene": "homeland", "player": {}, "homeland": {}, "tower": {}, "realm": {"active": false}})
+	_assert_eq(game_state.get_build_presets().size(), 3, "舊存檔遷移後 get_build_presets 仍應穩定回傳 3 槽陣列")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

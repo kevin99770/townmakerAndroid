@@ -74,6 +74,7 @@ func reset_new_game() -> void:
 		"unlocked_skills": ["ember_slash", "frost_wave", "thorn_dart", "stone_guard"],
 		"skill_levels": {},
 		"allocated_talents": [],
+		"build_presets": [],
 		"runes": {},
 		"craft_cards": {},
 		"relics": [],
@@ -498,6 +499,8 @@ func from_save_dict(data: Dictionary) -> void:
 		player["craft_cards"] = {}
 	if not player.has("relics") or typeof(player["relics"]) != TYPE_ARRAY:
 		player["relics"] = []
+	if not player.has("build_presets") or typeof(player["build_presets"]) != TYPE_ARRAY:
+		player["build_presets"] = []
 	if not player.has("residents") or typeof(player["residents"]) != TYPE_ARRAY or (player["residents"] as Array).is_empty():
 		player["residents"] = _get_starter_resident_ids()
 	if not player.has("attributes") or typeof(player["attributes"]) != TYPE_DICTIONARY:
@@ -810,6 +813,15 @@ func build_player_combat_unit() -> Dictionary:
 		"elemental_lifesteal": 0.0,
 		"damage_bonus_ratio": 0.0,
 		"damage_reduction_ratio": 0.0,
+		"double_strike_bonus": 0.0,
+		"thorns_reflect_ratio": 0.0,
+		"crit_shield_gain": 0,
+		"skill_mp_discount": 0,
+		"status_damage_bonus": 0.0,
+		"dodge_counter_ratio": 0.0,
+		"cannot_be_dodged": 0,
+		"disable_crit": 0,
+		"shield_on_defend": 0,
 		"first_turn_shield": 0,
 		"start_mp_bonus": 0,
 		"crit_vs_burn_bonus": 0.0,
@@ -912,6 +924,8 @@ func build_player_combat_unit() -> Dictionary:
 	var max_dodge: float = float(dmg_cfg.get("max_dodge_chance", 0.60))
 	var max_ls: float = float(dmg_cfg.get("max_lifesteal", 0.50))
 	var disable_regen: bool = int(bonus_acc["disable_hp_regen"]) > 0
+	var cannot_be_dodged: bool = int(bonus_acc["cannot_be_dodged"]) > 0
+	var disable_crit: bool = int(bonus_acc["disable_crit"]) > 0
 	var crit_inc: float = float(bonus_acc["crit_chance_increased_ratio"])
 	var crit_flat: float = float(bonus_acc["crit_chance_bonus"])
 	var resistances: Dictionary = {
@@ -939,7 +953,7 @@ func build_player_combat_unit() -> Dictionary:
 		"base_crit_chance": weapon_base_crit,
 		"crit_chance_increased_ratio": crit_inc,
 		"crit_chance_bonus": crit_flat,
-		"total_crit_chance": clampf(weapon_base_crit * (1.0 + crit_inc) + crit_flat, 0.0, max_crit),
+		"total_crit_chance": 0.0 if disable_crit else clampf(weapon_base_crit * (1.0 + crit_inc) + crit_flat, 0.0, max_crit),
 		"crit_vs_burn_bonus": float(bonus_acc["crit_vs_burn_bonus"]),
 		"crit_multiplier_bonus": float(bonus_acc["crit_multiplier_bonus"]),
 		"total_crit_multiplier": float(dmg_cfg.get("base_crit_multiplier", 1.5)) + float(bonus_acc["crit_multiplier_bonus"]),
@@ -951,6 +965,15 @@ func build_player_combat_unit() -> Dictionary:
 		"elemental_lifesteal": clampf(float(bonus_acc["elemental_lifesteal"]), 0.0, max_ls),
 		"damage_bonus_ratio": float(bonus_acc["damage_bonus_ratio"]),
 		"damage_reduction_ratio": float(bonus_acc["damage_reduction_ratio"]),
+		"double_strike_bonus": maxf(0.0, float(bonus_acc["double_strike_bonus"])),
+		"thorns_reflect_ratio": clampf(float(bonus_acc["thorns_reflect_ratio"]), 0.0, 1.0),
+		"crit_shield_gain": max(0, int(bonus_acc["crit_shield_gain"])),
+		"skill_mp_discount": max(0, int(bonus_acc["skill_mp_discount"])),
+		"status_damage_bonus": maxf(0.0, float(bonus_acc["status_damage_bonus"])),
+		"dodge_counter_ratio": clampf(float(bonus_acc["dodge_counter_ratio"]), 0.0, 1.5),
+		"cannot_be_dodged": cannot_be_dodged,
+		"disable_crit": disable_crit,
+		"shield_on_defend": max(0, int(bonus_acc["shield_on_defend"])),
 		"first_turn_shield": max(0, int(bonus_acc["first_turn_shield"])),
 		"start_mp_bonus": max(0, int(bonus_acc["start_mp_bonus"])),
 		"element": "physical",
@@ -979,9 +1002,9 @@ func _accumulate_effect_dict(acc: Dictionary, effects: Dictionary) -> void:
 
 func _accumulate_single_stat(acc: Dictionary, stat_key: String, val: float) -> void:
 	match stat_key:
-		"str", "agi", "int", "vit", "atk", "def", "max_hp", "max_mp", "speed", "first_turn_shield", "start_mp_bonus", "hp_regen_per_turn", "mp_regen_per_turn", "disable_hp_regen":
+		"str", "agi", "int", "vit", "atk", "def", "max_hp", "max_mp", "speed", "first_turn_shield", "start_mp_bonus", "hp_regen_per_turn", "mp_regen_per_turn", "disable_hp_regen", "crit_shield_gain", "skill_mp_discount", "cannot_be_dodged", "disable_crit", "shield_on_defend":
 			acc[stat_key] = int(acc.get(stat_key, 0)) + int(round(val))
-		"crit_chance_bonus", "crit_chance_increased_ratio", "crit_vs_burn_bonus", "crit_multiplier_bonus", "dodge_chance", "physical_lifesteal", "elemental_lifesteal", "damage_bonus_ratio", "damage_reduction_ratio", "res_wood", "res_water", "res_fire", "res_earth", "elem_dmg_wood", "elem_dmg_water", "elem_dmg_fire", "elem_dmg_earth":
+		"crit_chance_bonus", "crit_chance_increased_ratio", "crit_vs_burn_bonus", "crit_multiplier_bonus", "dodge_chance", "physical_lifesteal", "elemental_lifesteal", "damage_bonus_ratio", "damage_reduction_ratio", "double_strike_bonus", "thorns_reflect_ratio", "status_damage_bonus", "dodge_counter_ratio", "res_wood", "res_water", "res_fire", "res_earth", "elem_dmg_wood", "elem_dmg_water", "elem_dmg_fire", "elem_dmg_earth":
 			acc[stat_key] = float(acc.get(stat_key, 0.0)) + val
 		"base_crit_chance":
 			# 武器基礎暴率已獨立處理，避免重複加到 bonus
@@ -1069,9 +1092,151 @@ func allocate_talent(node_id: String) -> bool:
 	return true
 
 
+func deallocate_talent(node_id: String) -> bool:
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
+	var allocated: Array = player.get("allocated_talents", [])
+	if not tc.can_deallocate(node_id, allocated):
+		return false
+	allocated.erase(node_id)
+	player["allocated_talents"] = allocated
+	var unit: Dictionary = build_player_combat_unit()
+	player["hp"] = min(int(player.get("hp", unit["max_hp"])), int(unit["max_hp"]))
+	player["mp"] = min(int(player.get("mp", unit["max_mp"])), int(unit["max_mp"]))
+	state_changed.emit()
+	return true
+
+
+func allocate_talent_path(target_node_id: String) -> Dictionary:
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
+	var allocated: Array = (player.get("allocated_talents", []) as Array).duplicate()
+	var lvl: int = int(player.get("level", 1))
+	var path: Array[String] = tc.find_shortest_path(target_node_id, allocated)
+	if path.is_empty():
+		return {"ok": false, "reason": "目標節點已點亮或不可抵達。"}
+	var remain: int = tc.get_remaining_points(lvl, allocated)
+	if path.size() > remain:
+		return {"ok": false, "reason": "天賦點不足（沿路需 %d 點，剩餘 %d 點）。" % [path.size(), remain], "needed": path.size(), "remaining": remain}
+	for nid: String in path:
+		if not tc.can_allocate(nid, allocated, lvl):
+			return {"ok": false, "reason": "路徑節點 %s 驗證失敗。" % nid}
+		allocated.append(nid)
+	player["allocated_talents"] = allocated
+	state_changed.emit()
+	return {"ok": true, "allocated": path, "spent": path.size()}
+
+
 func reset_talents() -> void:
 	player["allocated_talents"] = []
+	var unit: Dictionary = build_player_combat_unit()
+	player["hp"] = min(int(player.get("hp", unit["max_hp"])), int(unit["max_hp"]))
+	player["mp"] = min(int(player.get("mp", unit["max_mp"])), int(unit["max_mp"]))
 	state_changed.emit()
+
+
+## ─── 3 組流派構築預設（天賦點＋四大屬性配點＋4 招主動技能槽） ───
+
+func get_build_presets() -> Array:
+	var raw: Array = player.get("build_presets", [])
+	var out: Array = []
+	for i in range(3):
+		if i < raw.size() and typeof(raw[i]) == TYPE_DICTIONARY:
+			out.append(raw[i])
+		else:
+			out.append({})
+	return out
+
+
+func save_build_preset(slot_index: int, preset_name: String = "") -> Dictionary:
+	if slot_index < 0 or slot_index >= 3:
+		return {"ok": false, "reason": "無效的流派預設槽位。"}
+	var presets: Array = get_build_presets()
+	var label: String = preset_name.strip_edges()
+	if label.is_empty():
+		label = "流派 %d" % (slot_index + 1)
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
+	var alloc_copy: Array = (player.get("allocated_talents", []) as Array).duplicate(true)
+	var k_names: PackedStringArray = []
+	for kd: Dictionary in tc.get_active_keystones(alloc_copy):
+		k_names.append(str(kd.get("name_zh", "")).replace("核心：", ""))
+	var entry := {
+		"name": label,
+		"allocated_talents": alloc_copy,
+		"attributes": (player.get("attributes", {"str": 10, "agi": 10, "int": 10, "vit": 10}) as Dictionary).duplicate(true),
+		"unlocked_skills": (player.get("unlocked_skills", []) as Array).duplicate(true),
+		"keystone_summary": "・".join(k_names) if not k_names.is_empty() else "自由構築"
+	}
+	presets[slot_index] = entry
+	player["build_presets"] = presets
+	state_changed.emit()
+	return {"ok": true, "slot": slot_index, "preset": entry}
+
+
+func apply_build_preset(slot_index: int) -> Dictionary:
+	if is_in_combat:
+		return {"ok": false, "reason": "戰鬥中不可切換流派構築預設。"}
+	var presets: Array = get_build_presets()
+	if slot_index < 0 or slot_index >= presets.size():
+		return {"ok": false, "reason": "無效的流派預設槽位。"}
+	var preset: Dictionary = presets[slot_index]
+	if preset.is_empty():
+		return {"ok": false, "reason": "此槽位尚未儲存流派配置。"}
+
+	# 1. 套用天賦點（依目前等級點數與連線規則安全重建）
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
+	var lvl: int = int(player.get("level", 1))
+	var applied_talents: Array = []
+	var desired_talents: Array = preset.get("allocated_talents", [])
+	# 多次掃描以支援任意存檔順序的合法連通子圖
+	var progressed: bool = true
+	while progressed:
+		progressed = false
+		for nid_v: Variant in desired_talents:
+			var nid: String = str(nid_v)
+			if tc.can_allocate(nid, applied_talents, lvl):
+				applied_talents.append(nid)
+				progressed = true
+	player["allocated_talents"] = applied_talents
+
+	# 2. 套用屬性配點（先重置，再依目前可用點數安全分配）
+	var attr_cfg: Dictionary = DataDB.combat_balance.get("attributes", {})
+	var base_val: int = int(attr_cfg.get("base_value", 10))
+	var cur_attrs: Dictionary = player.get("attributes", {"str": base_val, "agi": base_val, "int": base_val, "vit": base_val})
+	var total_pool: int = int(player.get("unspent_stat_points", 0))
+	for ak: String in ["str", "agi", "int", "vit"]:
+		total_pool += max(0, int(cur_attrs.get(ak, base_val)) - base_val)
+	var desired_attrs: Dictionary = preset.get("attributes", {})
+	var new_attrs: Dictionary = {"str": base_val, "agi": base_val, "int": base_val, "vit": base_val}
+	var pool_left: int = total_pool
+	for ak2: String in ["str", "agi", "int", "vit"]:
+		var want_extra: int = max(0, int(desired_attrs.get(ak2, base_val)) - base_val)
+		var give: int = min(want_extra, pool_left)
+		new_attrs[ak2] = base_val + give
+		pool_left -= give
+	player["attributes"] = new_attrs
+	player["unspent_stat_points"] = pool_left
+
+	# 3. 套用 4 招主動技能槽（僅保留目前已解鎖技能）
+	var max_slots: int = int(DataDB.combat_balance.get("turn_rules", {}).get("active_skill_slots", 4))
+	var desired_skills: Array = preset.get("unlocked_skills", [])
+	var new_skills: Array = []
+	for sid_v: Variant in desired_skills:
+		var sid: String = str(sid_v)
+		if new_skills.size() < max_slots and is_skill_unlocked(sid) and not new_skills.has(sid):
+			new_skills.append(sid)
+	if not new_skills.is_empty():
+		player["unlocked_skills"] = new_skills
+		sanitize_active_skills()
+
+	var unit: Dictionary = build_player_combat_unit()
+	player["hp"] = min(int(player.get("hp", unit["max_hp"])), int(unit["max_hp"]))
+	player["mp"] = min(int(player.get("mp", unit["max_mp"])), int(unit["max_mp"]))
+	state_changed.emit()
+	return {
+		"ok": true,
+		"name": str(preset.get("name", "流派 %d" % (slot_index + 1))),
+		"talents_applied": applied_talents.size(),
+		"unspent_stat_points": pool_left
+	}
 
 
 ## ─── 符文鑲嵌與全局遺物操作 ───

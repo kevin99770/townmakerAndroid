@@ -4,6 +4,18 @@
 
 ---
 
+## v1.12.0（2026-12-28）
+
+- **53 節點四象限跨界交聯天賦星盤**（[talent_tree.json](../data/talent_tree.json) `schema_version: 3`、[talent_calc.gd](../scripts/core/talent_calc.gd)）：
+  - 保留全部既有 29 個節點 ID 向下相容，擴充至 **`53` 節點**（`1` 起點＋`23` 一般＋`20` 顯著＋**`9` 核心大點**）：四大主分支各新增 3 個深化特色節點，並建立 **4 條跨分支交聯橋樑**（北・狂戰⇄磐石、西・狂戰⇄迅影、東・磐石⇄秘法、南・迅影⇄秘法）與 **4 個跨界核心大點**（`不屈戰神`、`血影反擊`、`魔導壁壘`、`厄運編織`），使移除起點後的 52 個節點完全連成單一閉環。
+  - `TalentCalc` 新增 BFS 連通性安全單點退點（`can_deallocate`）、多起點最短路徑預覽（`find_shortest_path`，同距離優先沿既有流派走跨界橋）、跨界連線辨識（`is_cross_branch_edge`）與已啟動核心查詢（`get_active_keystones`）。
+- **8 項全新無頭天賦戰鬥機制（主塔與秘境 `CombatEngine` 共用）**（[combat_engine.gd](../scripts/core/combat_engine.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[data_db.gd](../scripts/autoload/data_db.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)）：
+  - 實作 **疾速連擊天賦加成**（`double_strike_bonus`，上限放寬至 65%）、**荊棘反傷**（`thorns_reflect_ratio`）、**閃避反擊**（`dodge_counter_ratio`）、**暴擊護盾**（`crit_shield_gain`）、**防禦額外獲盾**（`shield_on_defend`）、**異常目標增傷**（`status_damage_bonus`）、**技能耗魔減免**（`skill_mp_discount`）、**必中／禁暴**（`cannot_be_dodged` / `disable_crit`）與 **全元素增傷**（`all_elem_dmg`），完整接入主塔戰報／飄字、秘境反殺結算獎勵與技能按鈕折抵後 MP 顯示。
+- **天賦星盤互動體驗與 3 組流派構築預設升級**（[talent_tree_canvas.gd](../scripts/world/talent_tree_canvas.gd)、[touch_scroll_container.gd](../scripts/ui/touch_scroll_container.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - `TalentTreeCanvas` 升級為 `1760×1040` 可雙指捏合／滾輪縮放（`54%～185%`）與單指拖曳平移星盤，支援金色虛線跨界橋光軌、分支篩選高亮、發光青色最短路徑步驟預覽、`沿路點亮 (N點)` 與 `退回此點`；`TouchScrollContainer` 新增 `handles_own_drag` 子畫布防搶手勢保護。
+  - 天賦石碑介面改為雙子分頁（`交聯天賦星盤`／`技能・流派預設・遺物`），新增 **3 組流派構築預設**（`player.build_presets`，一鍵同步儲存／切換天賦＋四大屬性配點＋4 招主動技能槽，舊存檔自動遷移），並同步強化人物進階屬性面板完整顯示跨界數值與已啟動核心大點。
+- 驗證：40 份 JSON、無頭匯入、全 6 套測試共 **`1,875`** 項檢查通過（`test_polish_v1.gd` **`1,132`** 項）；`V1120_SMOKE_OK` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.11.0（2026-12-28）
 
 - **家園 90° 四向視角旋轉（`0° / 90° / 180° / 270°`）**（[iso_grid.gd](../scripts/world/iso_grid.gd)、[homeland_canvas.gd](../scripts/world/homeland_canvas.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)）：

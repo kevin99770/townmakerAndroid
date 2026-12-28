@@ -1,6 +1,6 @@
 # SKILLS_AND_TALENTS — 技能、屬性配點與類 PoE 天賦樹
 
-本文件彙整 `townmakerAndroid` 目前實作的 **9 招主動技能（含 Lv.1～Lv.5 升級）**、**四大基礎屬性與角色升級成長**，以及 **四分支 29 節點被動天賦樹**。
+本文件彙整 `townmakerAndroid` 目前實作的 **9 招主動技能（含 Lv.1～Lv.5 升級）**、**四大基礎屬性與角色升級成長**，以及 **53 節點四象限跨界交聯被動天賦星盤（9 核心大點＋3 組流派構築預設）**。
 
 > **資料來源（Data-Driven）**：[skills.json](../data/skills.json)、[combat_balance.json](../data/combat_balance.json)、[talent_tree.json](../data/talent_tree.json)  
 > **核心規則引擎**：[combat_engine.gd](../scripts/core/combat_engine.gd)（`CombatEngine`）、[talent_calc.gd](../scripts/core/talent_calc.gd)（`TalentCalc`）、[enemy_scaler.gd](../scripts/core/enemy_scaler.gd)（`EnemyScaler`）、[game_state.gd](../scripts/autoload/game_state.gd)（`GameState`）  
@@ -80,7 +80,7 @@ Lv.1 時四項屬性初始值皆為 **`10`**；在 `GameState.build_player_comba
 | 屬性鍵值 | 名稱 | 每超過 10 點的 +1 效果 | 備註 |
 | :--- | :--- | :--- | :--- |
 | `str` | 力量 | 攻擊 `+2`、HP上限 `+3`、暴擊傷害 `+1%` | 物理／高爆發流派主軸 |
-| `agi` | 敏捷 | 速度 `+0.5`（四捨五入）、閃避 `+0.8%`、武器暴率相對 `+4%` | `speed` 尚未接入回合順序（見 [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)） |
+| `agi` | 敏捷 | 速度 `+0.5`（四捨五入，影響疾速連擊率）、閃避 `+0.8%`、武器暴率相對 `+4%` | 連擊／閃避／暴擊流派主軸 |
 | `int` | 智力 | MP上限 `+5`、攻擊 `+1`、總傷害 `+1.2%`；**每滿 4 點**每回合回魔 `+1` | 法術／技能循環流派主軸 |
 | `vit` | 體質 | HP上限 `+14`、防禦 `+1`；**每滿 3 點**每回合回血 `+1` | 坦度／持久戰流派主軸 |
 
@@ -90,22 +90,29 @@ Lv.1 時四項屬性初始值皆為 **`10`**；在 `GameState.build_player_comba
 | :--- | :--- |
 | 最低傷害 | `1` |
 | 基礎／徒手暴擊率 | `0.05`（通用預設）／`0.03`（未裝備武器） |
-| 相對暴擊率公式 | `clamp(base_crit × (1 + crit_chance_increased_ratio) + crit_chance_bonus, 0, 0.85)` |
+| 相對暴擊率公式 | `clamp(base_crit × (1 + crit_chance_increased_ratio) + crit_chance_bonus, 0, 0.85)`（若啟用 `disable_crit` 則為 `0%`） |
 | 基礎暴擊倍率 | `1.5×`（再加 `crit_multiplier_bonus`） |
 | 暴擊率上限 | `85%`（`0.85`） |
-| 閃避率上限 | `60%`（`0.60`） |
+| 閃避率上限 | `60%`（`0.60`；若攻擊方具備 `cannot_be_dodged` 則必中） |
 | 物理／元素吸血上限 | 各 `50%`（`0.50`） |
 | 單一元素抗性上限 | `75%`（`0.75`） |
+| 疾速連擊率上限 | 基礎速度上限 `45%`，疊加天賦 `double_strike_bonus` 後上限 **`65%`** |
 
 > 註：遺物 `relic_ember_heart`（餘燼之心）另有條件式 `crit_vs_burn_bonus: +25%`（攻擊燃燒目標時額外疊加）。
 
 ---
 
-## 4. 類 PoE 四分支被動天賦樹（29 節點）
+## 4. 類 PoE 四分支跨象限交聯天賦星盤（53 節點，v1.12.0）
 
+- **資料來源**：[talent_tree.json](../data/talent_tree.json)（`schema_version: 3`）
 - **天賦點數**：Lv.1 預設 **`5` 點**，每升 1 級 **`+1` 點**（`TalentCalc.get_total_points()`）。
-- **點選規則**：必須與 `origin_core` 或已啟動節點有直接連線（`connections`）方可投入 1 點（`TalentCalc.can_allocate()`）；可透過 `GameState.reset_talents()` 免費重置。
-- **節點類型分布**：起點（`start`）**1** ＋ 一般（`minor`）**15** ＋ 顯著被動（`notable`）**8** ＋ 核心天賦（`keystone`）**5** ＝ **29 節點**。
+- **交聯拓撲與操作便利性**：
+  - **四樹互連閉環**：四大主象限（狂戰／磐石／迅影／秘法）透過 **4 條跨界交聯橋樑（北・戰盾／西・刃影／東・聖盾秘／南・幻術）** 在內環、中環顯著被動與外環核心大點三個層級完全互連（即使移除 `origin_core`，其餘 52 節點仍連成單一閉環），玩家可自由跨區混搭流派。
+  - **可縮放平移星盤（`TalentTreeCanvas`）**：支援雙指捏合／滑鼠滾輪縮放（`54%～185%`）、單指拖曳平移、分支篩選高亮（`全部 / 狂戰 / 磐石 / 迅影 / 秘法 / ✦跨界橋`）與金色虛線跨界光軌標示。
+  - **最短路徑沿路點亮（`TalentCalc.find_shortest_path()` / `GameState.allocate_talent_path()`）**：點選任一遠處未點亮節點即於星盤繪製發光青色最短路徑與步驟編號（等距時優先沿目前已投入分支走跨界橋），點數足夠即可一鍵沿路點亮。
+  - **安全免費單點退點（`TalentCalc.can_deallocate()` / `GameState.deallocate_talent()`）**：透過 BFS 檢查移除該點後剩餘天賦是否仍全數連通起點核心，凡末端或冗餘環路節點皆可免費單點退還，不需整張重置。
+  - **3 組流派構築預設（`player.build_presets`）**：於天賦石碑「技能配置・流派預設・遺物」子分頁提供 3 槽位，一鍵同步儲存／切換**天賦點＋四大屬性配點＋4 招主動技能槽**（戰鬥中禁切換，舊存檔自動遷移）。
+- **節點類型分布**：起點（`start`）**1** ＋ 一般（`minor`）**23** ＋ 顯著被動（`notable`）**20** ＋ 核心大點（`keystone`）**9**（原 5 ＋ 跨界核心 4）＝ **53 節點**。
 
 ### 4.1 中心起點（1 節點）
 
@@ -113,58 +120,26 @@ Lv.1 時四項屬性初始值皆為 **`10`**；在 `GameState.build_player_comba
 | :--- | :--- | :--- | :--- |
 | `origin_core` | 起點核心 | `atk_1`, `def_1`, `hp_1`, `mp_1` | 免費啟動（無加成） |
 
-### 4.2 狂戰物理分支（`berserk`，`#FF8A65`，9 節點）
+### 4.2 四大主分支總覽（40 節點：狂戰 12／磐石 10／迅影 9／秘法 9）
 
-| ID | 名稱 | 類型 | 連線 | 效果 |
+- **狂戰物理（`berserk`，`#FF8A65`，12 節點）**：保留既有 9 節點（`atk_1`、`str_1`、`phys_leech_1`、`atk_2`、`phys_rend`、`crit_1`、`crit_inc_1`、`keystone_glass`、`keystone_bloodpact`），新增 `berserk_fury`（力+6、暴擊獲盾+8）、`berserk_frenzy`（顯著：連擊率+8%、速+3）、`berserk_execute`（顯著：異常目標增傷+15%、攻+6）。
+- **磐石生存（`bastion`，`#81C784`，10 節點）**：保留既有 7 節點（`def_1`、`vit_1`、`regen_1`、`shield_1`、`def_2`、`thorns_ward`、`keystone_iron`），新增 `bastion_thorns`（荊棘反傷+20%、防+4）、`bastion_guard`（顯著：防禦獲盾+22、HP+40）、`bastion_vital`（顯著：體+6、回血+6、HP+35）。
+- **迅影暴擊（`shadow`，`#4DD0E1`，9 節點）**：保留既有 6 節點（`hp_1`、`spd_1`、`dodge_1`、`agi_1`、`crit_dmg_1`、`keystone_phantom`），新增 `shadow_flurry`（連擊率+10%、敏+4）、`shadow_venom`（顯著：異常目標增傷+18%、暴傷+15%）、`shadow_evade`（顯著：閃避反擊 40%、速+3、閃避+5%）。
+- **元素秘法（`arcane`，`#BA68C8`，9 節點）**：保留既有 6 節點（`mp_1`、`mp_2`、`elem_leech_1`、`int_1`、`elem_amp_1`、`keystone_overload`），新增 `arcane_flow`（技能耗魔-1、回魔+2）、`arcane_prism`（顯著：木水火土全元素傷+12%、智+5）、`arcane_ward`（顯著：開戰盾+30、暴擊獲盾+10、MP+20）。
+
+### 4.3 四條跨分支交聯橋樑與跨界核心大點（`hybrid`，`#FFE082`，12 節點）
+
+| 跨界橋樑 | 交匯象限 | 內環橋（minor） | 中環混合顯著（notable） | 外環跨界核心（keystone） |
 | :--- | :--- | :--- | :--- | :--- |
-| `atk_1` | 利刃訓練 | minor | `origin_core`, `atk_2`, `crit_1`, `str_1` | 攻擊 `+4` |
-| `str_1` | 蠻力鍛鍊 | minor | `atk_1`, `phys_leech_1` | 力量 `+4`、攻擊 `+3` |
-| `phys_leech_1` | 嗜血渴望 | minor | `str_1`, `phys_rend`, `keystone_bloodpact` | 物理吸血 `+8%` |
-| `atk_2` | 破敵之心 | minor | `atk_1`, `keystone_glass`, `phys_rend` | 總傷害 `+8%` |
-| `phys_rend` | 破軍之刃 | notable | `atk_2`, `phys_leech_1`, `keystone_bloodpact` | 攻擊 `+5`、暴擊傷害 `+20%` |
-| `crit_1` | 銳利直覺 | minor | `atk_1`, `keystone_glass`, `crit_inc_1` | 固定暴擊率 `+8%` |
-| `crit_inc_1` | 精準殺機 | notable | `crit_1`, `keystone_glass` | 武器暴擊率相對增加 `+30%` |
-| `keystone_glass` | 核心：孤注一擲 | **keystone** | `atk_2`, `crit_1`, `crit_inc_1` | 總傷害 `+22%`，**承受傷害 `+10%`**（`damage_reduction_ratio: -0.10`） |
-| `keystone_bloodpact` | 核心：血債血償 | **keystone** | `phys_leech_1`, `phys_rend` | 物理吸血 `+18%`、總傷害 `+12%`，**回合自然回血歸零**（`disable_hp_regen: 1`） |
-
-### 4.3 磐石生存分支（`bastion`，`#81C784`，7 節點）
-
-| ID | 名稱 | 類型 | 連線 | 效果 |
-| :--- | :--- | :--- | :--- | :--- |
-| `def_1` | 堅盾姿態 | minor | `origin_core`, `def_2`, `vit_1`, `shield_1` | 防禦 `+3` |
-| `vit_1` | 鋼鐵體魄 | minor | `def_1`, `regen_1` | 體質 `+4`、HP上限 `+30` |
-| `regen_1` | 自然復甦 | notable | `vit_1`, `thorns_ward` | 每回合回血 `+8` |
-| `shield_1` | 開戰壁壘 | minor | `def_1`, `keystone_iron` | 開戰護盾 `+25`、防禦 `+3` |
-| `def_2` | 元素耐性 | minor | `def_1`, `keystone_iron`, `thorns_ward` | 四元素抗性各 `+8%` |
-| `thorns_ward` | 元素庇護 | notable | `def_2`, `regen_1`, `keystone_iron` | 四元素抗性各 `+6%`、減傷 `+6%`、每回合回血 `+5` |
-| `keystone_iron` | 核心：岩壁堡壘 | **keystone** | `def_2`, `shield_1`, `thorns_ward` | HP上限 `+60`、減傷 `+10%`，**速度 `-2`** |
-
-### 4.4 迅影暴擊分支（`shadow`，`#4DD0E1`，6 節點）
-
-| ID | 名稱 | 類型 | 連線 | 效果 |
-| :--- | :--- | :--- | :--- | :--- |
-| `hp_1` | 韌體鍛鍊 | minor | `origin_core`, `spd_1`, `dodge_1` | HP上限 `+35` |
-| `spd_1` | 輕靈步伐 | minor | `hp_1`, `agi_1` | 速度 `+3`（※ 尚未接入回合順序） |
-| `dodge_1` | 殘影閃避 | minor | `hp_1`, `crit_dmg_1`, `keystone_phantom` | 閃避率 `+8%` |
-| `agi_1` | 獵鷹直覺 | notable | `spd_1`, `crit_dmg_1`, `keystone_phantom` | 敏捷 `+4`、暴擊率相對增加 `+20%` |
-| `crit_dmg_1` | 要害洞穿 | notable | `dodge_1`, `agi_1`, `keystone_phantom` | 暴擊傷害 `+25%` |
-| `keystone_phantom` | 核心：幻影賭徒 | **keystone** | `dodge_1`, `agi_1`, `crit_dmg_1` | 閃避 `+18%`、暴擊率相對增加 `+40%`，**HP上限 `-45`** |
-
-### 4.5 元素秘法分支（`arcane`，`#BA68C8`，6 節點）
-
-| ID | 名稱 | 類型 | 連線 | 效果 |
-| :--- | :--- | :--- | :--- | :--- |
-| `mp_1` | 魔力湧動 | minor | `origin_core`, `mp_2`, `elem_leech_1` | MP上限 `+20` |
-| `mp_2` | 法術共鳴 | minor | `mp_1`, `int_1` | 攻擊 `+3`、MP上限 `+15` |
-| `elem_leech_1` | 靈魂虹吸 | notable | `mp_1`, `elem_amp_1`, `keystone_overload` | 元素吸血 `+10%` |
-| `int_1` | 奧術專注 | minor | `mp_2`, `elem_amp_1`, `keystone_overload` | 智力 `+4`、每回合回魔 `+2` |
-| `elem_amp_1` | 元素共鳴 | notable | `elem_leech_1`, `int_1`, `keystone_overload` | 總傷害 `+10%`、暴擊率相對增加 `+18%` |
-| `keystone_overload` | 核心：元素過載 | **keystone** | `elem_leech_1`, `int_1`, `elem_amp_1` | 總傷害 `+24%`、元素吸血 `+10%`，**暴擊傷害 `-25%`** |
+| **北橋・戰盾交匯** | 狂戰 ⇄ 磐石 | `bridge_bb_1` 鋼鐵意志（攻+4、防+4、HP+20） | `notable_warlord_aegis` 戰神壁壘（暴擊獲盾+14、攻+5、防+4） | `keystone_juggernaut` **不屈戰神**（必中不可閃避、總傷+18%、防+8，**無法暴擊**） |
+| **西橋・刃影交匯** | 狂戰 ⇄ 迅影 | `bridge_bs_1` 血影步法（速+3、物吸+5%、閃避+4%） | `notable_blade_dancer` 刀鋒舞者（連擊率+12%、閃避+6%、攻+4） | `keystone_riposte` **血影反擊**（閃避敵襲時以 **75% 威力即時反擊**、閃避+10%，**防禦-6**） |
+| **東橋・聖盾秘交** | 磐石 ⇄ 秘法 | `bridge_ba_1` 符文護甲（MP+18、防+3、四抗+5%） | `notable_aegis_thorns` 秘法荊棘（荊棘反傷+25%、防禦獲盾+18、回魔+1） | `keystone_runic_fortress` **魔導壁壘**（開戰盾+45、荊棘反傷+35%、防禦獲盾+25，**直接傷害-10%**） |
+| **南橋・幻術交匯** | 迅影 ⇄ 秘法 | `bridge_sa_1` 疾咒迅詠（速+3、技耗-1MP、MP+15） | `notable_hex_assassin` 詭咒刺客（異常目標增傷+22%、固暴+6%、技耗-1MP） | `keystone_plague_weaver` **厄運編織**（異常目標增傷+35%、全元素傷+14%，**HP上限-35**） |
 
 ---
 
 ## 5. 延伸文件與待辦
 
-- 傷害計算、屬性相剋與異常狀態結算：見 [COMBAT_MECHANICS.md](COMBAT_MECHANICS.md)
+- 傷害計算、屬性相剋、異常狀態與 8 項天賦新戰鬥機制：見 [COMBAT_MECHANICS.md](COMBAT_MECHANICS.md)
 - 武器基礎暴率、裝備詞綴階級與碎片灌注：見 [EQUIPMENT_AND_AFFIXES.md](EQUIPMENT_AND_AFFIXES.md)
-- `speed` 屬性定位、技能平衡與天賦擴充議題：見 [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)（`Q7`、`Q10`）
+- 技能平衡與後續試玩微調議題：見 [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)（`Q7`、`Q10`）

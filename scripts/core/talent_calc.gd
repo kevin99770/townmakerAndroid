@@ -1,6 +1,6 @@
 class_name TalentCalc
 extends RefCounted
-## 無頭類 PoE 天賦樹計算器：驗證節點連線可達性、計算剩餘點數與匯總被動效果。
+## 無頭類 PoE 跨象限交聯天賦樹計算器：驗證連線可達性、安全單點退點、最短路徑預覽與全被動效果彙總。
 
 var tree_data: Dictionary
 var nodes_by_id: Dictionary = {}
@@ -59,6 +59,95 @@ func can_allocate(node_id: String, allocated: Array, player_level: int) -> bool:
 	return false
 
 
+## 單點退點連通性檢查：移除 node_id 後，剩餘所有已點亮節點仍須可由 start_node_id 透過 BFS 抵達。
+func can_deallocate(node_id: String, allocated: Array) -> bool:
+	if node_id == start_node_id or not allocated.has(node_id):
+		return false
+	var remaining: Dictionary = {start_node_id: true}
+	for nid_var: Variant in allocated:
+		var sid: String = str(nid_var)
+		if sid != node_id and nodes_by_id.has(sid):
+			remaining[sid] = true
+	if remaining.size() <= 1:
+		return true
+
+	var visited: Dictionary = {start_node_id: true}
+	var queue: Array[String] = [start_node_id]
+	while not queue.is_empty():
+		var cur: String = queue.pop_front()
+		var cur_def: Dictionary = nodes_by_id.get(cur, {})
+		for nb_var: Variant in cur_def.get("connections", []):
+			var nb: String = str(nb_var)
+			if remaining.has(nb) and not visited.has(nb):
+				visited[nb] = true
+				queue.append(nb)
+	return visited.size() == remaining.size()
+
+
+## 多起點 BFS 計算由目前已點亮天賦樹抵達 target_id 的最短未點亮路徑（依可依序點亮順序排列）。
+func find_shortest_path(target_id: String, allocated: Array) -> Array[String]:
+	if target_id == start_node_id or allocated.has(target_id) or not nodes_by_id.has(target_id):
+		return []
+	var active_set: Dictionary = {}
+	var queue: Array[String] = []
+	var parent_map: Dictionary = {}
+	# 優先由玩家目前已投入的分支節點展開，同距離時自然走跨界橋樑而非重開起點分枝
+	for idx in range(allocated.size() - 1, -1, -1):
+		var sid: String = str(allocated[idx])
+		if nodes_by_id.has(sid) and not active_set.has(sid):
+			active_set[sid] = true
+			queue.append(sid)
+			parent_map[sid] = ""
+	if nodes_by_id.has(start_node_id) and not active_set.has(start_node_id):
+		active_set[start_node_id] = true
+		queue.append(start_node_id)
+		parent_map[start_node_id] = ""
+
+	var found: bool = false
+	while not queue.is_empty():
+		var cur: String = queue.pop_front()
+		if cur == target_id:
+			found = true
+			break
+		var cur_def: Dictionary = nodes_by_id.get(cur, {})
+		for nb_var: Variant in cur_def.get("connections", []):
+			var nb: String = str(nb_var)
+			if nodes_by_id.has(nb) and not parent_map.has(nb):
+				parent_map[nb] = cur
+				queue.append(nb)
+
+	if not found:
+		return []
+	var path: Array[String] = []
+	var step: String = target_id
+	while not step.is_empty() and not active_set.has(step):
+		path.push_front(step)
+		step = str(parent_map.get(step, ""))
+	return path
+
+
+## 判斷連線是否屬於跨分支交聯橋樑（用於視覺差異化標示）。
+func is_cross_branch_edge(a_id: String, b_id: String) -> bool:
+	var a_def: Dictionary = nodes_by_id.get(a_id, {})
+	var b_def: Dictionary = nodes_by_id.get(b_id, {})
+	var ba: String = str(a_def.get("branch", "core"))
+	var bb: String = str(b_def.get("branch", "core"))
+	if ba == "hybrid" or bb == "hybrid":
+		return true
+	if ba != "core" and bb != "core" and ba != bb:
+		return true
+	return false
+
+
+func get_active_keystones(allocated: Array) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for nid_var: Variant in allocated:
+		var nd: Dictionary = get_node_def(str(nid_var))
+		if str(nd.get("type", "")) == "keystone":
+			result.append(nd)
+	return result
+
+
 func compute_bonuses(allocated: Array) -> Dictionary:
 	var bonuses: Dictionary = {
 		"str": 0,
@@ -82,10 +171,23 @@ func compute_bonuses(allocated: Array) -> Dictionary:
 		"elemental_lifesteal": 0.0,
 		"damage_bonus_ratio": 0.0,
 		"damage_reduction_ratio": 0.0,
+		"double_strike_bonus": 0.0,
+		"thorns_reflect_ratio": 0.0,
+		"crit_shield_gain": 0,
+		"skill_mp_discount": 0,
+		"status_damage_bonus": 0.0,
+		"dodge_counter_ratio": 0.0,
+		"cannot_be_dodged": 0,
+		"disable_crit": 0,
+		"shield_on_defend": 0,
 		"res_wood": 0.0,
 		"res_water": 0.0,
 		"res_fire": 0.0,
-		"res_earth": 0.0
+		"res_earth": 0.0,
+		"elem_dmg_wood": 0.0,
+		"elem_dmg_water": 0.0,
+		"elem_dmg_fire": 0.0,
+		"elem_dmg_earth": 0.0
 	}
 	for nid_var: Variant in allocated:
 		var node_def: Dictionary = get_node_def(str(nid_var))
@@ -94,6 +196,9 @@ func compute_bonuses(allocated: Array) -> Dictionary:
 			if k == "res_all":
 				for elem_key: String in ["res_wood", "res_water", "res_fire", "res_earth"]:
 					bonuses[elem_key] = float(bonuses[elem_key]) + float(eff[k])
+			elif k == "all_elem_dmg":
+				for dmg_key: String in ["elem_dmg_wood", "elem_dmg_water", "elem_dmg_fire", "elem_dmg_earth"]:
+					bonuses[dmg_key] = float(bonuses[dmg_key]) + float(eff[k])
 			elif bonuses.has(k):
 				bonuses[k] = bonuses[k] + eff[k]
 	return bonuses

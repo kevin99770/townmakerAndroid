@@ -329,12 +329,12 @@ func _build_ui() -> void:
 		var sk: Dictionary = DataDB.get_skill(sid)
 		var is_eq: bool = str(sk.get("source_type", "base")) == "equipment"
 		var sk_lv: int = GameState.get_skill_level(sid)
-		var eff_sk: Dictionary = CombatEngineRef.get_effective_skill_stats(sk, sk_lv, DataDB.combat_balance)
+		var eff_mp: int = CombatEngineRef.get_actor_skill_mp_cost(sk, hero_unit, DataDB.combat_balance)
 		var lv_tag: String = ("Lv.%d " % sk_lv) if sk_lv > 1 else ""
 		var sk_rng: int = DataDB.get_skill_range(sid)
 		var rng_tag: String = (" [射%d]" % sk_rng) if sk_rng > 1 else ""
 		var btn := Button.new()
-		btn.text = "%s%s%s%s (MP:%d)" % ["★" if is_eq else "", lv_tag, str(sk.get("name_zh", sid)), rng_tag, int(eff_sk["mp_cost"])]
+		btn.text = "%s%s%s%s (MP:%d)" % ["★" if is_eq else "", lv_tag, str(sk.get("name_zh", sid)), rng_tag, eff_mp]
 		btn.custom_minimum_size = Vector2(166, 54)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if is_eq:
@@ -1337,6 +1337,9 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				var ls_tag: String = "物吸" if str(res.get("lifesteal_type", "physical")) == "physical" else "元吸"
 				_spawn_cell_popup(_get_player_cell(), "%s +%d" % [ls_tag, int(res["lifesteal_healed"])], Color(0.98, 0.48, 0.62), 20)
 				msg += " %s+%d" % [ls_tag, int(res["lifesteal_healed"])]
+			if int(res.get("crit_shield_added", 0)) > 0:
+				_spawn_cell_popup(_get_player_cell(), "🛡暴盾 +%d" % int(res["crit_shield_added"]), Color(0.62, 0.90, 1.0), 20)
+				msg += " 🛡暴盾+%d" % int(res["crit_shield_added"])
 			if res.has("double_strike"):
 				var ds: Dictionary = res["double_strike"]
 				var ds_dmg: int = int((ds.get("damage", {}) as Dictionary).get("final_damage", 0))
@@ -1355,60 +1358,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				await get_tree().create_timer(0.42 if is_gold_boss else 0.30).timeout
 				if not is_inside_tree():
 					return
-			e["alive"] = false
-			var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
-			var drop_mult: float = float(e.get("drop_mult", 1.0))
-			var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops_multi(e_def, emp_list, rng, drop_mult)
-			for mid: String in drops.keys():
-				GameState.add_realm_pending_material(mid, int(drops[mid]))
-			var loot_note := ""
-			var eq_chance: float = float(e.get("equip_chance", 0.35))
-			if rng.randf() < eq_chance:
-				var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
-				var extra_rar: float = float(e.get("bonus_rarity", 0.0))
-				var force_rar: String = _roll_equipment_rarity_with_floor(str(e.get("min_rarity", "")), extra_rar)
-				var drop_ilvl: int = max(1, int(GameState.realm.get("floor_index", 1)) + (1 if is_gold_boss else 0))
-				var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)) + extra_rar, rng, force_rar, drop_ilvl)
-				GameState.add_realm_pending_equipment(rolled_eq)
-				var r_zh: String = DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common")))
-				loot_note = "＋[Lv.%d %s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", ""))]
-				_spawn_cell_popup(ec, "★Lv.%d[%s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", "")).left(4)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 21)
-			var r_tier: String = str(e.get("rarity_tier", "normal"))
-			var card_src: String = "realm_gold_boss" if is_gold_boss else ("realm_elite" if r_tier == "elite" else "realm_normal")
-			var card_extra: float = 0.0
-			if bool(e.get("is_dual_element", false)):
-				var dr_cfg: Dictionary = DataDB.craft_cards_raw.get("drop_rates", {})
-				card_extra = float(dr_cfg.get("dual_element_gold_boss_bonus", 0.10)) if is_gold_boss else (float(dr_cfg.get("dual_element_elite_bonus", 0.04)) if r_tier == "elite" else 0.0)
-			var drop_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, card_src, rng, card_extra)
-			if not drop_card_id.is_empty():
-				GameState.add_realm_pending_card(drop_card_id, 1)
-				var dc_def: Dictionary = DataDB.get_craft_card(drop_card_id)
-				loot_note += "＋功能卡【%s】" % str(dc_def.get("short_zh", drop_card_id))
-				_spawn_cell_popup(ec, "★%s!" % str(dc_def.get("short_zh", "功能卡")), Color(str(dc_def.get("color_hex", "#FFD54F"))), 24)
-			var exp_mult: float = float(e.get("exp_mult", 1.0))
-			var exp_gain: int = max(1, int(round(float(int(e_def.get("base_exp", 18)) + _compute_env_total() * 2) * exp_mult)))
-			GameState.sync_player_after_combat(hero_unit)
-			var lv_res: Dictionary = GameState.add_exp(exp_gain)
-			GameState.advance_expedition_battle(1)
-			var lv_note := ""
-			if bool(lv_res.get("leveled_up", false)):
-				var keep_shield: int = int(hero_unit.get("shield", 0))
-				hero_unit = GameState.build_player_combat_unit()
-				_apply_floor_affix_to_hero(hero_unit)
-				hero_unit["shield"] = keep_shield
-				AudioManager.play("level_up")
-				_spawn_cell_popup(_get_player_cell(), "升級 Lv.%d!" % int(lv_res["new_level"]), Color(1.0, 0.90, 0.32), 28)
-				lv_note = " ★升級 Lv.%d(屬性+%d 天賦+%d)" % [int(lv_res["new_level"]), int(lv_res.get("stat_points_gained", 5)), int(lv_res.get("talent_points_gained", 1))]
-			elif is_gold_boss:
-				AudioManager.play("chest")
-			var gem_note := ""
-			if is_gold_boss:
-				var mod_gem_b: int = int((GameState.realm.get("map_device_effects", {}) as Dictionary).get("gold_boss_gem_bonus", 0))
-				var g_gain: int = GameState.award_realm_gold_boss_gems(int(GameState.realm.get("floor_index", 1)), mod_gem_b)
-				if g_gain > 0:
-					gem_note = "、星鑽 +%d" % g_gain
-					_spawn_cell_popup(ec, "星鑽 +%d!" % g_gain, Color(0.44, 0.92, 1.0), 25)
-			msg += " 擊殺！EXP+%d、掉落 %s %s%s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, gem_note, lv_note]
+			msg += _resolve_realm_enemy_kill(e, ec, emp_list)
 	elif int(res.get("restored_hp", 0)) > 0 or res.has("shield_added"):
 		var hp_s: int = int(res.get("restored_hp", 0))
 		var sh_s: int = int(res.get("shield_added", 0))
@@ -1432,8 +1382,10 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		msg = "使用道具（耗1回合）HP +%d / MP +%d" % [hp_r, mp_r]
 	else:
 		AudioManager.play("tap")
-		_spawn_cell_popup(_get_player_cell(), "防禦 +%dMP" % int(res.get("mp_recovered", 0)), Color(0.75, 0.88, 1.0), 21)
-		msg = "進入防禦架勢（MP +%d）" % int(res.get("mp_recovered", 0))
+		var d_sh: int = int(res.get("defend_shield_added", 0))
+		var d_pop: String = ("防禦 +%dMP 盾+%d" % [int(res.get("mp_recovered", 0)), d_sh]) if d_sh > 0 else ("防禦 +%dMP" % int(res.get("mp_recovered", 0)))
+		_spawn_cell_popup(_get_player_cell(), d_pop, Color(0.75, 0.92, 1.0), 21)
+		msg = "進入防禦架勢（MP +%d%s）" % [int(res.get("mp_recovered", 0)), ("、護盾 +%d" % d_sh) if d_sh > 0 else ""]
 
 	if int(res.get("regen_hp", 0)) > 0:
 		_spawn_cell_popup(_get_player_cell(), "回血 +%d" % int(res["regen_hp"]), Color(0.45, 0.98, 0.65), 19)
@@ -1446,6 +1398,64 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 	is_animating = false
 	canvas.input_locked = false
 	_refresh()
+
+
+func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> String:
+	var is_gold_boss: bool = (str(e.get("rarity_tier", "")) == "gold_boss")
+	e["alive"] = false
+	var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
+	var drop_mult: float = float(e.get("drop_mult", 1.0))
+	var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops_multi(e_def, emp_list, rng, drop_mult)
+	for mid: String in drops.keys():
+		GameState.add_realm_pending_material(mid, int(drops[mid]))
+	var loot_note := ""
+	var eq_chance: float = float(e.get("equip_chance", 0.35))
+	if rng.randf() < eq_chance:
+		var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
+		var extra_rar: float = float(e.get("bonus_rarity", 0.0))
+		var force_rar: String = _roll_equipment_rarity_with_floor(str(e.get("min_rarity", "")), extra_rar)
+		var drop_ilvl: int = max(1, int(GameState.realm.get("floor_index", 1)) + (1 if is_gold_boss else 0))
+		var rolled_eq: Dictionary = loot_gen.generate_equipment("", float(floor_state.get("rarity_bonus", 0.0)) + extra_rar, rng, force_rar, drop_ilvl)
+		GameState.add_realm_pending_equipment(rolled_eq)
+		var r_zh: String = DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common")))
+		loot_note = "＋[Lv.%d %s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", ""))]
+		_spawn_cell_popup(ec, "★Lv.%d[%s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", "")).left(4)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 21)
+	var r_tier: String = str(e.get("rarity_tier", "normal"))
+	var card_src: String = "realm_gold_boss" if is_gold_boss else ("realm_elite" if r_tier == "elite" else "realm_normal")
+	var card_extra: float = 0.0
+	if bool(e.get("is_dual_element", false)):
+		var dr_cfg: Dictionary = DataDB.craft_cards_raw.get("drop_rates", {})
+		card_extra = float(dr_cfg.get("dual_element_gold_boss_bonus", 0.10)) if is_gold_boss else (float(dr_cfg.get("dual_element_elite_bonus", 0.04)) if r_tier == "elite" else 0.0)
+	var drop_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, card_src, rng, card_extra)
+	if not drop_card_id.is_empty():
+		GameState.add_realm_pending_card(drop_card_id, 1)
+		var dc_def: Dictionary = DataDB.get_craft_card(drop_card_id)
+		loot_note += "＋功能卡【%s】" % str(dc_def.get("short_zh", drop_card_id))
+		_spawn_cell_popup(ec, "★%s!" % str(dc_def.get("short_zh", "功能卡")), Color(str(dc_def.get("color_hex", "#FFD54F"))), 24)
+	var exp_mult: float = float(e.get("exp_mult", 1.0))
+	var exp_gain: int = max(1, int(round(float(int(e_def.get("base_exp", 18)) + _compute_env_total() * 2) * exp_mult)))
+	GameState.sync_player_after_combat(hero_unit)
+	var lv_res: Dictionary = GameState.add_exp(exp_gain)
+	GameState.advance_expedition_battle(1)
+	var lv_note := ""
+	if bool(lv_res.get("leveled_up", false)):
+		var keep_shield: int = int(hero_unit.get("shield", 0))
+		hero_unit = GameState.build_player_combat_unit()
+		_apply_floor_affix_to_hero(hero_unit)
+		hero_unit["shield"] = keep_shield
+		AudioManager.play("level_up")
+		_spawn_cell_popup(_get_player_cell(), "升級 Lv.%d!" % int(lv_res["new_level"]), Color(1.0, 0.90, 0.32), 28)
+		lv_note = " ★升級 Lv.%d(屬性+%d 天賦+%d)" % [int(lv_res["new_level"]), int(lv_res.get("stat_points_gained", 5)), int(lv_res.get("talent_points_gained", 1))]
+	elif is_gold_boss:
+		AudioManager.play("chest")
+	var gem_note := ""
+	if is_gold_boss:
+		var mod_gem_b: int = int((GameState.realm.get("map_device_effects", {}) as Dictionary).get("gold_boss_gem_bonus", 0))
+		var g_gain: int = GameState.award_realm_gold_boss_gems(int(GameState.realm.get("floor_index", 1)), mod_gem_b)
+		if g_gain > 0:
+			gem_note = "、星鑽 +%d" % g_gain
+			_spawn_cell_popup(ec, "星鑽 +%d!" % g_gain, Color(0.44, 0.92, 1.0), 25)
+	return " 擊殺！EXP+%d、掉落 %s %s%s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, gem_note, lv_note]
 
 
 func _advance_enemies_turn_animated() -> void:
@@ -1473,7 +1483,14 @@ func _advance_enemies_turn_animated() -> void:
 			if bool(eres.get("dodged", false)):
 				AudioManager.play("step")
 				_spawn_cell_popup(player_cell, "閃避!", Color(0.75, 0.96, 1.0), 23)
-				status_label.text += " ｜閃避反擊!"
+				if eres.has("dodge_counter"):
+					var dc: Dictionary = eres["dodge_counter"]
+					var dc_dmg: int = int((dc.get("damage", {}) as Dictionary).get("final_damage", 0))
+					AudioManager.play("hit")
+					_spawn_cell_popup(e_cell, "⚡反擊 -%d" % dc_dmg, Color(0.45, 0.96, 1.0), 23)
+					status_label.text += " ｜⚡閃避反擊-%d!" % dc_dmg
+				else:
+					status_label.text += " ｜閃避!"
 			elif int(hero_unit.get("hp", 0)) <= 0:
 				is_animating = false
 				AudioManager.play("defeat")
@@ -1489,6 +1506,12 @@ func _advance_enemies_turn_animated() -> void:
 					var e_ds_dmg: int = int((e_ds.get("hit", {}) as Dictionary).get("hp_damage", 0))
 					_spawn_cell_popup(player_cell, "⚡連擊 -%d" % e_ds_dmg, Color(1.0, 0.62, 0.36), 21)
 					status_label.text += " ⚡連擊-%d" % e_ds_dmg
+				if int(eres.get("thorns_damage", 0)) > 0:
+					_spawn_cell_popup(e_cell, "🌵反傷 -%d" % int(eres["thorns_damage"]), Color(0.66, 0.98, 0.56), 22)
+					status_label.text += " 🌵反傷-%d" % int(eres["thorns_damage"])
+			if int(e.get("hp", 0)) <= 0:
+				var e_emp_list: Array = e.get("empowered_elements", [str(e.get("empowered_element", "wood"))])
+				status_label.text += _resolve_realm_enemy_kill(e, e_cell, e_emp_list)
 		elif dist <= 6:
 			# 反風箏：被遠射警戒、菁英或小黃王在射程內且視線無阻時，有機會以元素反擊彈回擊
 			var can_bolt: bool = (dist <= bolt_range) and _has_realm_los(e_cell, player_cell) and (is_alerted or r_tier == "elite" or r_tier == "gold_boss")

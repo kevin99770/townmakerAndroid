@@ -14,7 +14,7 @@ const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 
-const APP_VERSION_TEXT := "v1.11.0-test"
+const APP_VERSION_TEXT := "v1.12.0-test"
 
 signal message_emitted(text: String)
 
@@ -34,6 +34,10 @@ var forge_confirm_salvage_mode: String = "" # "", "common", "magic"
 var forge_infusion_elements: Array[String] = []
 var selected_skill_slot: int = 0
 var selected_talent_node_id: String = ""
+var talent_subtab: String = "tree" # "tree", "skills"
+var talent_branch_filter: String = "all" # "all", "berserk", "bastion", "shadow", "arcane", "hybrid"
+var talent_view_zoom: float = 0.78
+var talent_view_pan := Vector2.ZERO
 var confirm_new_game_armed: bool = false
 var _slot_spinning: bool = false
 var _slot_last_reels: Array[String] = ["crown", "gem", "sword"]
@@ -1603,13 +1607,366 @@ func _build_shop() -> void:
 
 
 func _build_talent_tree() -> void:
-	# ── 嚴格上限 4 格主動技能配置（裝備專屬技能穿戴後可從下方選入） ──
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
+	var allocated: Array = GameState.player.get("allocated_talents", [])
+	var lvl: int = int(GameState.player.get("level", 1))
+	var remain: int = tc.get_remaining_points(lvl, allocated)
+	var total_nodes: int = (DataDB.talent_tree_data.get("nodes", []) as Array).size()
+
+	# ── 頂部雙子分頁切換列（一打開就直達 53 節點跨界星盤，免向下捲動） ──
+	var sub_row := HBoxContainer.new()
+	sub_row.add_theme_constant_override("separation", 12)
+	body_container.add_child(sub_row)
+
+	var tab_specs: Array[Array] = [
+		["tree", "🌟 交聯天賦星盤（%d 點｜剩 %d 點）" % [total_nodes, remain]],
+		["skills", "⚔ 技能配置・流派預設・遺物"]
+	]
+	for spec: Array in tab_specs:
+		var t_id: String = str(spec[0])
+		var btn := Button.new()
+		btn.text = str(spec[1])
+		btn.custom_minimum_size = Vector2(300, 48)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if talent_subtab == t_id:
+			btn.modulate = Color(1.0, 0.90, 0.48)
+		btn.pressed.connect(func() -> void:
+			talent_subtab = t_id
+			AudioManager.play("tap")
+			_rebuild_content()
+		)
+		sub_row.add_child(btn)
+
+	if talent_subtab == "tree":
+		_build_talent_tree_canvas_view(tc, allocated, lvl, remain)
+	else:
+		_build_talent_skills_and_presets_view(tc)
+
+
+func _build_talent_tree_canvas_view(tc: TalentCalcRef, allocated: Array, lvl: int, remain: int) -> void:
+	var bonus: Dictionary = tc.compute_bonuses(allocated)
+	var active_ks: Array[Dictionary] = tc.get_active_keystones(allocated)
+	var ks_names: PackedStringArray = []
+	for kd: Dictionary in active_ks:
+		ks_names.append(str(kd.get("name_zh", "")).replace("核心：", ""))
+	var ks_summary: String = ("已啟動核心：" + "、".join(ks_names)) if not ks_names.is_empty() else "已啟動核心：無（外環與四跨界橋共 9 個核心可自由組合）"
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	body_container.add_child(top)
+
+	var hp_reg_txt: String = "禁回" if int(bonus.get("disable_hp_regen", 0)) > 0 else ("+%d" % int(bonus.get("hp_regen_per_turn", 0)))
+	var special_parts: PackedStringArray = []
+	if float(bonus.get("double_strike_bonus", 0.0)) > 0.0:
+		special_parts.append("連擊+%.0f%%" % (float(bonus["double_strike_bonus"]) * 100.0))
+	if float(bonus.get("thorns_reflect_ratio", 0.0)) > 0.0:
+		special_parts.append("反傷%.0f%%" % (float(bonus["thorns_reflect_ratio"]) * 100.0))
+	if float(bonus.get("dodge_counter_ratio", 0.0)) > 0.0:
+		special_parts.append("閃避反擊%.0f%%" % (float(bonus["dodge_counter_ratio"]) * 100.0))
+	if int(bonus.get("crit_shield_gain", 0)) > 0:
+		special_parts.append("暴盾+%d" % int(bonus["crit_shield_gain"]))
+	if int(bonus.get("shield_on_defend", 0)) > 0:
+		special_parts.append("防盾+%d" % int(bonus["shield_on_defend"]))
+	if float(bonus.get("status_damage_bonus", 0.0)) > 0.0:
+		special_parts.append("異常增傷+%.0f%%" % (float(bonus["status_damage_bonus"]) * 100.0))
+	if int(bonus.get("skill_mp_discount", 0)) > 0:
+		special_parts.append("技耗-%dMP" % int(bonus["skill_mp_discount"]))
+	if int(bonus.get("cannot_be_dodged", 0)) > 0:
+		special_parts.append("必中")
+	if int(bonus.get("disable_crit", 0)) > 0:
+		special_parts.append("禁暴")
+	var special_line: String = ("｜特技：" + " ".join(special_parts)) if not special_parts.is_empty() else ""
+
+	var stat_lbl := Label.new()
+	stat_lbl.text = (
+		"Lv.%d｜剩餘：%d 點（已配 %d）｜力+%d 敏+%d 智+%d 體+%d｜攻+%d 防+%d HP+%d MP+%d 速+%d｜回血%s 回魔+%d\n"
+		+ "%s%s"
+	) % [
+		lvl, remain, allocated.size(),
+		int(bonus.get("str", 0)), int(bonus.get("agi", 0)), int(bonus.get("int", 0)), int(bonus.get("vit", 0)),
+		int(bonus["atk"]), int(bonus["def"]), int(bonus["max_hp"]), int(bonus["max_mp"]), int(bonus["speed"]),
+		hp_reg_txt, int(bonus.get("mp_regen_per_turn", 0)),
+		ks_summary, special_line
+	]
+	stat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stat_lbl.add_theme_font_size_override("font_size", 16)
+	stat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top.add_child(stat_lbl)
+
+	var reset_btn := Button.new()
+	reset_btn.text = "免費重置"
+	reset_btn.custom_minimum_size = Vector2(126, 46)
+	reset_btn.pressed.connect(func() -> void:
+		GameState.reset_talents()
+		selected_talent_node_id = ""
+		SaveManager.save_game()
+		AudioManager.play("tap")
+		feedback_label.text = "已免費重置全部天賦點。"
+		_rebuild_content()
+	)
+	top.add_child(reset_btn)
+
+	# ── 分支篩選高亮列 ＋ 畫布縮放快捷控制列 ──
+	var ctrl_row := HBoxContainer.new()
+	ctrl_row.add_theme_constant_override("separation", 8)
+	body_container.add_child(ctrl_row)
+
+	var filter_specs: Array[Array] = [
+		["all", "全部"],
+		["berserk", "狂戰"],
+		["bastion", "磐石"],
+		["shadow", "迅影"],
+		["arcane", "秘法"],
+		["hybrid", "✦跨界橋"]
+	]
+	for fspec: Array in filter_specs:
+		var fid: String = str(fspec[0])
+		var fbtn := Button.new()
+		fbtn.text = str(fspec[1])
+		fbtn.custom_minimum_size = Vector2(96 if fid == "hybrid" else 76, 38)
+		if talent_branch_filter == fid:
+			fbtn.modulate = Color(1.0, 0.90, 0.45)
+		fbtn.pressed.connect(func() -> void:
+			talent_branch_filter = fid
+			AudioManager.play("tap")
+			_rebuild_content()
+		)
+		ctrl_row.add_child(fbtn)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl_row.add_child(spacer)
+
+	var zoom_out_btn := Button.new()
+	zoom_out_btn.text = "－"
+	zoom_out_btn.custom_minimum_size = Vector2(46, 38)
+	var zoom_lbl := Label.new()
+	zoom_lbl.text = "%.0f%%" % (talent_view_zoom * 100.0)
+	zoom_lbl.custom_minimum_size = Vector2(56, 38)
+	zoom_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zoom_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	zoom_lbl.add_theme_font_size_override("font_size", 16)
+	var zoom_in_btn := Button.new()
+	zoom_in_btn.text = "＋"
+	zoom_in_btn.custom_minimum_size = Vector2(46, 38)
+	var center_btn := Button.new()
+	center_btn.text = "置中"
+	center_btn.custom_minimum_size = Vector2(68, 38)
+	ctrl_row.add_child(zoom_out_btn)
+	ctrl_row.add_child(zoom_lbl)
+	ctrl_row.add_child(zoom_in_btn)
+	ctrl_row.add_child(center_btn)
+
+	# ── 節點預覽、最短路徑沿路點亮與單點退點操作列 ──
+	var preview_card := PanelContainer.new()
+	preview_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.84, 0.45, 0.78), 0.84, 14, 8))
+	body_container.add_child(preview_card)
+	var prev_row := HBoxContainer.new()
+	prev_row.add_theme_constant_override("separation", 12)
+	preview_card.add_child(prev_row)
+	var prev_lbl := Label.new()
+	prev_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prev_lbl.add_theme_font_size_override("font_size", 17)
+	prev_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prev_row.add_child(prev_lbl)
+
+	var start_id: String = str(DataDB.talent_tree_data.get("starting_node_id", "origin_core"))
+	if selected_talent_node_id.is_empty() or tc.get_node_def(selected_talent_node_id).is_empty():
+		prev_lbl.text = "點擊星盤任一節點預覽效果與最短到達路徑；四象限可由金色虛線「跨界橋樑」自由串連，支援單點退點與沿路一鍵點亮！"
+	else:
+		var sel_def: Dictionary = tc.get_node_def(selected_talent_node_id)
+		var ntype: String = str(sel_def.get("type", "minor"))
+		var type_zh: String = "核心大點" if ntype == "keystone" else ("顯著被動" if ntype == "notable" else ("起點" if ntype == "start" else "基礎節點"))
+		var is_act: bool = (selected_talent_node_id == start_id) or allocated.has(selected_talent_node_id)
+		var can_alloc: bool = tc.can_allocate(selected_talent_node_id, allocated, lvl)
+		var can_refund: bool = tc.can_deallocate(selected_talent_node_id, allocated)
+		var path_steps: Array[String] = []
+		if not is_act:
+			path_steps = tc.find_shortest_path(selected_talent_node_id, allocated)
+		var st_zh: String = "已點亮" if is_act else ("可立即點亮" if can_alloc else (("沿路需 %d 點" % path_steps.size()) if not path_steps.is_empty() else "不可達"))
+		prev_lbl.text = "【%s】（%s｜%s）— %s" % [str(sel_def.get("name_zh", selected_talent_node_id)), type_zh, st_zh, str(sel_def.get("desc", ""))]
+		var target_nid: String = selected_talent_node_id
+		if can_alloc:
+			var confirm_btn := Button.new()
+			confirm_btn.text = "點亮 (1點)"
+			confirm_btn.custom_minimum_size = Vector2(138, 44)
+			confirm_btn.modulate = Color(1.0, 0.92, 0.50)
+			confirm_btn.pressed.connect(func() -> void:
+				var nd: Dictionary = tc.get_node_def(target_nid)
+				if GameState.allocate_talent(target_nid):
+					SaveManager.save_game()
+					AudioManager.play("skill")
+					feedback_label.text = "已點亮【%s】：%s" % [str(nd.get("name_zh", target_nid)), str(nd.get("desc", ""))]
+					_rebuild_content()
+				else:
+					AudioManager.play("error")
+			)
+			prev_row.add_child(confirm_btn)
+		elif not is_act and path_steps.size() >= 2:
+			var path_btn := Button.new()
+			path_btn.text = "沿路點亮 (%d點)" % path_steps.size()
+			path_btn.custom_minimum_size = Vector2(166, 44)
+			path_btn.disabled = path_steps.size() > remain
+			if not path_btn.disabled:
+				path_btn.modulate = Color(0.55, 0.96, 1.0)
+			path_btn.pressed.connect(func() -> void:
+				var res: Dictionary = GameState.allocate_talent_path(target_nid)
+				if bool(res.get("ok", false)):
+					SaveManager.save_game()
+					AudioManager.play("level_up")
+					feedback_label.text = "已沿最短路徑一次點亮 %d 個節點，抵達【%s】！" % [int(res.get("spent", 0)), str(sel_def.get("name_zh", target_nid))]
+					_rebuild_content()
+				else:
+					AudioManager.play("error")
+					feedback_label.text = str(res.get("reason", "沿路點亮失敗"))
+			)
+			prev_row.add_child(path_btn)
+		elif is_act and target_nid != start_id:
+			var refund_btn := Button.new()
+			refund_btn.text = "退回此點" if can_refund else "支撐他點中"
+			refund_btn.custom_minimum_size = Vector2(140, 44)
+			refund_btn.disabled = not can_refund
+			if can_refund:
+				refund_btn.modulate = Color(1.0, 0.72, 0.62)
+			refund_btn.pressed.connect(func() -> void:
+				if GameState.deallocate_talent(target_nid):
+					SaveManager.save_game()
+					AudioManager.play("tap")
+					feedback_label.text = "已免費退回節點【%s】並返還 1 點天賦點。" % str(sel_def.get("name_zh", target_nid))
+					_rebuild_content()
+				else:
+					AudioManager.play("error")
+			)
+			prev_row.add_child(refund_btn)
+
+	# ── 可縮放平移之 53 節點星盤畫布 ──
+	var tree_canvas := TalentTreeCanvasRef.new()
+	tree_canvas.custom_minimum_size = Vector2(1200, 560)
+	tree_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_canvas.setup(DataDB.talent_tree_data, allocated, lvl, selected_talent_node_id, talent_branch_filter, talent_view_zoom, talent_view_pan)
+	tree_canvas.view_changed.connect(func(nz: float, np: Vector2) -> void:
+		talent_view_zoom = nz
+		talent_view_pan = np
+		if is_instance_valid(zoom_lbl):
+			zoom_lbl.text = "%.0f%%" % (nz * 100.0)
+	)
+	zoom_out_btn.pressed.connect(func() -> void:
+		tree_canvas.zoom_by(-0.14)
+		AudioManager.play("tap")
+	)
+	zoom_in_btn.pressed.connect(func() -> void:
+		tree_canvas.zoom_by(0.14)
+		AudioManager.play("tap")
+	)
+	center_btn.pressed.connect(func() -> void:
+		tree_canvas.reset_view()
+		AudioManager.play("tap")
+	)
+	tree_canvas.node_clicked.connect(func(node_id: String) -> void:
+		var node_def: Dictionary = tc.get_node_def(node_id)
+		if selected_talent_node_id == node_id and tc.can_allocate(node_id, allocated, lvl):
+			if GameState.allocate_talent(node_id):
+				SaveManager.save_game()
+				AudioManager.play("skill")
+				feedback_label.text = "已點亮【%s】：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
+				_rebuild_content()
+				return
+		selected_talent_node_id = node_id
+		AudioManager.play("tap")
+		if allocated.has(node_id) or node_id == start_id:
+			var rf_hint: String = "（可點上方「退回此點」單點退還）" if tc.can_deallocate(node_id, allocated) else ""
+			feedback_label.text = "已點亮【%s】：%s%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", "")), rf_hint]
+		elif tc.can_allocate(node_id, allocated, lvl):
+			feedback_label.text = "已選取【%s】：%s（再點一次或按上方「點亮」確認）" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
+		else:
+			var sp: Array[String] = tc.find_shortest_path(node_id, allocated)
+			feedback_label.text = "預覽【%s】（距目前已點天賦 %d 步，星盤藍線已標示最短路徑）：%s" % [str(node_def.get("name_zh", node_id)), sp.size(), str(node_def.get("desc", ""))]
+		_rebuild_content()
+	)
+	body_container.add_child(tree_canvas)
+
+
+func _build_talent_skills_and_presets_view(_tc: TalentCalcRef) -> void:
+	# ── 1. 三組流派構築預設（一鍵儲存／切換：天賦點＋四大屬性＋4 招主動技） ──
+	var preset_hdr := Label.new()
+	preset_hdr.text = "【流派構築預設（3 槽位｜一鍵同步儲存／切換天賦＋屬性配點＋出戰技能）】"
+	preset_hdr.add_theme_font_size_override("font_size", 21)
+	preset_hdr.modulate = Color(1.0, 0.90, 0.62)
+	body_container.add_child(preset_hdr)
+
+	var preset_row := HBoxContainer.new()
+	preset_row.add_theme_constant_override("separation", 12)
+	body_container.add_child(preset_row)
+	var presets: Array = GameState.get_build_presets()
+	var default_labels: Array[String] = ["流派 1（主塔攻堅）", "流派 2（秘境速刷）", "流派 3（實驗構築）"]
+	for pi in range(3):
+		var slot_idx: int = pi
+		var pd: Dictionary = presets[slot_idx]
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.55, 0.86, 0.98, 0.72) if not pd.is_empty() else Color(0.50, 0.54, 0.62, 0.55), 0.80, 14, 10))
+		preset_row.add_child(card)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 6)
+		card.add_child(cv)
+		var p_lbl := Label.new()
+		p_lbl.add_theme_font_size_override("font_size", 16)
+		p_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if pd.is_empty():
+			p_lbl.text = "%s\n（尚未儲存配置）" % default_labels[slot_idx]
+			p_lbl.modulate = Color(0.75, 0.78, 0.84)
+		else:
+			var t_cnt: int = (pd.get("allocated_talents", []) as Array).size()
+			p_lbl.text = "%s（%d 點天賦）\n核心：%s" % [str(pd.get("name", default_labels[slot_idx])), t_cnt, str(pd.get("keystone_summary", "自由構築"))]
+			p_lbl.modulate = Color(0.95, 0.96, 0.88)
+		cv.add_child(p_lbl)
+
+		var pb_row := HBoxContainer.new()
+		pb_row.add_theme_constant_override("separation", 8)
+		cv.add_child(pb_row)
+		var save_p_btn := Button.new()
+		save_p_btn.text = "存入目前"
+		save_p_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		save_p_btn.custom_minimum_size = Vector2(0, 38)
+		save_p_btn.pressed.connect(func() -> void:
+			var res: Dictionary = GameState.save_build_preset(slot_idx, default_labels[slot_idx])
+			if bool(res.get("ok", false)):
+				SaveManager.save_game()
+				AudioManager.play("coin")
+				feedback_label.text = "已將目前天賦、屬性與技能儲存至【%s】！" % default_labels[slot_idx]
+				_rebuild_content()
+		)
+		pb_row.add_child(save_p_btn)
+
+		var load_p_btn := Button.new()
+		load_p_btn.text = "一鍵套用"
+		load_p_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		load_p_btn.custom_minimum_size = Vector2(0, 38)
+		load_p_btn.disabled = pd.is_empty()
+		if not pd.is_empty():
+			load_p_btn.modulate = Color(0.72, 0.98, 0.82)
+		load_p_btn.pressed.connect(func() -> void:
+			var res: Dictionary = GameState.apply_build_preset(slot_idx)
+			if bool(res.get("ok", false)):
+				SaveManager.save_game()
+				AudioManager.play("skill")
+				feedback_label.text = "已套用流派【%s】（還原 %d 個天賦點、剩餘屬性點 %d）。" % [str(res.get("name", "")), int(res.get("talents_applied", 0)), int(res.get("unspent_stat_points", 0))]
+				_rebuild_content()
+			else:
+				AudioManager.play("error")
+				feedback_label.text = str(res.get("reason", "套用失敗"))
+		)
+		pb_row.add_child(load_p_btn)
+
+	# ── 2. 嚴格上限 4 格主動技能配置（裝備專屬技能穿戴後可從下方選入） ──
 	var sk_header := Label.new()
-	sk_header.text = "【出戰主動技能配置（嚴格上限 4 招；裝備專屬技穿戴後可選入，被動技由天賦樹點亮）】"
+	sk_header.text = "\n【出戰主動技能配置（嚴格上限 4 招；裝備專屬技穿戴後可選入，被動技由天賦星盤點亮）】"
 	sk_header.add_theme_font_size_override("font_size", 21)
 	sk_header.modulate = Color(1.0, 0.90, 0.62)
 	body_container.add_child(sk_header)
 
+	var hero_u: Dictionary = GameState.build_player_combat_unit()
 	var active_skills: Array = GameState.player.get("unlocked_skills", [])
 	var max_slots: int = int(DataDB.combat_balance.get("turn_rules", {}).get("active_skill_slots", 4))
 	var slot_row := HFlowContainer.new()
@@ -1634,9 +1991,15 @@ func _build_talent_tree() -> void:
 		slot_row.add_child(slot_btn)
 
 	var sk_disc: float = GameState.get_resident_perk_value("skill_upgrade_discount")
-	if sk_disc > 0.0:
+	var mp_disc: int = int(hero_u.get("skill_mp_discount", 0))
+	if sk_disc > 0.0 or mp_disc > 0:
+		var perk_notes: PackedStringArray = []
+		if sk_disc > 0.0:
+			perk_notes.append("翡翠學者阿葉：技能升級消耗 -%.0f%%" % (sk_disc * 100.0))
+		if mp_disc > 0:
+			perk_notes.append("天賦法力節流：全部技能耗魔 -%d MP" % mp_disc)
 		var sk_perk_l := Label.new()
-		sk_perk_l.text = "★ 翡翠學者阿葉協助中：主動技能升級消耗 -%.0f%%" % (sk_disc * 100.0)
+		sk_perk_l.text = "★ " + " ｜ ".join(perk_notes)
 		sk_perk_l.add_theme_font_size_override("font_size", 17)
 		sk_perk_l.modulate = Color(0.68, 0.98, 0.80)
 		body_container.add_child(sk_perk_l)
@@ -1655,6 +2018,7 @@ func _build_talent_tree() -> void:
 		var equip_pos: int = active_skills.find(sid)
 		var sk_lv: int = GameState.get_skill_level(sid)
 		var eff_sk: Dictionary = CombatEngineRef.get_effective_skill_stats(sk, sk_lv, DataDB.combat_balance)
+		var eff_mp: int = CombatEngineRef.get_actor_skill_mp_cost(sk, hero_u, DataDB.combat_balance)
 		var max_sk_lv: int = int(eff_sk["max_level"])
 		var up_cost: Dictionary = GameState.get_skill_upgrade_cost(sid)
 
@@ -1674,7 +2038,7 @@ func _build_talent_tree() -> void:
 			str(sk.get("name_zh", sid)),
 			sk_lv,
 			el_name,
-			int(eff_sk["mp_cost"]),
+			eff_mp,
 			mult_tag,
 			status_line
 		]
@@ -1715,128 +2079,7 @@ func _build_talent_tree() -> void:
 		)
 		cell_vbox.add_child(up_btn)
 
-	# ── 類 PoE 四分支被動天賦樹（點擊預覽／再點一次或按確認點亮） ──
-	var tree_hdr := Label.new()
-	tree_hdr.text = "\n【天賦石碑（4 分支 29 節點｜首點預覽、再點或按確認點亮）】"
-	tree_hdr.add_theme_font_size_override("font_size", 22)
-	tree_hdr.modulate = Color(1.0, 0.90, 0.62)
-	body_container.add_child(tree_hdr)
-
-	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
-	var allocated: Array = GameState.player.get("allocated_talents", [])
-	var lvl: int = int(GameState.player.get("level", 1))
-	var remain: int = tc.get_remaining_points(lvl, allocated)
-	var bonus: Dictionary = tc.compute_bonuses(allocated)
-
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 18)
-	body_container.add_child(top)
-
-	var hp_reg_txt: String = "禁回" if int(bonus.get("disable_hp_regen", 0)) > 0 else ("+%d" % int(bonus.get("hp_regen_per_turn", 0)))
-	var stat_lbl := Label.new()
-	stat_lbl.text = (
-		"Lv.%d｜剩餘天賦點：%d ｜ 加成：力+%d 敏+%d 智+%d 體+%d｜攻+%d 防+%d HP+%d MP+%d 速+%d\n"
-		+ "進階：暴率相對+%.0f%% 固定+%.0f%% 暴傷+%.0f%%｜增傷+%.0f%% 減傷+%.0f%% 閃避+%.0f%%｜物吸+%.0f%% 元吸+%.0f%%｜回血%s 回魔+%d"
-	) % [
-		lvl, remain,
-		int(bonus.get("str", 0)), int(bonus.get("agi", 0)), int(bonus.get("int", 0)), int(bonus.get("vit", 0)),
-		int(bonus["atk"]), int(bonus["def"]), int(bonus["max_hp"]), int(bonus["max_mp"]), int(bonus["speed"]),
-		float(bonus.get("crit_chance_increased_ratio", 0.0)) * 100.0,
-		float(bonus["crit_chance_bonus"]) * 100.0,
-		float(bonus.get("crit_multiplier_bonus", 0.0)) * 100.0,
-		float(bonus["damage_bonus_ratio"]) * 100.0,
-		float(bonus["damage_reduction_ratio"]) * 100.0,
-		float(bonus.get("dodge_chance", 0.0)) * 100.0,
-		float(bonus.get("physical_lifesteal", 0.0)) * 100.0,
-		float(bonus.get("elemental_lifesteal", 0.0)) * 100.0,
-		hp_reg_txt,
-		int(bonus.get("mp_regen_per_turn", 0))
-	]
-	stat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stat_lbl.add_theme_font_size_override("font_size", 18)
-	stat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	top.add_child(stat_lbl)
-
-	var reset_btn := Button.new()
-	reset_btn.text = "免費重置天賦"
-	reset_btn.custom_minimum_size = Vector2(170, 50)
-	reset_btn.pressed.connect(func() -> void:
-		GameState.reset_talents()
-		selected_talent_node_id = ""
-		SaveManager.save_game()
-		AudioManager.play("tap")
-		feedback_label.text = "已免費重置全部天賦點。"
-		_rebuild_content()
-	)
-	top.add_child(reset_btn)
-
-	# ── 節點預覽與確認列（置於畫布上方免捲動） ──
-	var preview_card := PanelContainer.new()
-	preview_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.84, 0.45, 0.78), 0.84, 16, 10))
-	body_container.add_child(preview_card)
-	var prev_row := HBoxContainer.new()
-	prev_row.add_theme_constant_override("separation", 14)
-	preview_card.add_child(prev_row)
-	var prev_lbl := Label.new()
-	prev_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prev_lbl.add_theme_font_size_override("font_size", 18)
-	prev_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	prev_row.add_child(prev_lbl)
-
-	var start_id: String = str(DataDB.talent_tree_data.get("starting_node_id", "origin_core"))
-	if selected_talent_node_id.is_empty() or tc.get_node_def(selected_talent_node_id).is_empty():
-		prev_lbl.text = "點擊下方任一天賦節點即可預覽效果；可配置的節點再點一次或按右側按鈕即可點亮。"
-	else:
-		var sel_def: Dictionary = tc.get_node_def(selected_talent_node_id)
-		var ntype: String = str(sel_def.get("type", "minor"))
-		var type_zh: String = "核心大點" if ntype == "keystone" else ("顯著被動" if ntype == "notable" else ("起點" if ntype == "start" else "基礎節點"))
-		var is_act: bool = (selected_talent_node_id == start_id) or allocated.has(selected_talent_node_id)
-		var can_alloc: bool = tc.can_allocate(selected_talent_node_id, allocated, lvl)
-		var st_zh: String = "已點亮" if is_act else ("可配置" if can_alloc else ("點數不足" if remain <= 0 else "需先點亮相鄰節點"))
-		prev_lbl.text = "【%s】（%s｜%s）— %s" % [str(sel_def.get("name_zh", selected_talent_node_id)), type_zh, st_zh, str(sel_def.get("desc", ""))]
-		if can_alloc:
-			var confirm_btn := Button.new()
-			confirm_btn.text = "點亮此節點"
-			confirm_btn.custom_minimum_size = Vector2(150, 46)
-			confirm_btn.modulate = Color(1.0, 0.92, 0.50)
-			var target_nid: String = selected_talent_node_id
-			confirm_btn.pressed.connect(func() -> void:
-				var nd: Dictionary = tc.get_node_def(target_nid)
-				if GameState.allocate_talent(target_nid):
-					SaveManager.save_game()
-					AudioManager.play("skill")
-					feedback_label.text = "已點亮【%s】：%s" % [str(nd.get("name_zh", target_nid)), str(nd.get("desc", ""))]
-					_rebuild_content()
-				else:
-					AudioManager.play("error")
-			)
-			prev_row.add_child(confirm_btn)
-
-	var tree_canvas := TalentTreeCanvasRef.new()
-	tree_canvas.custom_minimum_size = Vector2(1200, 620)
-	tree_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_canvas.setup(DataDB.talent_tree_data, allocated, lvl, selected_talent_node_id)
-	tree_canvas.node_clicked.connect(func(node_id: String) -> void:
-		var node_def: Dictionary = tc.get_node_def(node_id)
-		if selected_talent_node_id == node_id and tc.can_allocate(node_id, allocated, lvl):
-			if GameState.allocate_talent(node_id):
-				SaveManager.save_game()
-				AudioManager.play("skill")
-				feedback_label.text = "已點亮【%s】：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
-				_rebuild_content()
-				return
-		selected_talent_node_id = node_id
-		AudioManager.play("tap")
-		if allocated.has(node_id) or node_id == start_id:
-			feedback_label.text = "已點亮【%s】：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
-		elif tc.can_allocate(node_id, allocated, lvl):
-			feedback_label.text = "已選取【%s】：%s（再點一次或按上方「點亮此節點」確認）" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
-		else:
-			feedback_label.text = "預覽【%s】（需相鄰已點亮節點且有剩餘點數）：%s" % [str(node_def.get("name_zh", node_id)), str(node_def.get("desc", ""))]
-		_rebuild_content()
-	)
-	body_container.add_child(tree_canvas)
-
+	# ── 3. 已解鎖全局遺物 ──
 	var relic_header := Label.new()
 	relic_header.text = "\n【已解鎖全局遺物（主塔主題區 Boss 戰勝掉落）】"
 	relic_header.add_theme_font_size_override("font_size", 22)
@@ -1971,17 +2214,19 @@ func _build_character_stats() -> void:
 	core_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var spd_val: int = int(u["speed"])
 	var base_ds_pct: float = CombatEngineRef.compute_double_strike_chance(spd_val, spd_val, DataDB.combat_balance) * 100.0
+	var talent_ds_pct: float = float(u.get("double_strike_bonus", 0.0)) * 100.0
+	var total_ds_pct: float = minf(65.0 if talent_ds_pct > 0.0 else 45.0, base_ds_pct + talent_ds_pct)
 	core_lbl.text = (
 		"【基礎戰鬥屬性】\n"
 		+ "等級：Lv.%d（EXP %d / %d）｜目前武器：%s\n"
 		+ "生命上限：%d（目前 %d）｜魔力上限：%d（目前 %d）\n"
-		+ "攻擊：%d｜防禦：%d｜速度：%d（基礎疾速連擊 %.1f%%，每高敵 1 速再 +1%%，上限 45%%）\n"
-		+ "開戰護盾：+%d｜開戰額外 MP：+%d"
+		+ "攻擊：%d｜防禦：%d｜速度：%d（同速疾速連擊 %.1f%%［含天賦 +%.0f%%］，每高敵 1 速再 +1%%）\n"
+		+ "開戰護盾：+%d｜開戰額外 MP：+%d｜防禦額外護盾：+%d"
 	) % [
 		lvl, int(GameState.player.get("exp", 0)), GameState.get_exp_to_next_level(lvl), weapon_label,
 		int(u["max_hp"]), int(u["hp"]), int(u["max_mp"]), int(u["mp"]),
-		int(u["atk"]), int(u["def"]), spd_val, base_ds_pct,
-		int(u.get("first_turn_shield", 0)), int(u.get("start_mp_bonus", 0))
+		int(u["atk"]), int(u["def"]), spd_val, total_ds_pct, talent_ds_pct,
+		int(u.get("first_turn_shield", 0)), int(u.get("start_mp_bonus", 0)), int(u.get("shield_on_defend", 0))
 	]
 	core_card.add_child(core_lbl)
 
@@ -1989,27 +2234,37 @@ func _build_character_stats() -> void:
 	adv_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(1.0, 0.82, 0.42, 0.80), 0.80, 20, 14))
 	body_container.add_child(adv_card)
 	var regen_str: String = "已禁用（血債血償核心）" if bool(u.get("disable_hp_regen", false)) else ("+%d" % int(u.get("hp_regen_per_turn", 0)))
-	var adv_lbl := Label.new()
-	adv_lbl.add_theme_font_size_override("font_size", 20)
-	adv_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	adv_lbl.text = (
-		"【進階戰鬥細節屬性】\n"
-		+ "總暴擊率：%.1f%%（武器基礎 %.0f%% × (1 + 相對 %.0f%%) ＋ 固定 %.0f%%，上限 85%%）｜對燃燒暴率 +%.0f%%\n"
-		+ "暴擊傷害倍率：%.0f%%（基礎 150%% ＋ 加成 %.0f%%）\n"
-		+ "閃避率：%.1f%%（上限 60%%）｜總傷害加成：+%.0f%%｜總減傷：%.0f%%\n"
-		+ "每回合回復：HP %s ／ MP +%d\n"
-		+ "物理吸血：%.0f%%（物理傷害）｜元素吸血：%.0f%%（木水火土傷害）"
-	) % [
+	var crit_str: String = "0.0%%（不屈戰神：禁暴換必中）" if bool(u.get("disable_crit", false)) else ("%.1f%%（武器 %.0f%% × (1+%.0f%%) ＋ %.0f%%，上限 85%%）" % [
 		float(u.get("total_crit_chance", 0.03)) * 100.0,
 		float(u.get("base_crit_chance", 0.03)) * 100.0,
 		float(u.get("crit_chance_increased_ratio", 0.0)) * 100.0,
-		float(u.get("crit_chance_bonus", 0.0)) * 100.0,
+		float(u.get("crit_chance_bonus", 0.0)) * 100.0
+	])
+	var must_hit_tag: String = "｜★ 攻擊必中（不可被閃避）" if bool(u.get("cannot_be_dodged", false)) else ""
+	var adv_lbl := Label.new()
+	adv_lbl.add_theme_font_size_override("font_size", 19)
+	adv_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	adv_lbl.text = (
+		"【進階戰鬥細節與跨界天賦特效】\n"
+		+ "總暴擊率：%s｜對燃燒暴率 +%.0f%%%s\n"
+		+ "暴擊傷害倍率：%.0f%%（基礎 150%% ＋ 加成 %.0f%%）｜暴擊獲盾：+%d\n"
+		+ "閃避率：%.1f%%（上限 60%%）｜閃避反擊：%.0f%% 威力｜荊棘反傷：%.0f%%\n"
+		+ "總傷害加成：+%.0f%%｜異常目標增傷：+%.0f%%｜總減傷：%.0f%%｜技能耗魔減免：-%d MP\n"
+		+ "每回合回復：HP %s ／ MP +%d｜物理吸血：%.0f%%｜元素吸血：%.0f%%"
+	) % [
+		crit_str,
 		float(u.get("crit_vs_burn_bonus", 0.0)) * 100.0,
+		must_hit_tag,
 		float(u.get("total_crit_multiplier", 1.5)) * 100.0,
 		float(u.get("crit_multiplier_bonus", 0.0)) * 100.0,
+		int(u.get("crit_shield_gain", 0)),
 		float(u.get("dodge_chance", 0.0)) * 100.0,
+		float(u.get("dodge_counter_ratio", 0.0)) * 100.0,
+		float(u.get("thorns_reflect_ratio", 0.0)) * 100.0,
 		float(u.get("damage_bonus_ratio", 0.0)) * 100.0,
+		float(u.get("status_damage_bonus", 0.0)) * 100.0,
 		float(u.get("damage_reduction_ratio", 0.0)) * 100.0,
+		int(u.get("skill_mp_discount", 0)),
 		regen_str,
 		int(u.get("mp_regen_per_turn", 0)),
 		float(u.get("physical_lifesteal", 0.0)) * 100.0,
@@ -2018,6 +2273,7 @@ func _build_character_stats() -> void:
 	adv_card.add_child(adv_lbl)
 
 	var res_d: Dictionary = u.get("resistances", {})
+	var edmg_d: Dictionary = u.get("element_damage_bonus", {})
 	var res_card := PanelContainer.new()
 	res_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.56, 0.90, 0.72, 0.78), 0.80, 20, 14))
 	body_container.add_child(res_card)
@@ -2030,20 +2286,30 @@ func _build_character_stats() -> void:
 			var sd: Dictionary = s_entry["def"]
 			set_lines.append("★【%s】%s" % [str(sd.get("name_zh", "")), str(sd.get("desc", ""))])
 	var set_summary: String = ("已啟動套裝：\n" + "\n".join(set_lines)) if not set_lines.is_empty() else "已啟動套裝：無（可至「圖鑑」查看 4 套雙件元素共鳴）"
+	var tc_stats := TalentCalcRef.new(DataDB.talent_tree_data)
+	var ks_lines: PackedStringArray = []
+	for kd: Dictionary in tc_stats.get_active_keystones(GameState.player.get("allocated_talents", [])):
+		ks_lines.append("◆ %s" % str(kd.get("name_zh", "")))
+	var ks_summary: String = ("已啟動核心大點：" + "、".join(ks_lines)) if not ks_lines.is_empty() else "已啟動核心大點：無"
 	var res_lbl := Label.new()
-	res_lbl.add_theme_font_size_override("font_size", 20)
+	res_lbl.add_theme_font_size_override("font_size", 19)
 	res_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	res_lbl.text = (
-		"【元素抗性、套裝共鳴與出戰技能】\n"
-		+ "木抗：%.0f%%　｜　水抗：%.0f%%　｜　火抗：%.0f%%　｜　土抗：%.0f%%\n"
-		+ "%s\n"
-		+ "目前出戰主動技能（%d / 4）：%s\n"
-		+ "（技能升級與被動強化請至家園「天賦石碑」操作）"
+		"【元素抗性、元素增傷、套裝共鳴與核心大點】\n"
+		+ "元素抗性：木 %.0f%% ｜ 水 %.0f%% ｜ 火 %.0f%% ｜ 土 %.0f%%\n"
+		+ "元素增傷：木 +%.0f%% ｜ 水 +%.0f%% ｜ 火 +%.0f%% ｜ 土 +%.0f%%\n"
+		+ "%s\n%s\n"
+		+ "目前出戰主動技能（%d / 4）：%s"
 	) % [
 		float(res_d.get("wood", 0.0)) * 100.0,
 		float(res_d.get("water", 0.0)) * 100.0,
 		float(res_d.get("fire", 0.0)) * 100.0,
 		float(res_d.get("earth", 0.0)) * 100.0,
+		float(edmg_d.get("wood", 0.0)) * 100.0,
+		float(edmg_d.get("water", 0.0)) * 100.0,
+		float(edmg_d.get("fire", 0.0)) * 100.0,
+		float(edmg_d.get("earth", 0.0)) * 100.0,
+		ks_summary,
 		set_summary,
 		bar_names.size(),
 		"、".join(bar_names)

@@ -64,7 +64,7 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if not _tracking and _point_hits_self(event.position) and not _is_blocked_by_higher_layer(event.position):
+			if not _tracking and _point_hits_self(event.position) and not _is_blocked_by_higher_layer(event.position) and not _is_point_in_own_drag_child(self, event.position):
 				_begin_track(event.position, event.index)
 		elif _tracking and event.index == _active_touch_index:
 			var was_drag: bool = _dragging
@@ -81,7 +81,7 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
-			if not _tracking and _point_hits_self(event.position) and not _is_blocked_by_higher_layer(event.position):
+			if not _tracking and _point_hits_self(event.position) and not _is_blocked_by_higher_layer(event.position) and not _is_point_in_own_drag_child(self, event.position):
 				_begin_track(event.position, -2)
 		elif _tracking and _active_touch_index == -2:
 			var was_drag_m: bool = _dragging
@@ -230,3 +230,17 @@ func _cancel_pressed_buttons(node: Node) -> void:
 				btn.disabled = false
 		if ch.get_child_count() > 0:
 			_cancel_pressed_buttons(ch)
+
+
+func _is_point_in_own_drag_child(node: Node, pos: Vector2) -> bool:
+	for ch: Node in node.get_children():
+		if ch is Control:
+			var ctrl := ch as Control
+			if not ctrl.visible:
+				continue
+			if bool(ctrl.get_meta("handles_own_drag", false)) and ctrl.get_global_rect().has_point(pos):
+				return true
+			if _is_point_in_own_drag_child(ctrl, pos):
+				return true
+	return false
+
