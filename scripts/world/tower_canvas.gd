@@ -15,6 +15,7 @@ const MIN_ZOOM: float = 0.72
 const MAX_ZOOM: float = 2.0
 const DRAG_THRESHOLD_TOUCH: float = 18.0
 const DRAG_THRESHOLD_MOUSE: float = 10.0
+const IDLE_REDRAW_INTERVAL: float = 0.06
 
 var floor_data: Dictionary = {}
 var floor_delta: Dictionary = {}
@@ -27,12 +28,33 @@ var pan_offset := Vector2.ZERO
 var player_hop_height: float = 0.0
 var hover_cell := Vector2i(-1, -1)
 var hover_path: Array[Vector2i] = []
+var _hover_path_set: Dictionary = {}
 var walkability_checker: Callable
 var _ripples: Array[Dictionary] = []
 var _trail_points: Array[Dictionary] = []
 var _last_trail_cell := Vector2(-99.0, -99.0)
 var _trail_seq: int = 0
 var _anim_time: float = 0.0
+var _redraw_accum: float = 0.0
+
+# 樓層快取（避免每幀重算 EnemyScaler、重建 Dictionary 與查貼圖）
+var _c_grid_size := Vector2i(9, 9)
+var _c_theme: String = "forest"
+var _c_theme_palette: Dictionary = {}
+var _c_wall_mask: PackedByteArray = PackedByteArray()
+var _c_doors_by_cell: Dictionary = {}
+var _c_pickups_by_cell: Dictionary = {}
+var _c_enemies_by_cell: Dictionary = {}
+var _c_up_cell := Vector2i(-1, -1)
+var _c_down_cell := Vector2i(-1, -1)
+var _c_floor_tex: Texture2D
+var _c_wall_tex: Texture2D
+var _c_door_tex: Texture2D
+var _c_chest_tex: Texture2D
+var _c_stairs_tex: Texture2D
+var _c_hero_tex: Texture2D
+var _c_aura_def: Dictionary = {}
+var _c_trail_def: Dictionary = {}
 
 var _active_touches: Dictionary = {}
 var _touch_down_pos := Vector2.ZERO
@@ -58,33 +80,38 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_anim_time += delta
-	var dirty: bool = false
-	var aura_style: String = str(GameState.get_equipped_cosmetic_def("hero_aura").get("style", "none"))
-	if aura_style != "none":
-		dirty = true
+	var active_anim: bool = false
 	if follow_camera and camera_focus_cell.distance_to(visual_player_cell) > 0.01:
 		camera_focus_cell = camera_focus_cell.lerp(visual_player_cell, minf(1.0, delta * 9.0))
-		dirty = true
+		active_anim = true
 	for i in range(_ripples.size() - 1, -1, -1):
 		var rp: Dictionary = _ripples[i]
 		rp["t"] = float(rp["t"]) + delta / 0.34
 		if float(rp["t"]) >= 1.0:
 			_ripples.remove_at(i)
-		dirty = true
+		active_anim = true
 	for j in range(_trail_points.size() - 1, -1, -1):
 		var tp: Dictionary = _trail_points[j]
 		tp["age"] = float(tp["age"]) + delta
 		if float(tp["age"]) >= float(tp["max_age"]):
 			_trail_points.remove_at(j)
-		dirty = true
-	if dirty:
+		active_anim = true
+	if active_anim:
+		_redraw_accum = 0.0
 		queue_redraw()
+		return
+	if str(_c_aura_def.get("style", "none")) != "none":
+		_redraw_accum += delta
+		if _redraw_accum >= IDLE_REDRAW_INTERVAL:
+			_redraw_accum = 0.0
+			queue_redraw()
 
 
 func set_state(p_floor_data: Dictionary, p_delta: Dictionary, p_player_cell: Vector2i, snap_visual: bool = true) -> void:
 	floor_data = p_floor_data
 	floor_delta = p_delta
 	player_cell = p_player_cell
+	_rebuild_floor_cache()
 	if snap_visual:
 		visual_player_cell = Vector2(float(p_player_cell.x), float(p_player_cell.y))
 		_last_trail_cell = visual_player_cell
@@ -94,17 +121,115 @@ func set_state(p_floor_data: Dictionary, p_delta: Dictionary, p_player_cell: Vec
 	queue_redraw()
 
 
+func _rebuild_floor_cache() -> void:
+	if floor_data.is_empty():
+		return
+	var gs: Array = floor_data.get("grid_size", [9, 9])
+	var gw: int = max(1, int(gs[0]))
+	var gh: int = max(1, int(gs[1]))
+	_c_grid_size = Vector2i(gw, gh)
+	_c_theme = str(floor_data.get("theme", "forest"))
+	_c_theme_palette = _theme_colors(_c_theme)
+
+	_c_floor_tex = SpriteLibraryRef.get_tile("tower_stone")
+	_c_wall_tex = SpriteLibraryRef.get_tower_prop("wall_stone")
+	_c_door_tex = SpriteLibraryRef.get_tower_prop("door_gold")
+	_c_chest_tex = SpriteLibraryRef.get_tower_prop("chest_closed")
+	_c_stairs_tex = SpriteLibraryRef.get_tower_prop("stairs_up")
+	_c_hero_tex = SpriteLibraryRef.get_hero()
+	_c_aura_def = GameState.get_equipped_cosmetic_def("hero_aura")
+	_c_trail_def = GameState.get_equipped_cosmetic_def("hero_trail")
+
+	_c_wall_mask = PackedByteArray()
+	_c_wall_mask.resize(gw * gh)
+	_c_wall_mask.fill(0)
+	for w_var: Variant in floor_data.get("walls", []):
+		var w: Array = w_var
+		var wx: int = int(w[0])
+		var wy: int = int(w[1])
+		if wx >= 0 and wx < gw and wy >= 0 and wy < gh:
+			_c_wall_mask[wy * gw + wx] = 1
+
+	var opened_doors: Array = floor_delta.get("opened_doors", [])
+	var collected: Array = floor_delta.get("collected_pickups", [])
+	var defeated: Array = floor_delta.get("defeated_enemies", [])
+
+	_c_doors_by_cell.clear()
+	for d_var: Variant in floor_data.get("doors", []):
+		var d: Dictionary = d_var
+		if not opened_doors.has(str(d.get("id", ""))):
+			var dc: Array = d.get("cell", [0, 0])
+			_c_doors_by_cell[Vector2i(int(dc[0]), int(dc[1]))] = d
+
+	_c_pickups_by_cell.clear()
+	for p_var: Variant in floor_data.get("pickups", []):
+		var p: Dictionary = p_var
+		if not collected.has(str(p.get("id", ""))):
+			var pc: Array = p.get("cell", [0, 0])
+			var ptype: String = str(p.get("type", ""))
+			var lbl: String = "鑰匙" if ptype == "key" else ("寶箱" if ptype == "chest" else ("藥水" if ptype == "consumable" else "材料"))
+			var p_tex: Texture2D = null
+			if ptype == "chest":
+				p_tex = _c_chest_tex
+			elif ptype == "consumable":
+				p_tex = SpriteLibraryRef.get_icon("hp" if "hp" in str(p.get("item_id", "")) else "mp")
+			elif ptype == "material":
+				p_tex = SpriteLibraryRef.get_icon(str(p.get("item_id", "")))
+			var col: Color = Color(0.95, 0.78, 0.25) if ptype in ["key", "chest"] else Color(0.42, 0.85, 0.58)
+			if ptype == "consumable":
+				col = Color(0.95, 0.42, 0.48)
+			_c_pickups_by_cell[Vector2i(int(pc[0]), int(pc[1]))] = {
+				"ptype": ptype,
+				"lbl": lbl,
+				"p_tex": p_tex,
+				"col": col
+			}
+
+	_c_enemies_by_cell.clear()
+	var fl_num: int = int(floor_data.get("floor", GameState.tower.get("current_floor", 1)))
+	var scaler := EnemyScalerRef.new(DataDB.combat_balance)
+	for e_var: Variant in floor_data.get("enemies", []):
+		var e: Dictionary = e_var
+		if not defeated.has(str(e.get("id", ""))):
+			var ec: Array = e.get("cell", [0, 0])
+			var eid: String = str(e.get("enemy_id", ""))
+			var e_def: Dictionary = DataDB.get_enemy(eid)
+			var is_boss: bool = bool(e_def.get("is_boss", false))
+			var det_seed: int = fl_num * 997 + str(e.get("id", eid)).hash()
+			var prev_u := {"max_hp": 100, "hp": 100, "atk": 10, "def": 5, "speed": 10}
+			scaler.apply_floor_scaling_and_affixes(prev_u, fl_num, "tower", "boss" if is_boss else "normal", det_seed)
+			_c_enemies_by_cell[Vector2i(int(ec[0]), int(ec[1]))] = {
+				"is_boss": is_boss,
+				"e_tex": SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", ""))),
+				"elem_col": Color(DataDB.get_element(str(e_def.get("element", "physical"))).get("color_hex", "#CCCCCC")),
+				"e_name": str(e.get("name_override", e_def.get("name_zh", "怪"))).left(4),
+				"affixes": prev_u.get("floor_affixes", [])
+			}
+
+	var stairs_up: Variant = floor_data.get("stairs_up", null)
+	var stairs_down: Variant = floor_data.get("stairs_down", null)
+	_c_up_cell = Vector2i(int(stairs_up[0]), int(stairs_up[1])) if stairs_up != null else Vector2i(-1, -1)
+	_c_down_cell = Vector2i(int(stairs_down[0]), int(stairs_down[1])) if stairs_down != null else Vector2i(-1, -1)
+
+
 func set_visual_player(p_cell: Vector2, p_hop: float) -> void:
 	if DisplayServer.get_name() != "headless":
-		var trail_style: String = str(GameState.get_equipped_cosmetic_def("hero_trail").get("style", "none"))
+		var trail_style: String = str(_c_trail_def.get("style", "none"))
 		if trail_style != "none" and p_cell.distance_to(_last_trail_cell) >= 0.16:
 			_trail_points.append({"cell": p_cell, "age": 0.0, "max_age": 0.56, "seed": _trail_seq})
 			_trail_seq += 1
 			_last_trail_cell = p_cell
-			while _trail_points.size() > 18:
+			while _trail_points.size() > 14:
 				_trail_points.pop_front()
 	visual_player_cell = p_cell
 	player_hop_height = p_hop
+	queue_redraw()
+
+
+func snap_camera_to_player() -> void:
+	follow_camera = true
+	pan_offset = Vector2.ZERO
+	camera_focus_cell = visual_player_cell
 	queue_redraw()
 
 
@@ -155,12 +280,14 @@ func cell_to_world_pos(cell: Vector2) -> Vector2:
 
 func _update_hover_path() -> void:
 	hover_path.clear()
+	_hover_path_set.clear()
 	if floor_data.is_empty() or hover_cell == Vector2i(-1, -1) or hover_cell == player_cell:
 		return
 	if not walkability_checker.is_valid():
 		return
-	var gs: Array = floor_data.get("grid_size", [9, 9])
-	hover_path = IsoGridRef.find_path(player_cell, hover_cell, Vector2i(int(gs[0]), int(gs[1])), walkability_checker)
+	hover_path = IsoGridRef.find_path(player_cell, hover_cell, _c_grid_size, walkability_checker)
+	for pc: Vector2i in hover_path:
+		_hover_path_set[pc] = true
 
 
 func _clamp_pan() -> void:
@@ -207,6 +334,7 @@ func _gui_input(event: InputEvent) -> void:
 				var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, tw, th)
 				if IsoGridRef.is_in_bounds(c, grid_size):
 					hover_path.clear()
+					_hover_path_set.clear()
 					tile_clicked.emit(c)
 		accept_event()
 		return
@@ -261,6 +389,7 @@ func _gui_input(event: InputEvent) -> void:
 					var c: Vector2i = IsoGridRef.world_to_cell(event.position, origin, tw, th)
 					if IsoGridRef.is_in_bounds(c, grid_size):
 						hover_path.clear()
+						_hover_path_set.clear()
 						tile_clicked.emit(c)
 			accept_event()
 			return
@@ -301,96 +430,67 @@ func _draw_theme_backdrop(theme_id: String) -> void:
 			top_col = Color(0.18, 0.15, 0.11)
 			bot_col = Color(0.08, 0.07, 0.06)
 			glow_col = Color(0.84, 0.68, 0.38, 0.12)
-	var strips: int = 16
+	var strips: int = 6
+	var strip_h: float = (size.y / float(strips)) + 2.0
 	for i in range(strips):
 		var t: float = float(i) / float(strips)
-		draw_rect(Rect2(0.0, size.y * t, size.x, (size.y / float(strips)) + 1.5), top_col.lerp(bot_col, t))
+		draw_rect(Rect2(0.0, size.y * t, size.x, strip_h), top_col.lerp(bot_col, t))
 	draw_circle(Vector2(size.x * 0.5, size.y * 0.45), minf(size.x, size.y) * 0.46, glow_col)
 
 
 func _draw() -> void:
 	if floor_data.is_empty():
 		return
-	_draw_theme_backdrop(str(floor_data.get("theme", "forest")))
-	var gs: Array = floor_data.get("grid_size", [9, 9])
-	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
+	if _c_wall_mask.size() != _c_grid_size.x * _c_grid_size.y:
+		_rebuild_floor_cache()
+	_draw_theme_backdrop(_c_theme)
+	var grid_size: Vector2i = _c_grid_size
+	var gw: int = grid_size.x
+	var gh: int = grid_size.y
 	var tw: float = TILE_W * zoom
 	var th: float = TILE_H * zoom
 	var origin: Vector2 = _get_origin()
 	var font: Font = get_theme_default_font()
 	var fsz: int = clampi(int(round(16.0 * sqrt(zoom))), 13, 21)
 
-	var wall_set: Dictionary = {}
-	for w_var: Variant in floor_data.get("walls", []):
-		var w: Array = w_var
-		wall_set[Vector2i(int(w[0]), int(w[1]))] = true
+	var up_cell: Vector2i = _c_up_cell
+	var down_cell: Vector2i = _c_down_cell
+	var floor_even: Color = _c_theme_palette["floor_even"]
+	var floor_odd: Color = _c_theme_palette["floor_odd"]
+	var wall_top: Color = _c_theme_palette["wall_top"]
+	var wall_left: Color = _c_theme_palette["wall_left"]
+	var wall_right: Color = _c_theme_palette["wall_right"]
+	var tile_tint: Color = _c_theme_palette["tile_tint"]
+	var wall_tint: Color = _c_theme_palette["wall_tint"]
 
-	var opened_doors: Array = floor_delta.get("opened_doors", [])
-	var collected: Array = floor_delta.get("collected_pickups", [])
-	var defeated: Array = floor_delta.get("defeated_enemies", [])
+	var floor_tex: Texture2D = _c_floor_tex
+	var wall_tex: Texture2D = _c_wall_tex
+	var door_tex: Texture2D = _c_door_tex
+	var stairs_tex: Texture2D = _c_stairs_tex
+	var vp_w: float = size.x
+	var vp_h: float = size.y
+	var cull_x: float = tw * 1.4
+	var cull_y: float = th * 2.2
 
-	var doors_by_cell: Dictionary = {}
-	for d_var: Variant in floor_data.get("doors", []):
-		var d: Dictionary = d_var
-		if not opened_doors.has(str(d.get("id", ""))):
-			var dc: Array = d.get("cell", [0, 0])
-			doors_by_cell[Vector2i(int(dc[0]), int(dc[1]))] = d
-
-	var pickups_by_cell: Dictionary = {}
-	for p_var: Variant in floor_data.get("pickups", []):
-		var p: Dictionary = p_var
-		if not collected.has(str(p.get("id", ""))):
-			var pc: Array = p.get("cell", [0, 0])
-			pickups_by_cell[Vector2i(int(pc[0]), int(pc[1]))] = p
-
-	var enemies_by_cell: Dictionary = {}
-	for e_var: Variant in floor_data.get("enemies", []):
-		var e: Dictionary = e_var
-		if not defeated.has(str(e.get("id", ""))):
-			var ec: Array = e.get("cell", [0, 0])
-			enemies_by_cell[Vector2i(int(ec[0]), int(ec[1]))] = e
-
-	var path_set: Dictionary = {}
-	for p_cell: Vector2i in hover_path:
-		path_set[p_cell] = true
-
-	var stairs_up: Variant = floor_data.get("stairs_up", null)
-	var stairs_down: Variant = floor_data.get("stairs_down", null)
-	var up_cell: Vector2i = Vector2i(int(stairs_up[0]), int(stairs_up[1])) if stairs_up != null else Vector2i(-1, -1)
-	var down_cell: Vector2i = Vector2i(int(stairs_down[0]), int(stairs_down[1])) if stairs_down != null else Vector2i(-1, -1)
-
-	var theme_palette: Dictionary = _theme_colors(str(floor_data.get("theme", "forest")))
-	var floor_even: Color = theme_palette["floor_even"]
-	var floor_odd: Color = theme_palette["floor_odd"]
-	var wall_top: Color = theme_palette["wall_top"]
-	var wall_left: Color = theme_palette["wall_left"]
-	var wall_right: Color = theme_palette["wall_right"]
-	var tile_tint: Color = theme_palette["tile_tint"]
-	var wall_tint: Color = theme_palette["wall_tint"]
-
-	var floor_tex: Texture2D = SpriteLibraryRef.get_tile("tower_stone")
-	var wall_tex: Texture2D = SpriteLibraryRef.get_tower_prop("wall_stone")
-	var door_tex: Texture2D = SpriteLibraryRef.get_tower_prop("door_gold")
-	var chest_tex: Texture2D = SpriteLibraryRef.get_tower_prop("chest_closed")
-	var stairs_tex: Texture2D = SpriteLibraryRef.get_tower_prop("stairs_up")
-
-	# 1. 地板與路徑預覽
-	for s in range(grid_size.x + grid_size.y):
-		for x in range(grid_size.x):
+	# 1. 地板與路徑預覽（含視口裁切）
+	for s in range(gw + gh):
+		for x in range(gw):
 			var y: int = s - x
-			if y < 0 or y >= grid_size.y:
+			if y < 0 or y >= gh:
 				continue
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
+			if pos.x < -cull_x or pos.x > vp_w + cull_x or pos.y < -cull_y or pos.y > vp_h + cull_y:
+				continue
 			if floor_tex != null:
-				var f_tint: Color = tile_tint if ((x + y) % 2 == 0) else tile_tint.darkened(0.08)
+				var f_tint: Color = tile_tint if ((x + y) & 1) == 0 else tile_tint.darkened(0.08)
 				if c == down_cell:
 					f_tint = Color(0.68, 0.85, 1.05)
 				elif c == hover_cell:
 					f_tint = f_tint.lightened(0.24)
 				SpriteLibraryRef.draw_diamond_tile(self, floor_tex, pos, tw, th, f_tint)
 			else:
-				var floor_col: Color = floor_even if ((x + y) % 2 == 0) else floor_odd
+				var floor_col: Color = floor_even if ((x + y) & 1) == 0 else floor_odd
 				if c == up_cell:
 					floor_col = Color(0.84, 0.72, 0.28)
 				elif c == down_cell:
@@ -398,7 +498,7 @@ func _draw() -> void:
 				elif c == hover_cell:
 					floor_col = floor_col.lightened(0.22)
 				IsoGridRef.draw_diamond(self, pos, floor_col, Color(0.14, 0.14, 0.18, 0.7), tw, th)
-			if path_set.has(c):
+			if _hover_path_set.has(c):
 				IsoGridRef.draw_diamond(self, pos, Color(0.95, 0.85, 0.42, 0.28 if c != hover_cell else 0.48), Color(1, 0.92, 0.55, 0.6), tw, th, 0.55)
 			elif c == down_cell and font != null:
 				draw_string(font, pos + Vector2(-22, 6), "下樓", HORIZONTAL_ALIGNMENT_CENTER, 44, fsz, Color(0.95, 0.98, 1.0))
@@ -411,19 +511,23 @@ func _draw() -> void:
 		rcol.a = (1.0 - rt) * 0.9
 		var rpos: Vector2 = IsoGridRef.cell_to_world(rcell, origin, tw, th)
 		IsoGridRef.draw_diamond(self, rpos, Color(rcol.r, rcol.g, rcol.b, (1.0 - rt) * 0.28), rcol, tw, th, 0.35 + rt * 0.65)
-	CosmeticVFXRef.draw_hero_trail(self, _trail_points, origin, tw, th, zoom, GameState.get_equipped_cosmetic_def("hero_trail"))
+	CosmeticVFXRef.draw_hero_trail(self, _trail_points, origin, tw, th, zoom, _c_trail_def)
 
-	# 2. 牆壁／門／樓梯／道具／怪物與平滑移動勇者
+	# 2. 牆壁／門／樓梯／道具／怪物與平滑移動勇者（使用預快取與視口裁切）
 	var hero_depth: int = int(floor(visual_player_cell.x + visual_player_cell.y + 0.5))
 	var hero_drawn: bool = false
-	for s in range(grid_size.x + grid_size.y):
-		for x in range(grid_size.x):
+	var obj_cull_x: float = tw * 1.8
+	var obj_cull_y: float = th * 3.2
+	for s in range(gw + gh):
+		for x in range(gw):
 			var y: int = s - x
-			if y < 0 or y >= grid_size.y:
+			if y < 0 or y >= gh:
 				continue
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
-			if wall_set.has(c):
+			if pos.x < -obj_cull_x or pos.x > vp_w + obj_cull_x or pos.y < -obj_cull_y or pos.y > vp_h + obj_cull_y:
+				continue
+			if _c_wall_mask[y * gw + x] == 1:
 				if wall_tex != null:
 					SpriteLibraryRef.draw_bottom_aligned(self, wall_tex, pos + Vector2(0, th * 0.48), tw * 0.88, wall_tint, 0.04)
 				else:
@@ -435,39 +539,30 @@ func _draw() -> void:
 					draw_string(font, pos + Vector2(-22, 6), "上樓", HORIZONTAL_ALIGNMENT_CENTER, 44, fsz, Color(0.12, 0.1, 0.04))
 				if font != null:
 					draw_string(font, pos + Vector2(-24, -74 * zoom), "上樓", HORIZONTAL_ALIGNMENT_CENTER, 48, fsz, Color(0.95, 0.96, 0.72))
-			elif doors_by_cell.has(c):
+			elif _c_doors_by_cell.has(c):
 				if door_tex != null:
 					SpriteLibraryRef.draw_bottom_aligned(self, door_tex, pos + Vector2(0, th * 0.38), tw * 0.86, Color(1, 1, 1), 0.04)
 				else:
 					IsoGridRef.draw_iso_box(self, pos, tw * 0.78, th * 0.78, 46.0 * zoom, Color(0.92, 0.74, 0.26), Color(0.75, 0.55, 0.16), Color(0.58, 0.40, 0.10))
 				if font != null:
 					draw_string(font, pos + Vector2(-24, -68 * zoom), "鎖門", HORIZONTAL_ALIGNMENT_CENTER, 48, fsz, Color(1, 0.95, 0.7))
-			elif pickups_by_cell.has(c):
-				var p_info: Dictionary = pickups_by_cell[c]
-				var ptype: String = str(p_info.get("type", ""))
-				var lbl: String = "鑰匙" if ptype == "key" else ("寶箱" if ptype == "chest" else ("藥水" if ptype == "consumable" else "材料"))
-				var p_tex: Texture2D = null
-				if ptype == "chest":
-					p_tex = chest_tex
-				elif ptype == "consumable":
-					p_tex = SpriteLibraryRef.get_icon("hp" if "hp" in str(p_info.get("item_id", "")) else "mp")
-				elif ptype == "material":
-					p_tex = SpriteLibraryRef.get_icon(str(p_info.get("item_id", "")))
+			elif _c_pickups_by_cell.has(c):
+				var p_meta: Dictionary = _c_pickups_by_cell[c]
+				var ptype: String = str(p_meta["ptype"])
+				var lbl: String = str(p_meta["lbl"])
+				var p_tex: Texture2D = p_meta["p_tex"]
 				if p_tex != null:
 					var w_scale: float = 0.56 if ptype == "chest" else 0.42
 					SpriteLibraryRef.draw_bottom_aligned(self, p_tex, pos + Vector2(0, th * 0.18), tw * w_scale, Color(1, 1, 1), 0.04)
 				else:
-					var col: Color = Color(0.95, 0.78, 0.25) if ptype in ["key", "chest"] else Color(0.42, 0.85, 0.58)
-					if ptype == "consumable":
-						col = Color(0.95, 0.42, 0.48)
+					var col: Color = p_meta["col"]
 					IsoGridRef.draw_iso_box(self, pos, 44.0 * zoom, 22.0 * zoom, 24.0 * zoom, col, col.darkened(0.2), col.darkened(0.35))
 				if font != null:
 					draw_string(font, pos + Vector2(-24, -42 * zoom), lbl, HORIZONTAL_ALIGNMENT_CENTER, 48, fsz - 1, Color(1, 1, 1))
-			elif enemies_by_cell.has(c):
-				var e_info: Dictionary = enemies_by_cell[c]
-				var e_def: Dictionary = DataDB.get_enemy(str(e_info.get("enemy_id", "")))
-				var is_boss: bool = bool(e_def.get("is_boss", false))
-				var e_tex: Texture2D = SpriteLibraryRef.get_enemy(str(e_def.get("sprite_hint", "")))
+			elif _c_enemies_by_cell.has(c):
+				var e_meta: Dictionary = _c_enemies_by_cell[c]
+				var is_boss: bool = bool(e_meta["is_boss"])
+				var e_tex: Texture2D = e_meta["e_tex"]
 				if is_boss:
 					IsoGridRef.draw_diamond(self, pos, Color(0.98, 0.78, 0.22, 0.34), Color(1.0, 0.88, 0.35, 0.94), tw * 0.78, th * 0.78)
 				else:
@@ -475,18 +570,13 @@ func _draw() -> void:
 				if e_tex != null:
 					SpriteLibraryRef.draw_bottom_aligned(self, e_tex, pos + Vector2(0, th * 0.22), tw * (0.94 if is_boss else 0.72), Color(1, 1, 1), 0.04)
 				else:
-					var elem_col := Color(DataDB.get_element(str(e_def.get("element", "physical"))).get("color_hex", "#CCCCCC"))
+					var elem_col: Color = e_meta["elem_col"]
 					IsoGridRef.draw_iso_box(self, pos, 58.0 * zoom, 29.0 * zoom, 40.0 * zoom, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
 				if font != null:
-					var e_name: String = str(e_info.get("name_override", e_def.get("name_zh", "怪"))).left(4)
+					var e_name: String = str(e_meta["e_name"])
 					var lbl_y: float = (-82 if is_boss else -66) * zoom
 					draw_string(font, pos + Vector2(-42, lbl_y), e_name, HORIZONTAL_ALIGNMENT_CENTER, 84, fsz, Color(1, 0.95, 0.72) if is_boss else Color(1, 1, 1))
-					var fl_num: int = int(floor_data.get("floor", GameState.tower.get("current_floor", 1)))
-					var eid_t: String = str(e_info.get("enemy_id", ""))
-					var det_seed: int = fl_num * 997 + str(e_info.get("id", eid_t)).hash()
-					var prev_u := {"max_hp": 100, "hp": 100, "atk": 10, "def": 5, "speed": 10}
-					EnemyScalerRef.new(DataDB.combat_balance).apply_floor_scaling_and_affixes(prev_u, fl_num, "tower", "boss" if is_boss else "normal", det_seed)
-					_draw_affix_badges(prev_u.get("floor_affixes", []), pos + Vector2(0.0, lbl_y - 22.0), font)
+					_draw_affix_badges(e_meta["affixes"] as Array, pos + Vector2(0.0, lbl_y - 22.0), font)
 		if not hero_drawn and s == hero_depth:
 			_draw_hero(origin, tw, th, font, fsz)
 			hero_drawn = true
@@ -538,9 +628,9 @@ func _draw_hero(origin: Vector2, tw: float, th: float, font: Font, fsz: int) -> 
 		origin.x + (visual_player_cell.x - visual_player_cell.y) * (tw * 0.5),
 		origin.y + (visual_player_cell.x + visual_player_cell.y) * (th * 0.5)
 	)
-	CosmeticVFXRef.draw_hero_aura(self, base_pos, tw, th, zoom, GameState.get_equipped_cosmetic_def("hero_aura"), _anim_time, 0.46)
+	CosmeticVFXRef.draw_hero_aura(self, base_pos, tw, th, zoom, _c_aura_def, _anim_time, 0.46)
 	var body_pos: Vector2 = base_pos + Vector2(0.0, -player_hop_height * zoom)
-	var hero_tex: Texture2D = SpriteLibraryRef.get_hero()
+	var hero_tex: Texture2D = _c_hero_tex
 	if hero_tex != null:
 		SpriteLibraryRef.draw_bottom_aligned(self, hero_tex, body_pos + Vector2(0, 12.0 * zoom), tw * 0.66, Color(1, 1, 1), 0.04)
 		if font != null:

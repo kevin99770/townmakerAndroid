@@ -4,6 +4,17 @@
 
 ---
 
+## v1.9.0（2026-12-28）
+
+- **裝備調整功能卡系統（原 `Q8`）**（[craft_cards.json](../data/craft_cards.json) `schema_version: 1`、[craft_card_system.gd](../scripts/core/craft_card_system.gd)、[loot_generator.gd](../scripts/core/loot_generator.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 新增 3 種功能卡：**鎖定洗鍊卡**（有卡時可消耗材料＋每條 1 張卡勾選多條詞綴留存、至少留 1 條重洗；無卡時僅能消耗材料全部重洗）、**神聖重骰卡**（保留詞綴與階級，於 `[tier_min, tier_max]` 區間內重骰數值）、**昇華升階卡**（藍／黃裝未滿詞綴時新增 1 條；已滿時隨機將 1 條未達 `T1` 詞綴升 1 階）。
+  - 掉落與結算：固定主塔 Boss 必掉 1 張（[combat_screen.gd](../scripts/ui/combat_screen.gd)）；隨機秘境寶箱 12%、普通怪 2%、藍菁英 9%（雙屬 +4%）、小黃王 25%（雙屬 +10%）、封印寶庫成功 12%，比照裝備規則結算（通關／撤退 100% 帶回、陣亡遺失）；舊存檔自動遷移補齊 `player.craft_cards` 與 `realm.pending_loot.cards`。
+- **全裝備格 `★T1`／`◆T2` 高階詞綴角標**（[equipment_grid_ui.gd](../scripts/ui/equipment_grid_ui.gd)）：新增 `get_best_affix_tier()` / `get_best_tier_badge()` 並統一鐵匠鋪與戰鬥／秘境儲物方格繪製，含 `T1` 詞綴顯示橘金 `★T1`、最高 `T2` 顯示亮紫 `◆T2`。
+- **家園與主塔手機渲染效能統一最佳化**（[homeland_canvas.gd](../scripts/world/homeland_canvas.gd)、[tower_canvas.gd](../scripts/world/tower_canvas.gd)）：
+  - `HomelandCanvas`：新增 `_rebuild_render_cache()`（快取 `PackedByteArray` 鋪地遮罩、預排序樹與建築清單、道路座標、居民資料、貼圖與拉霸色盤）、複用 `StyleBoxFlat`（消滅每幀物件配置）、加入視口裁切與待機 ~20 FPS 降頻（互動拖曳時恢復全速 60 FPS）。
+  - `TowerCanvas`：新增 `_rebuild_floor_cache()` 預先算妥每隻怪物的 `EnemyScaler` 詞綴（徹底消滅 `_draw()` 每幀重新實例化 `EnemyScaler`）、補齊缺少的 `snap_camera_to_player()`、加入視口裁切與光環待機 ~16 FPS 降頻。
+- 驗證：40 份 JSON、無頭匯入（含 `craft_card_system.gd.uid`）、全 6 套測試共 **`1,739`** 項檢查通過（`test_polish_v1.gd` **`996`** 項）；`V190_SMOKE_OK` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.8.0（2026-12-28）
 
 - **修復天賦樹節點與連線不可見**（[talent_tree_canvas.gd](../scripts/world/talent_tree_canvas.gd)）：`min()` / `max()` 在 GDScript 4 不支援 `String` 型別，導致 `_draw()` 於繪製四象限背景與標籤後立即中斷；新增 `make_edge_key(a, b)` 以字典序（`a < b`）產生對稱連線鍵，完整恢復 29 個節點與連線繪製。

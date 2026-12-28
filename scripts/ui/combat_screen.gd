@@ -8,6 +8,7 @@ const CombatVFXRef = preload("res://scripts/ui/combat_vfx.gd")
 const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
+const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 
 var engine: CombatEngineRef
 var drop_resolver: DropResolverRef
@@ -919,6 +920,13 @@ func _handle_victory() -> void:
 		var g_amt: int = int(gem_res.get("gems", 0))
 		if g_amt > 0:
 			bonus_notes.append("星鑽 +%d%s" % [g_amt, "（首殺！）" if bool(gem_res.get("is_first_kill", false)) else ""])
+		var boss_card_rng := RandomNumberGenerator.new()
+		boss_card_rng.randomize()
+		var boss_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "tower_boss", boss_card_rng)
+		if not boss_card_id.is_empty():
+			GameState.add_craft_card(boss_card_id, 1)
+			var c_def: Dictionary = DataDB.get_craft_card(boss_card_id)
+			bonus_notes.append("功能卡【%s】×1" % str(c_def.get("name_zh", boss_card_id)))
 	if str(enemy_def.get("id", "")) == "boss_cavern_monarch":
 		var joined_20: Array[Dictionary] = GameState.check_and_unlock_residents(floor_num)
 		for rd: Dictionary in joined_20:

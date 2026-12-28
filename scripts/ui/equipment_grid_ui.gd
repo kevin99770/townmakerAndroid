@@ -21,6 +21,26 @@ static func get_tier_color(tier_num: int) -> Color:
 	return Color(0.88, 0.94, 1.0)
 
 
+static func get_best_affix_tier(eq: Dictionary) -> int:
+	var best: int = 0
+	for a_v: Variant in eq.get("affixes", []):
+		if typeof(a_v) != TYPE_DICTIONARY:
+			continue
+		var t: int = int((a_v as Dictionary).get("tier", 0))
+		if t > 0 and (best == 0 or t < best):
+			best = t
+	return best
+
+
+static func get_best_tier_badge(eq: Dictionary) -> Dictionary:
+	var best: int = get_best_affix_tier(eq)
+	if best == 1:
+		return {"tier": 1, "text": "★T1", "color": Color(1.0, 0.68, 0.24), "bg": Color(0.28, 0.12, 0.04, 0.92)}
+	if best == 2:
+		return {"tier": 2, "text": "◆T2", "color": Color(0.86, 0.62, 1.0), "bg": Color(0.18, 0.08, 0.28, 0.90)}
+	return {"tier": best, "text": "", "color": Color.WHITE, "bg": Color(0, 0, 0, 0)}
+
+
 static func format_affix_entry(a: Dictionary, show_range: bool = true) -> String:
 	var is_ratio: bool = bool(a.get("is_ratio", false))
 	var val_str: String = ("+%.0f%%" % (float(a.get("value", 0.0)) * 100.0)) if is_ratio else ("+%d" % int(a.get("value", 0)))
@@ -266,6 +286,42 @@ static func make_item_grid_tile(
 	nm.modulate = Color(1.0, 0.62, 0.58) if (not is_equipped and not can_eq) else r_col_t.lightened(0.22)
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.add_child(nm)
+
+	# 含 T1 / T2 頂階詞綴時，於方格右側疊加醒目階級角標
+	var tier_badge: Dictionary = get_best_tier_badge(eq)
+	var tb_text: String = str(tier_badge.get("text", ""))
+	if not tb_text.is_empty():
+		var pill := PanelContainer.new()
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pill.anchor_left = 1.0
+		pill.anchor_right = 1.0
+		pill.anchor_top = 0.0
+		pill.anchor_bottom = 0.0
+		pill.offset_left = -36.0
+		pill.offset_right = -4.0
+		pill.offset_top = 20.0
+		pill.offset_bottom = 36.0
+		var ps := StyleBoxFlat.new()
+		ps.bg_color = tier_badge["bg"] as Color
+		ps.border_color = tier_badge["color"] as Color
+		ps.set_border_width_all(1)
+		ps.set_corner_radius_all(5)
+		ps.content_margin_left = 2.0
+		ps.content_margin_right = 2.0
+		ps.content_margin_top = 0.0
+		ps.content_margin_bottom = 0.0
+		pill.add_theme_stylebox_override("panel", ps)
+		btn.add_child(pill)
+
+		var pl := Label.new()
+		pl.text = tb_text
+		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pl.add_theme_font_size_override("font_size", 10)
+		pl.modulate = tier_badge["color"] as Color
+		pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pill.add_child(pl)
+
 	return btn
 
 

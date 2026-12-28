@@ -7,6 +7,7 @@ const IsoGridRef = preload("res://scripts/world/iso_grid.gd")
 const TalentCalcRef = preload("res://scripts/core/talent_calc.gd")
 const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
 const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
+const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const SAVE_SCHEMA_VERSION: int = 1
 
 var active_scene: String = "homeland"
@@ -74,6 +75,7 @@ func reset_new_game() -> void:
 		"skill_levels": {},
 		"allocated_talents": [],
 		"runes": {},
+		"craft_cards": {},
 		"relics": [],
 		"residents": _get_starter_resident_ids(),
 		"homeland_tutorial_done": false,
@@ -124,7 +126,8 @@ func reset_new_game() -> void:
 		"floor_state": {},
 		"pending_loot": {
 			"materials": {},
-			"equipment": []
+			"equipment": [],
+			"cards": {}
 		}
 	}
 
@@ -247,7 +250,8 @@ func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = []) -> vo
 		"floor_state": {},
 		"pending_loot": {
 			"materials": {},
-			"equipment": []
+			"equipment": [],
+			"cards": {}
 		}
 	}
 	if int(player.get("best_realm_floor", 0)) < 1:
@@ -270,7 +274,7 @@ func advance_realm_next_floor() -> int:
 func add_realm_pending_material(item_id: String, amount: int) -> void:
 	if amount <= 0:
 		return
-	var pending: Dictionary = realm.get("pending_loot", {"materials": {}, "equipment": []})
+	var pending: Dictionary = realm.get("pending_loot", {"materials": {}, "equipment": [], "cards": {}})
 	var mats: Dictionary = pending.get("materials", {})
 	mats[item_id] = int(mats.get(item_id, 0)) + amount
 	pending["materials"] = mats
@@ -279,7 +283,7 @@ func add_realm_pending_material(item_id: String, amount: int) -> void:
 
 
 func add_realm_pending_equipment(equipment_entry: Dictionary) -> void:
-	var pending: Dictionary = realm.get("pending_loot", {"materials": {}, "equipment": []})
+	var pending: Dictionary = realm.get("pending_loot", {"materials": {}, "equipment": [], "cards": {}})
 	var equip_list: Array = pending.get("equipment", [])
 	equip_list.append(equipment_entry)
 	pending["equipment"] = equip_list
@@ -287,16 +291,28 @@ func add_realm_pending_equipment(equipment_entry: Dictionary) -> void:
 	state_changed.emit()
 
 
-## 結算隨機秘境出口：clear (100%/100%) / retreat (70%/100%) / death (20%/0%)。
+func add_realm_pending_card(card_id: String, amount: int = 1) -> void:
+	if card_id.is_empty() or amount <= 0:
+		return
+	var pending: Dictionary = realm.get("pending_loot", {"materials": {}, "equipment": [], "cards": {}})
+	var cards: Dictionary = pending.get("cards", {})
+	cards[card_id] = int(cards.get(card_id, 0)) + amount
+	pending["cards"] = cards
+	realm["pending_loot"] = pending
+	state_changed.emit()
+
+
+## 結算隨機秘境出口：clear (100%/100%) / retreat (70%/100%) / death (20%/0%)；功能卡比照裝備保留規則。
 func settle_realm_exit(exit_type: String) -> Dictionary:
 	var retention_table: Dictionary = DataDB.realm_rules.get("exit_retention", {})
 	var rule: Dictionary = retention_table.get(exit_type, {"materials": 0.0, "new_equipment": 0.0})
 	var mat_ratio: float = float(rule.get("materials", 0.0))
 	var equip_ratio: float = float(rule.get("new_equipment", 0.0))
 
-	var pending: Dictionary = realm.get("pending_loot", {"materials": {}, "equipment": []})
+	var pending: Dictionary = realm.get("pending_loot", {"materials": {}, "equipment": [], "cards": {}})
 	var pending_mats: Dictionary = pending.get("materials", {})
 	var pending_equip: Array = pending.get("equipment", [])
+	var pending_cards: Dictionary = pending.get("cards", {})
 
 	var kept_materials: Dictionary = {}
 	var player_mats: Dictionary = player.get("materials", {})
@@ -324,6 +340,21 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 
 	var lost_equipment_count: int = pending_equip.size() - kept_equipment_count
 
+	var kept_cards: Dictionary = {}
+	var lost_cards_count: int = 0
+	var player_cards: Dictionary = player.get("craft_cards", {})
+	for cid_var: Variant in pending_cards.keys():
+		var cid: String = str(cid_var)
+		var raw_c: int = int(pending_cards[cid_var])
+		if raw_c <= 0:
+			continue
+		if equip_ratio >= 1.0:
+			kept_cards[cid] = raw_c
+			player_cards[cid] = int(player_cards.get(cid, 0)) + raw_c
+		else:
+			lost_cards_count += raw_c
+	player["craft_cards"] = player_cards
+
 	is_in_combat = false
 	if exit_type == "death":
 		player["hp"] = int(player.get("max_hp", 120))
@@ -332,7 +363,7 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 	realm["map_device_mods"] = []
 	realm["map_device_effects"] = {}
 	realm["run_buffs"] = {}
-	realm["pending_loot"] = {"materials": {}, "equipment": []}
+	realm["pending_loot"] = {"materials": {}, "equipment": [], "cards": {}}
 	realm["floor_state"] = {}
 	state_changed.emit()
 
@@ -341,7 +372,9 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 		"material_ratio": mat_ratio,
 		"kept_materials": kept_materials,
 		"kept_equipment_count": kept_equipment_count,
-		"lost_equipment_count": lost_equipment_count
+		"lost_equipment_count": lost_equipment_count,
+		"kept_cards": kept_cards,
+		"lost_cards_count": lost_cards_count
 	}
 
 
@@ -367,6 +400,8 @@ func from_save_dict(data: Dictionary) -> void:
 		player = (data["player"] as Dictionary).duplicate(true)
 	if not player.has("runes") or typeof(player["runes"]) != TYPE_DICTIONARY:
 		player["runes"] = {}
+	if not player.has("craft_cards") or typeof(player["craft_cards"]) != TYPE_DICTIONARY:
+		player["craft_cards"] = {}
 	if not player.has("relics") or typeof(player["relics"]) != TYPE_ARRAY:
 		player["relics"] = []
 	if not player.has("residents") or typeof(player["residents"]) != TYPE_ARRAY or (player["residents"] as Array).is_empty():
@@ -432,6 +467,13 @@ func from_save_dict(data: Dictionary) -> void:
 		realm["map_device_effects"] = {}
 	if not realm.has("run_buffs") or typeof(realm["run_buffs"]) != TYPE_DICTIONARY:
 		realm["run_buffs"] = {}
+	if not realm.has("pending_loot") or typeof(realm["pending_loot"]) != TYPE_DICTIONARY:
+		realm["pending_loot"] = {"materials": {}, "equipment": [], "cards": {}}
+	else:
+		var pl_d: Dictionary = realm["pending_loot"]
+		if not pl_d.has("cards") or typeof(pl_d["cards"]) != TYPE_DICTIONARY:
+			pl_d["cards"] = {}
+		realm["pending_loot"] = pl_d
 	recompute_env_weights()
 	state_changed.emit()
 
@@ -2109,7 +2151,12 @@ func resolve_realm_event_choice(
 				var lg2 := preload("res://scripts/core/loot_generator.gd").new(DataDB.affixes_data)
 				var eq2: Dictionary = lg2.generate_equipment("", rar_bonus + 0.15, gen, str(eff.get("min_rarity", "magic")), floor_idx)
 				add_realm_pending_equipment(eq2)
-				summary_parts.append("破封大吉！獲 %s ＋ [Lv.%d %s]%s" % [DataDB.format_materials(gm), int(eq2.get("item_level", floor_idx)), DataDB.get_rarity_display_name(str(eq2.get("rarity", "magic"))), str(eq2.get("name_zh", ""))])
+				var ev_card: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "realm_chest", gen)
+				var ev_card_note := ""
+				if not ev_card.is_empty():
+					add_realm_pending_card(ev_card, 1)
+					ev_card_note = " ＋ 功能卡【%s】×1" % str(DataDB.get_craft_card(ev_card).get("name_zh", ev_card))
+				summary_parts.append("破封大吉！獲 %s ＋ [Lv.%d %s]%s%s" % [DataDB.format_materials(gm), int(eq2.get("item_level", floor_idx)), DataDB.get_rarity_display_name(str(eq2.get("rarity", "magic"))), str(eq2.get("name_zh", "")), ev_card_note])
 			else:
 				var trap_loss: int = mini(max(0, cur_hp - 1), max(1, int(round(float(max_hp) * float(eff.get("trap_hp_pct", 0.10))))))
 				hero_unit["hp"] = max(1, cur_hp - trap_loss)
@@ -2132,6 +2179,176 @@ func resolve_realm_event_choice(
 		"hp_healed": hp_healed,
 		"effect_kind": kind
 	}
+
+
+## ─── 裝備調整功能卡背包與鐵匠鋪卡片操作 ───
+
+func get_craft_card_count(card_id: String) -> int:
+	var cards: Dictionary = player.get("craft_cards", {})
+	return max(0, int(cards.get(card_id, 0)))
+
+
+func get_total_craft_cards() -> int:
+	var cards: Dictionary = player.get("craft_cards", {})
+	var total: int = 0
+	for v: Variant in cards.values():
+		total += max(0, int(v))
+	return total
+
+
+func add_craft_card(card_id: String, amount: int = 1) -> void:
+	if card_id.is_empty() or amount <= 0:
+		return
+	var cards: Dictionary = player.get("craft_cards", {})
+	cards[card_id] = max(0, int(cards.get(card_id, 0)) + amount)
+	player["craft_cards"] = cards
+	state_changed.emit()
+
+
+func spend_craft_card(card_id: String, amount: int = 1) -> bool:
+	if amount <= 0:
+		return true
+	if get_craft_card_count(card_id) < amount:
+		return false
+	var cards: Dictionary = player.get("craft_cards", {})
+	var left: int = max(0, int(cards.get(card_id, 0)) - amount)
+	if left == 0:
+		cards.erase(card_id)
+	else:
+		cards[card_id] = left
+	player["craft_cards"] = cards
+	state_changed.emit()
+	return true
+
+
+func _resolve_target_equipment(source: String, slot_or_index: Variant) -> Dictionary:
+	if source == "inventory":
+		var inv: Array = player.get("inventory_equipment", [])
+		var idx: int = int(slot_or_index)
+		if idx < 0 or idx >= inv.size() or typeof(inv[idx]) != TYPE_DICTIONARY:
+			return {}
+		return inv[idx] as Dictionary
+	var equip: Dictionary = player.get("equipment", {})
+	var sk: String = str(slot_or_index)
+	var eq_v: Variant = equip.get(sk, null)
+	return eq_v as Dictionary if typeof(eq_v) == TYPE_DICTIONARY else {}
+
+
+func _write_target_equipment(source: String, slot_or_index: Variant, updated: Dictionary) -> void:
+	if source == "inventory":
+		var inv: Array = player.get("inventory_equipment", [])
+		var idx: int = int(slot_or_index)
+		if idx >= 0 and idx < inv.size():
+			inv[idx] = updated
+			player["inventory_equipment"] = inv
+	else:
+		var equip: Dictionary = player.get("equipment", {})
+		equip[str(slot_or_index)] = updated
+		player["equipment"] = equip
+	state_changed.emit()
+
+
+## 詞綴洗鍊：無鎖定卡時僅能全洗；有鎖定卡時可勾選多條留存（每條耗 1 張鎖定卡＋洗鍊材料）。
+func apply_equipment_reroll(source: String, slot_or_index: Variant, locked_indices: Array = [], rng: RandomNumberGenerator = null) -> Dictionary:
+	var eq: Dictionary = _resolve_target_equipment(source, slot_or_index)
+	if eq.is_empty():
+		return {"ok": false, "reason": "找不到目標裝備。"}
+	var owned_lock: int = get_craft_card_count(CraftCardSystemRef.CARD_LOCK_REROLL)
+	var chk: Dictionary = CraftCardSystemRef.can_reroll_with_locks(eq, locked_indices, owned_lock)
+	if not bool(chk.get("ok", false)):
+		return {"ok": false, "reason": str(chk.get("reason", "無法洗鍊。"))}
+
+	var safe_locks: Array = chk.get("sanitized_indices", [])
+	var cards_needed: int = int(chk.get("cards_needed", 0))
+	var forge_cfg: Dictionary = DataDB.recipes_data.get("forge", {})
+	var base_rr: Dictionary = forge_cfg.get("reroll_cost", {"gold": 30, "stone_chunk": 3})
+	var raw_mat_cost: Dictionary = CraftCardSystemRef.compute_lock_reroll_material_cost(base_rr, DataDB.craft_cards_raw, cards_needed)
+	var mat_cost: Dictionary = get_discounted_cost(raw_mat_cost, "forge_discount")
+	if not has_materials(mat_cost):
+		return {"ok": false, "reason": "材料不足，需 %s。" % DataDB.format_materials(mat_cost)}
+	if cards_needed > 0 and get_craft_card_count(CraftCardSystemRef.CARD_LOCK_REROLL) < cards_needed:
+		return {"ok": false, "reason": "鎖定洗鍊卡不足。"}
+
+	if not spend_materials(mat_cost):
+		return {"ok": false, "reason": "扣除材料失敗。"}
+	if cards_needed > 0:
+		spend_craft_card(CraftCardSystemRef.CARD_LOCK_REROLL, cards_needed)
+
+	var lg := LootGeneratorRef.new(DataDB.affixes_data)
+	var updated: Dictionary = lg.reroll_equipment(eq, rng, -1, safe_locks)
+	_write_target_equipment(source, slot_or_index, updated)
+	return {
+		"ok": true,
+		"equipment": updated,
+		"locked_count": cards_needed,
+		"material_cost": mat_cost
+	}
+
+
+## 神聖重骰卡：不變更詞綴與階級，重新骰取各詞綴在其 T1～T5 區間內的數值。
+func apply_equipment_divine_card(source: String, slot_or_index: Variant, rng: RandomNumberGenerator = null) -> Dictionary:
+	var eq: Dictionary = _resolve_target_equipment(source, slot_or_index)
+	if eq.is_empty():
+		return {"ok": false, "reason": "找不到目標裝備。"}
+	var owned: int = get_craft_card_count(CraftCardSystemRef.CARD_DIVINE_ROLL)
+	var chk: Dictionary = CraftCardSystemRef.can_divine_reroll(eq, DataDB.affixes_data, owned)
+	if not bool(chk.get("ok", false)):
+		return {"ok": false, "reason": str(chk.get("reason", "無法使用神聖重骰卡。"))}
+
+	var raw_cost: Dictionary = CraftCardSystemRef.get_card_material_cost(DataDB.craft_cards_raw, CraftCardSystemRef.CARD_DIVINE_ROLL)
+	var mat_cost: Dictionary = get_discounted_cost(raw_cost, "forge_discount")
+	if not has_materials(mat_cost):
+		return {"ok": false, "reason": "材料不足，需 %s。" % DataDB.format_materials(mat_cost)}
+	if not spend_materials(mat_cost):
+		return {"ok": false, "reason": "扣除材料失敗。"}
+	spend_craft_card(CraftCardSystemRef.CARD_DIVINE_ROLL, 1)
+
+	var lg := LootGeneratorRef.new(DataDB.affixes_data)
+	var updated: Dictionary = lg.divine_reroll_equipment(eq, rng)
+	_write_target_equipment(source, slot_or_index, updated)
+	return {
+		"ok": true,
+		"equipment": updated,
+		"material_cost": mat_cost
+	}
+
+
+## 昇華升階卡：詞綴未滿時新增 1 條詞綴；已滿時隨機將 1 條未達 T1 的詞綴升 1 階。
+func apply_equipment_exalt_card(source: String, slot_or_index: Variant, rng: RandomNumberGenerator = null) -> Dictionary:
+	var eq: Dictionary = _resolve_target_equipment(source, slot_or_index)
+	if eq.is_empty():
+		return {"ok": false, "reason": "找不到目標裝備。"}
+	var owned: int = get_craft_card_count(CraftCardSystemRef.CARD_EXALT_TIER)
+	var chk: Dictionary = CraftCardSystemRef.can_exalt_or_upgrade(eq, DataDB.affixes_data, owned)
+	if not bool(chk.get("ok", false)):
+		return {"ok": false, "reason": str(chk.get("reason", "無法使用昇華升階卡。"))}
+
+	var raw_cost: Dictionary = CraftCardSystemRef.get_card_material_cost(DataDB.craft_cards_raw, CraftCardSystemRef.CARD_EXALT_TIER)
+	var mat_cost: Dictionary = get_discounted_cost(raw_cost, "forge_discount")
+	if not has_materials(mat_cost):
+		return {"ok": false, "reason": "材料不足，需 %s。" % DataDB.format_materials(mat_cost)}
+
+	var lg := LootGeneratorRef.new(DataDB.affixes_data)
+	var ex_res: Dictionary = lg.exalt_or_upgrade_equipment(eq, rng)
+	if not bool(ex_res.get("ok", false)):
+		return {"ok": false, "reason": str(ex_res.get("reason", "昇華失敗。"))}
+
+	if not spend_materials(mat_cost):
+		return {"ok": false, "reason": "扣除材料失敗。"}
+	spend_craft_card(CraftCardSystemRef.CARD_EXALT_TIER, 1)
+
+	var updated: Dictionary = ex_res["equipment"]
+	_write_target_equipment(source, slot_or_index, updated)
+	return {
+		"ok": true,
+		"mode": str(ex_res.get("mode", "")),
+		"equipment": updated,
+		"changed_affix": ex_res.get("changed_affix", {}),
+		"old_tier": int(ex_res.get("old_tier", 0)),
+		"new_tier": int(ex_res.get("new_tier", 0)),
+		"material_cost": mat_cost
+	}
+
 
 
 

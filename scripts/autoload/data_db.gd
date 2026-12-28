@@ -25,6 +25,7 @@ var expeditions_raw: Dictionary = {}
 var gacha_data: Dictionary = {}
 var cosmetics_data: Dictionary = {}
 var realm_events_raw: Dictionary = {}
+var craft_cards_raw: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -39,6 +40,7 @@ var sets_by_id: Dictionary = {}
 var expeditions_by_id: Dictionary = {}
 var cosmetics_by_id: Dictionary = {}
 var realm_events_by_id: Dictionary = {}
+var craft_cards_by_id: Dictionary = {}
 var tower_floors_by_number: Dictionary = {}
 
 
@@ -67,6 +69,7 @@ func load_all() -> bool:
 	gacha_data = _load_json("gacha.json")
 	cosmetics_data = _load_json("cosmetics.json")
 	realm_events_raw = _load_json("realm_events.json")
+	craft_cards_raw = _load_json("craft_cards.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
@@ -81,6 +84,7 @@ func load_all() -> bool:
 	expeditions_by_id = _index_array(expeditions_raw.get("expeditions", []))
 	cosmetics_by_id = _index_array(cosmetics_data.get("items", []))
 	realm_events_by_id = _index_array(realm_events_raw.get("events", []))
+	craft_cards_by_id = _index_array(craft_cards_raw.get("cards", []))
 	tower_floors_by_number = _load_tower_floors()
 
 	is_loaded = load_errors.is_empty()
@@ -417,6 +421,29 @@ func _load_tower_floors() -> Dictionary:
 		file_name = dir.get_next()
 	dir.list_dir_end()
 	return indexed
+
+
+func get_craft_card(card_id: String) -> Dictionary:
+	return craft_cards_by_id.get(card_id, {})
+
+
+func get_all_craft_cards() -> Array:
+	return craft_cards_raw.get("cards", [])
+
+
+func format_craft_cards(card_counts: Dictionary) -> String:
+	if card_counts.is_empty():
+		return "無"
+	var parts: PackedStringArray = []
+	for cid_var: Variant in card_counts.keys():
+		var cid: String = str(cid_var)
+		var amt: int = int(card_counts[cid_var])
+		if amt <= 0:
+			continue
+		var cdef: Dictionary = get_craft_card(cid)
+		var nm: String = str(cdef.get("short_zh", cdef.get("name_zh", cid)))
+		parts.append("%s×%d" % [nm, amt])
+	return "、".join(parts) if not parts.is_empty() else "無"
 
 
 func _index_array(entries: Array) -> Dictionary:

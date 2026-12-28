@@ -993,6 +993,127 @@ func _run_all() -> void:
 	var cw_v18: Dictionary = game_state.homeland.get("computed_env_weights", {})
 	_assert_eq(int(cw_v18.get("fire", 0)), 10, "移動火水晶後環境權重仍應正確重算（無重複累加）")
 
+	# ─── v1.9.0 裝備調整功能卡、多條鎖定洗鍊、神聖重骰、昇華升階與 T1/T2 方格角標驗證 ───
+	_assert_eq(int(data_db.craft_cards_raw.get("schema_version", 0)), 1, "craft_cards.json schema_version 應為 1")
+	_assert_eq((data_db.get_all_craft_cards() as Array).size(), 3, "craft_cards.json 應定義 3 種裝備調整功能卡")
+	var CCRefV19 := load("res://scripts/core/craft_card_system.gd") as GDScript
+	_assert_true(CCRefV19 != null, "CraftCardSystem 腳本應可載入")
+	var c19_rng := RandomNumberGenerator.new()
+	c19_rng.seed = 19001
+	var boss_drop_c: String = str(CCRefV19.roll_card_drop(data_db.craft_cards_raw, "tower_boss", c19_rng))
+	_assert_true(not data_db.get_craft_card(boss_drop_c).is_empty(), "主塔 Boss 必掉 1 張有效功能卡")
+
+	# 無鎖定卡時只能全洗，禁止鎖定詞綴；有鎖定卡時可一次鎖多條＋消耗對應材料與卡數
+	game_state.reset_new_game()
+	game_state.player["materials"]["gold"] = 999
+	game_state.player["materials"]["stone_chunk"] = 99
+	var rare4_eq: Dictionary = {
+		"uid": "eq_v19_rare4",
+		"item_id": "element_blade",
+		"name_zh": "測試四詞稀有劍",
+		"slot": "weapon",
+		"rarity": "rare",
+		"item_level": 10,
+		"req_level": 10,
+		"base_stats": {"atk": 20},
+		"affixes": [
+			{"id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 14, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 13, "tier_max": 17},
+			{"id": "hp_flat", "name_zh": "活力", "stat": "max_hp", "value": 12, "is_ratio": false, "tier": 4, "tier_label": "T4", "tier_min": 10, "tier_max": 18},
+			{"id": "crit_chance_inc", "name_zh": "銳眼", "stat": "crit_chance_bonus", "value": 0.08, "is_ratio": true, "tier": 2, "tier_label": "T2", "tier_min": 0.07, "tier_max": 0.10},
+			{"id": "def_flat", "name_zh": "堅盾", "stat": "def", "value": 4, "is_ratio": false, "tier": 4, "tier_label": "T4", "tier_min": 3, "tier_max": 6}
+		]
+	}
+	game_state.player["inventory_equipment"] = [rare4_eq.duplicate(true)]
+	var eq_ui_v19 := load("res://scripts/ui/equipment_grid_ui.gd") as GDScript
+	_assert_eq(int(eq_ui_v19.get_best_affix_tier(rare4_eq)), 1, "含 T1 詞綴裝備最高階應為 1")
+	_assert_eq(str((eq_ui_v19.get_best_tier_badge(rare4_eq) as Dictionary).get("text", "")), "★T1", "T1 裝備角標應為 ★T1")
+	_assert_eq(str((eq_ui_v19.get_best_tier_badge({"affixes": [{"tier": 2}]}) as Dictionary).get("text", "")), "◆T2", "T2 裝備角標應為 ◆T2")
+	_assert_eq(str((eq_ui_v19.get_best_tier_badge({"affixes": [{"tier": 4}]}) as Dictionary).get("text", "")), "", "T4 裝備不應顯示高階角標")
+
+	# 無鎖定卡嘗試鎖 1 條 → 必須被拒
+	var no_card_lock: Dictionary = game_state.apply_equipment_reroll("inventory", 0, [0], c19_rng)
+	_assert_true(not bool(no_card_lock.get("ok", true)), "無鎖定洗鍊卡時禁止鎖定詞綴洗鍊")
+	# 無鎖定卡全部重洗 → 成功
+	var no_card_all: Dictionary = game_state.apply_equipment_reroll("inventory", 0, [], c19_rng)
+	_assert_true(bool(no_card_all.get("ok", false)) and int(no_card_all.get("locked_count", -1)) == 0, "無鎖定洗鍊卡時應可消耗材料全部重洗")
+
+	# 還原 4 詞綴裝，發給 2 張鎖定卡，鎖定第 0 與第 2 條
+	game_state.player["inventory_equipment"] = [rare4_eq.duplicate(true)]
+	game_state.add_craft_card("card_lock_reroll", 2)
+	var all_lock_bad: Dictionary = game_state.apply_equipment_reroll("inventory", 0, [0, 1, 2, 3], c19_rng)
+	_assert_true(not bool(all_lock_bad.get("ok", true)), "鎖定卡不足或鎖滿全部詞綴時應被拒")
+	var two_lock_ok: Dictionary = game_state.apply_equipment_reroll("inventory", 0, [0, 2], c19_rng)
+	_assert_true(bool(two_lock_ok.get("ok", false)), "持有 2 張鎖定卡應可同時鎖定 2 條詞綴洗鍊")
+	_assert_eq(game_state.get_craft_card_count("card_lock_reroll"), 0, "鎖定 2 條洗鍊後應消耗 2 張鎖定卡")
+	var eq_after_2lock: Dictionary = game_state.player["inventory_equipment"][0]
+	var af_after_2lock: Array = eq_after_2lock.get("affixes", [])
+	_assert_true(af_after_2lock.size() >= 3, "鎖定 2 條洗鍊後應至少有 3 條詞綴")
+	_assert_eq(str((af_after_2lock[0] as Dictionary).get("id", "")), "atk_flat", "多條鎖定應原位保留第 0 條詞綴")
+	_assert_eq(int((af_after_2lock[0] as Dictionary).get("value", 0)), 14, "多條鎖定應原位保留第 0 條數值")
+	_assert_eq(str((af_after_2lock[2] as Dictionary).get("id", "")), "crit_chance_inc", "多條鎖定應原位保留第 2 條詞綴")
+	var seen_2lock_ids := {}
+	for af_2l: Variant in af_after_2lock:
+		var aid_2l: String = str((af_2l as Dictionary).get("id", ""))
+		_assert_true(not seen_2lock_ids.has(aid_2l), "多條鎖定洗鍊後不可有重複詞綴 ID: " + aid_2l)
+		seen_2lock_ids[aid_2l] = true
+
+	# 神聖重骰卡：不換詞綴與階級，數值保持於 [tier_min, tier_max]
+	game_state.player["inventory_equipment"] = [rare4_eq.duplicate(true)]
+	game_state.add_craft_card("card_divine_roll", 1)
+	var div_res: Dictionary = game_state.apply_equipment_divine_card("inventory", 0, c19_rng)
+	_assert_true(bool(div_res.get("ok", false)), "持有神聖重骰卡與材料應可成功重骰數值")
+	_assert_eq(game_state.get_craft_card_count("card_divine_roll"), 0, "使用後應消耗 1 張神聖卡")
+	var eq_div: Dictionary = game_state.player["inventory_equipment"][0]
+	var af_div: Array = eq_div.get("affixes", [])
+	_assert_eq(af_div.size(), 4, "神聖重骰不可改變詞綴數量")
+	_assert_eq(str((af_div[0] as Dictionary).get("id", "")), "atk_flat", "神聖重骰不可改變詞綴種類")
+	_assert_eq(int((af_div[0] as Dictionary).get("tier", 0)), 1, "神聖重骰不可改變詞綴階級")
+	_assert_true(int((af_div[0] as Dictionary).get("value", 0)) >= 13 and int((af_div[0] as Dictionary).get("value", 0)) <= 17, "神聖重骰後數值應落在 T1 區間 13～17")
+
+	# 昇華升階卡：1) 未滿詞綴藍裝 → add_affix；2) 滿詞綴含 T4 → upgrade_tier；3) 全 T1 滿詞綴 → 拒絕不扣卡
+	var magic1_eq: Dictionary = {
+		"uid": "eq_v19_m1", "item_id": "element_blade", "name_zh": "測試單詞藍劍", "slot": "weapon",
+		"rarity": "magic", "item_level": 6, "req_level": 6, "base_stats": {"atk": 15},
+		"affixes": [{"id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 6, "is_ratio": false, "tier": 4, "tier_label": "T4", "tier_min": 5, "tier_max": 7}]
+	}
+	game_state.player["inventory_equipment"] = [magic1_eq.duplicate(true)]
+	game_state.add_craft_card("card_exalt_tier", 3)
+	var ex_add: Dictionary = game_state.apply_equipment_exalt_card("inventory", 0, c19_rng)
+	_assert_true(bool(ex_add.get("ok", false)) and str(ex_add.get("mode", "")) == "add_affix", "未滿詞綴藍裝使用昇華卡應觸發 add_affix")
+	_assert_eq((game_state.player["inventory_equipment"][0]["affixes"] as Array).size(), 2, "昇華增詞後藍裝應達 2 條詞綴")
+	var ex_up: Dictionary = game_state.apply_equipment_exalt_card("inventory", 0, c19_rng)
+	_assert_true(bool(ex_up.get("ok", false)) and str(ex_up.get("mode", "")) == "upgrade_tier", "已滿詞綴且含未達 T1 詞綴應觸發 upgrade_tier")
+	_assert_eq(int(ex_up.get("new_tier", 0)), int(ex_up.get("old_tier", 0)) - 1, "昇華升階應將階級數字減 1（升 1 階）")
+
+	var all_t1_magic: Dictionary = {
+		"uid": "eq_v19_t1max", "item_id": "element_blade", "name_zh": "雙T1藍劍", "slot": "weapon",
+		"rarity": "magic", "item_level": 12, "req_level": 12, "base_stats": {"atk": 20},
+		"affixes": [
+			{"id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 16, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 13, "tier_max": 17},
+			{"id": "hp_flat", "name_zh": "活力", "stat": "max_hp", "value": 36, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 32, "tier_max": 42}
+		]
+	}
+	game_state.player["inventory_equipment"] = [all_t1_magic]
+	var prev_ex_cnt: int = game_state.get_craft_card_count("card_exalt_tier")
+	var ex_max_bad: Dictionary = game_state.apply_equipment_exalt_card("inventory", 0, c19_rng)
+	_assert_true(not bool(ex_max_bad.get("ok", true)), "詞綴已滿且全部 T1 時應拒絕昇華")
+	_assert_eq(game_state.get_craft_card_count("card_exalt_tier"), prev_ex_cnt, "拒絕昇華時不可扣除昇華卡")
+
+	# 秘境功能卡撤退保留與死亡遺失＋舊存檔遷移
+	game_state.reset_new_game()
+	game_state.start_realm_run(19002)
+	game_state.add_realm_pending_card("card_lock_reroll", 2)
+	var ret_c: Dictionary = game_state.settle_realm_exit("retreat")
+	_assert_eq(int((ret_c.get("kept_cards", {}) as Dictionary).get("card_lock_reroll", 0)), 2, "秘境主動撤退應 100% 帶回待結算功能卡")
+	_assert_eq(game_state.get_craft_card_count("card_lock_reroll"), 2, "撤退結算後玩家背包應獲得 2 張鎖定卡")
+	game_state.start_realm_run(19003)
+	game_state.add_realm_pending_card("card_divine_roll", 1)
+	var die_c: Dictionary = game_state.settle_realm_exit("death")
+	_assert_eq(int(die_c.get("lost_cards_count", 0)), 1, "秘境陣亡應遺失本次未帶出功能卡")
+	_assert_eq(game_state.get_craft_card_count("card_divine_roll"), 0, "秘境陣亡後神聖卡不應入庫")
+	game_state.from_save_dict({"schema_version": 1, "active_scene": "homeland", "player": {}, "homeland": {}, "tower": {}, "realm": {"active": false}})
+	_assert_true(game_state.player.has("craft_cards") and (game_state.realm.get("pending_loot", {}) as Dictionary).has("cards"), "舊存檔遷移後應補齊 craft_cards 與 pending_loot.cards")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

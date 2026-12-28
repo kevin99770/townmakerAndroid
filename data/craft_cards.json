@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "description": "裝備調整功能卡定義、多條鎖定材料成本與低機率掉落表（資料驅動）",
+  "cards": [
+    {
+      "id": "card_lock_reroll",
+      "name_zh": "鎖定洗鍊卡",
+      "short_zh": "鎖定卡",
+      "icon_glyph": "🔒",
+      "color_hex": "#FFD54F",
+      "drop_weight": 50,
+      "desc": "洗鍊詞綴時，每消耗 1 張可指定留存 1 條詞綴不被重洗（可同時鎖定多條，至少須留 1 條重洗；仍須消耗洗鍊材料）。無卡時僅能消耗材料全部重洗。",
+      "extra_cost": {}
+    },
+    {
+      "id": "card_divine_roll",
+      "name_zh": "神聖重骰卡",
+      "short_zh": "神聖卡",
+      "icon_glyph": "✦",
+      "color_hex": "#4DD0E1",
+      "drop_weight": 30,
+      "desc": "保留現有全部詞綴種類與 T1～T5 階級，重新骰取各詞綴在階級區間內的數值（衝頂必備）。",
+      "extra_cost": {
+        "gold": 35,
+        "stone_chunk": 2
+      }
+    },
+    {
+      "id": "card_exalt_tier",
+      "name_zh": "昇華升階卡",
+      "short_zh": "昇華卡",
+      "icon_glyph": "⬆",
+      "color_hex": "#FF8A65",
+      "drop_weight": 20,
+      "desc": "僅限藍／黃裝備：若詞綴未達上限則隨機新增 1 條詞綴；若已滿則隨機挑選 1 條未達 T1 的詞綴提升 1 個階級（如 T3→T2）並重骰區間數值。",
+      "extra_cost": {
+        "gold": 50,
+        "stone_chunk": 4
+      }
+    }
+  ],
+  "lock_extra_cost_per_affix": {
+    "gold": 15,
+    "stone_chunk": 1
+  },
+  "drop_rates": {
+    "tower_boss": 1.0,
+    "realm_normal": 0.02,
+    "realm_elite": 0.09,
+    "realm_gold_boss": 0.25,
+    "realm_chest": 0.12,
+    "dual_element_elite_bonus": 0.04,
+    "dual_element_gold_boss_bonus": 0.10
+  }
+}

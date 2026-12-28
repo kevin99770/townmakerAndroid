@@ -51,12 +51,20 @@ func _ready() -> void:
 	_refresh()
 	if not SceneRouter.last_realm_summary.is_empty():
 		var rs: Dictionary = SceneRouter.last_realm_summary
-		_show_toast("秘境結算（%s）：材料保留 %.0f%% %s｜裝備 +%d / 遺失 %d" % [
+		var kept_cards_d: Dictionary = rs.get("kept_cards", {})
+		var lost_cards_n: int = int(rs.get("lost_cards_count", 0))
+		var card_note: String = ""
+		if not kept_cards_d.is_empty():
+			card_note = "｜功能卡 +%s" % DataDB.format_craft_cards(kept_cards_d)
+		elif lost_cards_n > 0:
+			card_note = "｜功能卡遺失 %d 張" % lost_cards_n
+		_show_toast("秘境結算（%s）：材料保留 %.0f%% %s｜裝備 +%d / 遺失 %d%s" % [
 			str(rs.get("exit_type", "")),
 			float(rs.get("material_ratio", 0.0)) * 100.0,
 			DataDB.format_materials(rs.get("kept_materials", {})),
 			int(rs.get("kept_equipment_count", 0)),
-			int(rs.get("lost_equipment_count", 0))
+			int(rs.get("lost_equipment_count", 0)),
+			card_note
 		], 5.5)
 
 

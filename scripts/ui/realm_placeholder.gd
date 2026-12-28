@@ -13,6 +13,7 @@ const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const RealmMapDeviceRef = preload("res://scripts/core/realm_map_device.gd")
 const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
+const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 
 const STEP_DURATION: float = 0.14
 const ENEMY_STEP_DURATION: float = 0.12
@@ -450,9 +451,10 @@ func _open_portal_decision_modal() -> void:
 	var cur_floor: int = int(GameState.realm.get("floor_index", 1))
 	var next_floor: int = cur_floor + 1
 	var next_biome: Dictionary = realm_gen.pick_biome(int(GameState.realm.get("seed", 1)), next_floor)
-	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": []})
+	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": [], "cards": {}})
 	var p_mats: Dictionary = pending.get("materials", {})
 	var p_eq_cnt: int = (pending.get("equipment", []) as Array).size()
+	var p_cards_str: String = DataDB.format_craft_cards(pending.get("cards", {}))
 	var alive_gold_boss: int = 0
 	for e_var: Variant in floor_state.get("enemies", []):
 		var e: Dictionary = e_var
@@ -474,7 +476,7 @@ func _open_portal_decision_modal() -> void:
 	layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(720, 330)
+	card.custom_minimum_size = Vector2(720, 340)
 	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.46, 0.98, 0.80, 0.95), 0.96, 30, 24))
 	center.add_child(card)
 
@@ -495,9 +497,9 @@ func _open_portal_decision_modal() -> void:
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 19)
 	body.text = (
-		"累積臨時材料：%s\n累積新裝備：%d 件%s\n\n"
+		"累積臨時材料：%s\n累積新裝備：%d 件｜功能卡：%s%s\n\n"
 		+ "下一層預告：第 %d 層【%s】\n（怪物更強，且必出小黃王、掉率與稀有度再提升！）"
-	) % [DataDB.format_materials(p_mats), p_eq_cnt, warn_line, next_floor, str(next_biome.get("name_zh", "未知秘境"))]
+	) % [DataDB.format_materials(p_mats), p_eq_cnt, p_cards_str, warn_line, next_floor, str(next_biome.get("name_zh", "未知秘境"))]
 	vbox.add_child(body)
 
 	var btn_row := HBoxContainer.new()
@@ -585,7 +587,7 @@ func _open_retreat_confirm_modal() -> void:
 	layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(560, 260)
+	card.custom_minimum_size = Vector2(560, 270)
 	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.96, 0.76, 0.36, 0.95), 0.96, 28, 22))
 	center.add_child(card)
 
@@ -600,14 +602,15 @@ func _open_retreat_confirm_modal() -> void:
 	t.modulate = Color(1.0, 0.88, 0.45)
 	vbox.add_child(t)
 
-	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": []})
+	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": [], "cards": {}})
 	var p_mats: Dictionary = pending.get("materials", {})
 	var p_eq_cnt: int = (pending.get("equipment", []) as Array).size()
+	var p_cards_str: String = DataDB.format_craft_cards(pending.get("cards", {}))
 	var body := Label.new()
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 20)
-	body.text = "主動撤退可保留 70% 材料與全部新裝備（%d 件），\n但會損失 30% 待結算材料。\n目前臨時材料：%s" % [p_eq_cnt, DataDB.format_materials(p_mats)]
+	body.text = "主動撤退可保留 70% 材料、全部新裝備（%d 件）與功能卡（%s），\n但會損失 30% 待結算材料。\n目前臨時材料：%s" % [p_eq_cnt, p_cards_str, DataDB.format_materials(p_mats)]
 	vbox.add_child(body)
 
 	var row := HBoxContainer.new()
@@ -1186,9 +1189,17 @@ func _step_player_to(cell: Vector2i) -> void:
 				var amt: int = max(1, int(round(float(mats[mid]) * m_bonus)))
 				final_mats[mid] = amt
 				GameState.add_realm_pending_material(mid, amt)
+			var ch_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "realm_chest", rng)
+			var ch_card_note := ""
+			if not ch_card_id.is_empty():
+				GameState.add_realm_pending_card(ch_card_id, 1)
+				var cdef: Dictionary = DataDB.get_craft_card(ch_card_id)
+				ch_card_note = " ＋ 功能卡【%s】×1" % str(cdef.get("name_zh", ch_card_id))
+				_spawn_cell_popup(cell, "★%s!" % str(cdef.get("short_zh", "功能卡")), Color(str(cdef.get("color_hex", "#FFD54F"))), 24)
+			else:
+				_spawn_cell_popup(cell, "秘境寶箱!", Color(1.0, 0.85, 0.30))
 			AudioManager.play("chest")
-			_spawn_cell_popup(cell, "秘境寶箱!", Color(1.0, 0.85, 0.30))
-			status_label.text = "開啟秘境寶箱（暫存臨時背包）：%s" % DataDB.format_materials(final_mats)
+			status_label.text = "開啟秘境寶箱（暫存臨時背包）：%s%s" % [DataDB.format_materials(final_mats), ch_card_note]
 
 	for ev_var: Variant in floor_state.get("events", []):
 		var ev_d: Dictionary = ev_var
@@ -1353,6 +1364,18 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				var r_zh: String = DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common")))
 				loot_note = "＋[Lv.%d %s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", ""))]
 				_spawn_cell_popup(ec, "★Lv.%d[%s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", "")).left(4)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 21)
+			var r_tier: String = str(e.get("rarity_tier", "normal"))
+			var card_src: String = "realm_gold_boss" if is_gold_boss else ("realm_elite" if r_tier == "elite" else "realm_normal")
+			var card_extra: float = 0.0
+			if bool(e.get("is_dual_element", false)):
+				var dr_cfg: Dictionary = DataDB.craft_cards_raw.get("drop_rates", {})
+				card_extra = float(dr_cfg.get("dual_element_gold_boss_bonus", 0.10)) if is_gold_boss else (float(dr_cfg.get("dual_element_elite_bonus", 0.04)) if r_tier == "elite" else 0.0)
+			var drop_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, card_src, rng, card_extra)
+			if not drop_card_id.is_empty():
+				GameState.add_realm_pending_card(drop_card_id, 1)
+				var dc_def: Dictionary = DataDB.get_craft_card(drop_card_id)
+				loot_note += "＋功能卡【%s】" % str(dc_def.get("short_zh", drop_card_id))
+				_spawn_cell_popup(ec, "★%s!" % str(dc_def.get("short_zh", "功能卡")), Color(str(dc_def.get("color_hex", "#FFD54F"))), 24)
 			var exp_mult: float = float(e.get("exp_mult", 1.0))
 			var exp_gain: int = max(1, int(round(float(int(e_def.get("base_exp", 18)) + _compute_env_total() * 2) * exp_mult)))
 			GameState.sync_player_after_combat(hero_unit)
@@ -1613,7 +1636,8 @@ func _refresh() -> void:
 	var af_title: String = ("｜詞綴：%s" % str(af.get("name_zh", ""))) if not af.is_empty() else ""
 	title_label.text = "隨機秘境 %dF — %s・%s%s（最高 %dF）" % [cur_floor, str(biome.get("name_zh", "秘境")), layout_zh, af_title, best_floor]
 
-	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": []})
+	var pending: Dictionary = GameState.realm.get("pending_loot", {"materials": {}, "equipment": [], "cards": {}})
+	var pending_cards_str: String = DataDB.format_craft_cards(pending.get("cards", {}))
 	var snap: Dictionary = GameState.realm.get("env_snapshot", {})
 	var alive_count: int = 0
 	var alive_elite: int = 0
@@ -1661,9 +1685,9 @@ func _refresh() -> void:
 		+ "藥水：HP %d/%d｜MP %d/%d\n\n"
 		+ "【累積臨時背包】\n"
 		+ "材料：%s\n"
-		+ "新裝：%d 件\n\n"
+		+ "新裝：%d 件｜卡：%s\n\n"
 		+ "• 傳送門：深潛或 100%% 撤離\n"
-		+ "• 主動撤退：70%% 材料＋新裝"
+		+ "• 主動撤退：70%% 材料＋新裝／卡"
 	) % [
 		int(hero_unit.get("shield", 0)),
 		float(hero_unit.get("total_crit_chance", 0.05)) * 100.0,
@@ -1681,7 +1705,8 @@ func _refresh() -> void:
 		int(cons.get("hp_potion_small", 0)), int(cons.get("hp_potion_large", 0)),
 		int(cons.get("mp_potion_small", 0)), int(cons.get("mp_potion_large", 0)),
 		DataDB.format_materials(pending.get("materials", {})),
-		(pending.get("equipment", []) as Array).size()
+		(pending.get("equipment", []) as Array).size(),
+		pending_cards_str
 	]
 
 

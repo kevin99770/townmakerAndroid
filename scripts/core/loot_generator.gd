@@ -124,8 +124,9 @@ func generate_equipment(base_id: String = "", rarity_bonus: float = 0.0, rng: Ra
 	}
 
 
-## 鐵匠鋪洗鍊詞綴：保留基底、裝備等級與稀有度，重新擲取詞綴；傳入 locked_affix_index >= 0 可保留該條詞綴並維持原索引。
-func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null, locked_affix_index: int = -1) -> Dictionary:
+## 鐵匠鋪洗鍊詞綴：保留基底、裝備等級與稀有度，重新擲取詞綴。
+## 支援單一 locked_affix_index >= 0 或多條 locked_affix_indices（保留原順序與 T 階級，排除重複 ID）。
+func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null, locked_affix_index: int = -1, locked_affix_indices: Array = []) -> Dictionary:
 	var gen := rng if rng != null else RandomNumberGenerator.new()
 	var copy: Dictionary = equipment.duplicate(true)
 	var rarity_id: String = str(copy.get("rarity", "magic"))
@@ -141,20 +142,36 @@ func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null, 
 	var count: int = gen.randi_range(min_a, max_a)
 
 	var old_affixes: Array = copy.get("affixes", [])
+	var raw_locks: Array = locked_affix_indices.duplicate()
+	if raw_locks.is_empty() and locked_affix_index >= 0:
+		raw_locks.append(locked_affix_index)
+
+	var seen_idx: Dictionary = {}
+	var valid_locks: Array[int] = []
+	for lv: Variant in raw_locks:
+		var li: int = int(lv)
+		if li >= 0 and li < old_affixes.size() and not seen_idx.has(li) and typeof(old_affixes[li]) == TYPE_DICTIONARY:
+			seen_idx[li] = true
+			valid_locks.append(li)
+	valid_locks.sort()
+
 	var new_affixes: Array[Dictionary] = []
-	if locked_affix_index >= 0 and locked_affix_index < old_affixes.size() and typeof(old_affixes[locked_affix_index]) == TYPE_DICTIONARY:
-		var locked: Dictionary = (old_affixes[locked_affix_index] as Dictionary).duplicate(true)
-		var locked_id: String = str(locked.get("id", ""))
-		if max_a >= 2:
-			count = max(count, 2)
-		var extra_need: int = max(0, count - 1)
+	if not valid_locks.is_empty():
+		var target_total: int = max(count, valid_locks.size() + 1)
+		if max_a >= valid_locks.size() + 1:
+			target_total = clampi(target_total, valid_locks.size() + 1, max(max_a, old_affixes.size()))
+		var extra_need: int = max(0, target_total - valid_locks.size())
 		var excluded: Array[String] = []
-		if not locked_id.is_empty():
-			excluded.append(locked_id)
+		for li2: int in valid_locks:
+			var lid: String = str((old_affixes[li2] as Dictionary).get("id", ""))
+			if not lid.is_empty() and not excluded.has(lid):
+				excluded.append(lid)
 		var rolled: Array[Dictionary] = _roll_affixes_for_slot(slot, extra_need, gen, ilvl, excluded)
 		new_affixes = rolled
-		var insert_at: int = clampi(locked_affix_index, 0, new_affixes.size())
-		new_affixes.insert(insert_at, locked)
+		for li3: int in valid_locks:
+			var locked_copy: Dictionary = (old_affixes[li3] as Dictionary).duplicate(true)
+			var insert_at: int = clampi(li3, 0, new_affixes.size())
+			new_affixes.insert(insert_at, locked_copy)
 	else:
 		new_affixes = _roll_affixes_for_slot(slot, count, gen, ilvl)
 
@@ -166,6 +183,151 @@ func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null, 
 	var base_name: String = str(base_def.get("name_zh", "裝備"))
 	copy["name_zh"] = "%s的%s" % [str(new_affixes[0].get("name_zh", "")), base_name] if not new_affixes.is_empty() else base_name
 	return copy
+
+
+## 神聖重骰卡：不變更詞綴種類與階級，在各詞綴的 [tier_min, tier_max] 區間內重新骰取數值。
+func divine_reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
+	var gen := rng if rng != null else RandomNumberGenerator.new()
+	var copy: Dictionary = equipment.duplicate(true)
+	var affixes: Array = copy.get("affixes", [])
+	var updated_affixes: Array = []
+	for a_v: Variant in affixes:
+		if typeof(a_v) != TYPE_DICTIONARY:
+			updated_affixes.append(a_v)
+			continue
+		var a: Dictionary = (a_v as Dictionary).duplicate(true)
+		var is_ratio: bool = bool(a.get("is_ratio", false))
+		var has_bounds: bool = a.has("tier_min") and a.has("tier_max")
+		if not has_bounds:
+			var def: Dictionary = _find_affix_def(str(a.get("id", "")))
+			var t_def: Dictionary = _find_tier_def(int(a.get("tier", 5)))
+			if not def.is_empty() and not t_def.is_empty():
+				var b: Dictionary = compute_tier_bounds(def, t_def)
+				a["tier"] = int(t_def.get("tier", 5))
+				a["tier_label"] = str(t_def.get("label", "T5"))
+				a["tier_min"] = b["min"]
+				a["tier_max"] = b["max"]
+				has_bounds = true
+		if has_bounds:
+			if is_ratio:
+				var r_lo: float = float(a["tier_min"])
+				var r_hi: float = float(a["tier_max"])
+				if r_hi > r_lo + 0.004:
+					var old_r: float = float(a.get("value", r_lo))
+					var new_r: float = old_r
+					for _try in range(3):
+						new_r = snappedf(gen.randf_range(r_lo, r_hi), 0.01)
+						if absf(new_r - old_r) > 0.004:
+							break
+					a["value"] = new_r
+			else:
+				var f_lo: int = int(a["tier_min"])
+				var f_hi: int = int(a["tier_max"])
+				if f_hi > f_lo:
+					var old_f: int = int(a.get("value", f_lo))
+					var new_f: int = old_f
+					for _try in range(3):
+						new_f = gen.randi_range(f_lo, f_hi)
+						if new_f != old_f:
+							break
+					a["value"] = new_f
+		updated_affixes.append(a)
+	copy["affixes"] = updated_affixes
+	return copy
+
+
+## 昇華升階卡：未滿詞綴時新增 1 條詞綴；已滿時隨機將 1 條未達 T1 的詞綴升 1 階並重骰新階級區間數值。
+func exalt_or_upgrade_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
+	var gen := rng if rng != null else RandomNumberGenerator.new()
+	var copy: Dictionary = equipment.duplicate(true)
+	var rarity_id: String = str(copy.get("rarity", "common"))
+	if rarity_id == "common" or rarity_id == "unique":
+		return {"ok": false, "mode": "", "equipment": copy, "reason": "僅限魔法或稀有裝備使用昇華升階卡。"}
+	var ilvl: int = max(1, int(copy.get("item_level", 1)))
+	var rarity_def: Dictionary = _find_rarity(rarity_id)
+	var base_def: Dictionary = get_base_by_id(str(copy.get("item_id", "")))
+	var slot: String = str(copy.get("slot", base_def.get("slot", "weapon")))
+	var max_a: int = int(rarity_def.get("max_affixes", 2))
+	var affixes: Array = copy.get("affixes", [])
+
+	var existing_ids: Array[String] = []
+	var normal_count: int = 0
+	var upgradeable: Array[int] = []
+	for i in range(affixes.size()):
+		if typeof(affixes[i]) != TYPE_DICTIONARY:
+			continue
+		var a: Dictionary = affixes[i]
+		var aid: String = str(a.get("id", ""))
+		if not aid.is_empty():
+			existing_ids.append(aid)
+		if not _find_affix_def(aid).is_empty():
+			normal_count += 1
+			if int(a.get("tier", 5)) > 1:
+				upgradeable.append(i)
+
+	if normal_count < max_a:
+		var added_list: Array[Dictionary] = _roll_affixes_for_slot(slot, 1, gen, ilvl, existing_ids)
+		if added_list.is_empty():
+			return {"ok": false, "mode": "", "equipment": copy, "reason": "此部位已無更多可新增的詞綴。"}
+		var added: Dictionary = added_list[0]
+		affixes.append(added)
+		copy["affixes"] = affixes
+		return {
+			"ok": true,
+			"mode": "add_affix",
+			"equipment": copy,
+			"changed_affix": added.duplicate(true),
+			"old_tier": 0,
+			"new_tier": int(added.get("tier", 5)),
+			"reason": ""
+		}
+
+	if upgradeable.is_empty():
+		return {"ok": false, "mode": "", "equipment": copy, "reason": "所有詞綴皆已達最高階 T1！"}
+
+	var pick_idx: int = upgradeable[gen.randi_range(0, upgradeable.size() - 1)]
+	var target_a: Dictionary = (affixes[pick_idx] as Dictionary).duplicate(true)
+	var old_tier: int = clampi(int(target_a.get("tier", 5)), 2, 5)
+	var new_tier: int = old_tier - 1
+	var def_u: Dictionary = _find_affix_def(str(target_a.get("id", "")))
+	var t_def_u: Dictionary = _find_tier_def(new_tier)
+	if def_u.is_empty() or t_def_u.is_empty():
+		return {"ok": false, "mode": "", "equipment": copy, "reason": "找不到對應詞綴階級定義。"}
+	var bounds: Dictionary = compute_tier_bounds(def_u, t_def_u)
+	var is_ratio: bool = bool(def_u.get("is_ratio", false))
+	if is_ratio:
+		target_a["value"] = snappedf(gen.randf_range(float(bounds["min"]), float(bounds["max"])), 0.01)
+	else:
+		target_a["value"] = gen.randi_range(int(bounds["min"]), int(bounds["max"]))
+	target_a["tier"] = new_tier
+	target_a["tier_label"] = str(t_def_u.get("label", "T%d" % new_tier))
+	target_a["tier_min"] = bounds["min"]
+	target_a["tier_max"] = bounds["max"]
+	affixes[pick_idx] = target_a
+	copy["affixes"] = affixes
+	return {
+		"ok": true,
+		"mode": "upgrade_tier",
+		"equipment": copy,
+		"changed_affix": target_a.duplicate(true),
+		"old_tier": old_tier,
+		"new_tier": new_tier,
+		"reason": ""
+	}
+
+
+func _find_affix_def(affix_id: String) -> Dictionary:
+	for a_var: Variant in affixes_pool:
+		if typeof(a_var) == TYPE_DICTIONARY and str((a_var as Dictionary).get("id", "")) == affix_id:
+			return a_var as Dictionary
+	return {}
+
+
+func _find_tier_def(tier_num: int) -> Dictionary:
+	for t_var: Variant in affix_tiers:
+		if typeof(t_var) == TYPE_DICTIONARY and int((t_var as Dictionary).get("tier", 0)) == tier_num:
+			return t_var as Dictionary
+	return {}
 
 
 func roll_affix_tier(item_level: int, gen: RandomNumberGenerator) -> Dictionary:

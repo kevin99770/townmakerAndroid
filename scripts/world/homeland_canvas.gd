@@ -15,6 +15,7 @@ const MIN_ZOOM: float = 0.55
 const MAX_ZOOM: float = 2.2
 const DRAG_THRESHOLD_TOUCH: float = 14.0
 const DRAG_THRESHOLD_MOUSE: float = 8.0
+const IDLE_REDRAW_INTERVAL: float = 0.05
 
 var grid_size := Vector2i(16, 16)
 var hover_cell := Vector2i(-1, -1)
@@ -47,24 +48,54 @@ var _mouse_dragged: bool = false
 var _mouse_last_pos := Vector2.ZERO
 var _border_tree_cache: Array[Dictionary] = []
 var _anim_time: float = 0.0
+var _redraw_accum: float = 0.0
 var _motes: Array[Dictionary] = []
+
+# 每幀零配置渲染快取（於 state_changed 時重建）
+var _c_path_mask: PackedByteArray = PackedByteArray()
+var _c_draw_list: Array[Dictionary] = []
+var _c_road_points: PackedVector2Array = PackedVector2Array()
+var _c_residents_meta: Array[Dictionary] = []
+var _c_grass_tex: Texture2D
+var _c_path_tex: Texture2D
+var _c_tree_tex: Texture2D
+var _c_theme_style: String = "morning"
+var _c_slot_pal: Dictionary = {}
+var _pill_style: StyleBoxFlat
+var _bubble_style: StyleBoxFlat
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
+	_pill_style = StyleBoxFlat.new()
+	_pill_style.bg_color = Color(0.24, 0.16, 0.11, 0.84)
+	_pill_style.border_color = Color(0.95, 0.82, 0.54, 0.88)
+	_pill_style.set_border_width_all(2)
+	_pill_style.set_corner_radius_all(12)
+	_bubble_style = StyleBoxFlat.new()
+	_bubble_style.bg_color = Color(1.0, 0.98, 0.92, 0.90)
+	_bubble_style.border_color = Color(0.62, 0.48, 0.32, 0.85)
+	_bubble_style.set_border_width_all(1)
+	_bubble_style.set_corner_radius_all(8)
 	_rebuild_border_trees()
 	_init_motes()
-	GameState.state_changed.connect(queue_redraw)
+	_rebuild_render_cache()
+	GameState.state_changed.connect(_on_state_changed)
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
+
+
+func _on_state_changed() -> void:
+	_rebuild_render_cache()
+	queue_redraw()
 
 
 func _init_motes() -> void:
 	_motes.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261221
-	for i in range(18):
+	for i in range(12):
 		_motes.append({
 			"nx": rng.randf(),
 			"ny": rng.randf_range(0.18, 0.90),
@@ -76,7 +107,15 @@ func _init_motes() -> void:
 
 func _process(delta: float) -> void:
 	_anim_time += delta
-	queue_redraw()
+	var interacting: bool = not _active_touches.is_empty() or _mouse_down or _drag_moving_building
+	if interacting:
+		_redraw_accum = 0.0
+		queue_redraw()
+		return
+	_redraw_accum += delta
+	if _redraw_accum >= IDLE_REDRAW_INTERVAL:
+		_redraw_accum = 0.0
+		queue_redraw()
 
 
 func _rebuild_border_trees() -> void:
@@ -104,6 +143,125 @@ func _rebuild_border_trees() -> void:
 				"tint": tint,
 				"scale": scale_var
 			})
+
+
+func _rebuild_render_cache() -> void:
+	var gs: Array = GameState.homeland.get("grid_size", [16, 16])
+	var gw: int = max(1, int(gs[0]))
+	var gh: int = max(1, int(gs[1]))
+	if Vector2i(gw, gh) != grid_size:
+		grid_size = Vector2i(gw, gh)
+		_rebuild_border_trees()
+
+	_c_grass_tex = SpriteLibraryRef.get_tile("homeland_grass")
+	_c_path_tex = SpriteLibraryRef.get_tile("homeland_path")
+	_c_tree_tex = SpriteLibraryRef.get_building("env_spirit_tree")
+	_c_theme_style = str(GameState.get_equipped_cosmetic_def("homeland_theme").get("style", "morning"))
+
+	# 預解析拉霸攤配色
+	var skin_def: Dictionary = GameState.get_equipped_cosmetic_def("slot_skin")
+	var pal: Dictionary = skin_def.get("palette", {})
+	_c_slot_pal = {
+		"glow": Color(str(pal.get("glow", "#FFD647"))),
+		"body_top": Color(str(pal.get("body_top", "#DB9E3D"))),
+		"body_left": Color(str(pal.get("body_left", "#AD6B2E"))),
+		"body_right": Color(str(pal.get("body_right", "#854C24"))),
+		"awning_top": Color(str(pal.get("awning_top", "#EB4747"))),
+		"awning_left": Color(str(pal.get("awning_left", "#C22E38"))),
+		"awning_right": Color(str(pal.get("awning_right", "#94242E"))),
+		"cap_top": Color(str(pal.get("cap_top", "#FFD647"))),
+		"cap_left": Color(str(pal.get("cap_left", "#E0AD2E"))),
+		"cap_right": Color(str(pal.get("cap_right", "#B38524"))),
+		"bulb_a": Color(str(pal.get("bulb_a", "#FFF594"))),
+		"bulb_b": Color(str(pal.get("bulb_b", "#FF854C")))
+	}
+
+	# 快取道路與建築鋪地遮罩（O(1) 查表，消滅 _draw 內 256 次線性掃描）
+	_c_path_mask = PackedByteArray()
+	_c_path_mask.resize(gw * gh)
+	_c_path_mask.fill(0)
+	var roads: Array = GameState.homeland.get("roads", [])
+	_c_road_points = PackedVector2Array()
+	for r_var: Variant in roads:
+		var parts: PackedStringArray = str(r_var).split(",")
+		if parts.size() == 2:
+			var rx: int = int(parts[0])
+			var ry: int = int(parts[1])
+			_c_road_points.append(Vector2(float(rx), float(ry)))
+			if rx >= 0 and rx < gw and ry >= 0 and ry < gh:
+				_c_path_mask[ry * gw + rx] = 1
+
+	# 預先合併外圍樹與已放置建築並排序，同時快取貼圖／色盤／標籤
+	_c_draw_list.clear()
+	for tree: Dictionary in _border_tree_cache:
+		_c_draw_list.append({
+			"kind": "border_tree",
+			"depth": int(tree["depth"]),
+			"data": tree
+		})
+	for obj_var: Variant in GameState.homeland.get("placed_objects", []):
+		if typeof(obj_var) != TYPE_DICTIONARY:
+			continue
+		var obj: Dictionary = obj_var
+		var bid: String = str(obj.get("building_id", ""))
+		var b_def: Dictionary = DataDB.get_building(bid)
+		var c_arr: Array = obj.get("cell", [0, 0])
+		var cx: int = int(c_arr[0])
+		var cy: int = int(c_arr[1])
+		var fp: Array = b_def.get("footprint", [1, 1])
+		var fw_i: int = max(1, int(fp[0]))
+		var fh_i: int = max(1, int(fp[1]))
+		for dy in range(fh_i):
+			for dx in range(fw_i):
+				var tx: int = cx + dx
+				var ty: int = cy + dy
+				if tx >= 0 and tx < gw and ty >= 0 and ty < gh:
+					_c_path_mask[ty * gw + tx] = 1
+		var fw: float = float(fw_i)
+		var fh: float = float(fh_i)
+		var b_cat: String = str(b_def.get("category", ""))
+		var glow_col: Color = Color(0.45, 0.92, 0.55)
+		match bid:
+			"env_water_spring":
+				glow_col = Color(0.40, 0.85, 1.0)
+			"env_fire_crystal":
+				glow_col = Color(1.0, 0.58, 0.28)
+			"env_earth_pillar":
+				glow_col = Color(0.95, 0.78, 0.42)
+		var front_depth: int = cx + fw_i - 1 + cy + fh_i - 1
+		_c_draw_list.append({
+			"kind": "building",
+			"depth": front_depth,
+			"bid": bid,
+			"cx": float(cx),
+			"cy": float(cy),
+			"center_cell": Vector2(float(cx) + (fw - 1.0) * 0.5, float(cy) + (fh - 1.0) * 0.5),
+			"span": maxf(fw, fh),
+			"is_decor": b_cat == "decor",
+			"is_func": b_cat == "functional",
+			"is_env": b_cat == "environment",
+			"glow_col": glow_col,
+			"tex": SpriteLibraryRef.get_building(bid),
+			"palette": _building_palette(bid, b_def),
+			"b_tint": Color(1.06, 0.94, 0.84, 1.0) if bid == "citizen_house" else Color(1, 1, 1, 1),
+			"has_smoke": bid in ["forge", "alchemy_lab", "citizen_house"],
+			"tint_magic": bid == "alchemy_lab",
+			"label_text": str(b_def.get("name_zh", bid)).split("／")[0]
+		})
+	_c_draw_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["depth"]) < int(b["depth"])
+	)
+
+	# 預查居民名與對話氣泡
+	_c_residents_meta.clear()
+	var residents: Array = GameState.player.get("residents", [])
+	var max_draw: int = min(residents.size(), 8)
+	for i in range(max_draw):
+		var r_def: Dictionary = DataDB.get_resident(str(residents[i]))
+		_c_residents_meta.append({
+			"name_short": str(r_def.get("name_zh", "")).left(2),
+			"bubbles": r_def.get("bubble_lines", [])
+		})
 
 
 func zoom_by(factor: float, pivot: Vector2 = Vector2(-1, -1)) -> void:
@@ -374,11 +532,8 @@ func _cancel_building_drag() -> void:
 
 
 func _draw() -> void:
-	var gs: Array = GameState.homeland.get("grid_size", [16, 16])
-	var next_size := Vector2i(int(gs[0]), int(gs[1]))
-	if next_size != grid_size:
-		grid_size = next_size
-		_rebuild_border_trees()
+	if _c_path_mask.size() != grid_size.x * grid_size.y:
+		_rebuild_render_cache()
 
 	_draw_cozy_background()
 
@@ -386,27 +541,39 @@ func _draw() -> void:
 	var th: float = TILE_H * zoom
 	var origin: Vector2 = _get_origin()
 	var font: Font = get_theme_default_font()
-	var grass_tex: Texture2D = SpriteLibraryRef.get_tile("homeland_grass")
-	var path_tex: Texture2D = SpriteLibraryRef.get_tile("homeland_path")
-	var tree_tex: Texture2D = SpriteLibraryRef.get_building("env_spirit_tree")
+	var grass_tex: Texture2D = _c_grass_tex
+	var path_tex: Texture2D = _c_path_tex
+	var tree_tex: Texture2D = _c_tree_tex
+	var gw: int = grid_size.x
+	var gh: int = grid_size.y
+	var vp_w: float = size.x
+	var vp_h: float = size.y
+	var cull_x: float = tw * 1.4
+	var cull_y: float = th * 2.2
 
-	# 1. 外圈森林底座草皮（略偏柔和冷綠，襯托中央溫暖可建造區）
+	# 1. 外圈森林底座草皮（含視口裁切）
 	for entry: Dictionary in _border_tree_cache:
 		var bx: int = int(entry["x"])
 		var by: int = int(entry["y"])
 		var bpos: Vector2 = IsoGridRef.cell_to_world(Vector2i(bx, by), origin, tw, th)
+		if bpos.x < -cull_x or bpos.x > vp_w + cull_x or bpos.y < -cull_y or bpos.y > vp_h + cull_y:
+			continue
 		if grass_tex != null:
 			SpriteLibraryRef.draw_diamond_tile(self, grass_tex, bpos, tw, th, Color(0.76, 0.86, 0.72))
 		else:
 			IsoGridRef.draw_diamond(self, bpos, Color(0.40, 0.56, 0.34), Color(0.28, 0.40, 0.24, 0.35), tw, th)
 
-	# 2. 中央 16×16 可建造區地板（手動道路與建築底下皆鋪暖米石板路）
-	for y in range(grid_size.y):
-		for x in range(grid_size.x):
+	# 2. 中央 16×16 可建造區地板（O(1) 查表＋視口裁切）
+	for y in range(gh):
+		var row_off: int = y * gw
+		for x in range(gw):
 			var c := Vector2i(x, y)
 			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
-			var even: bool = ((x + y) % 2) == 0
-			var use_path: bool = (path_tex != null and (GameState.has_road(c) or not GameState.get_homeland_object_at(c).is_empty()))
+			if pos.x < -cull_x or pos.x > vp_w + cull_x or pos.y < -cull_y or pos.y > vp_h + cull_y:
+				continue
+			var even: bool = ((x + y) & 1) == 0
+			var has_paving: bool = (_c_path_mask[row_off + x] == 1)
+			var use_path: bool = (path_tex != null and has_paving)
 			var active_tex: Texture2D = path_tex if use_path else grass_tex
 			if active_tex != null:
 				var tile_tint: Color = Color(1.02, 1.01, 0.98) if even else Color(0.96, 0.98, 0.94)
@@ -414,23 +581,21 @@ func _draw() -> void:
 					tile_tint = Color(1.06, 0.86, 0.66) if (remove_mode or road_mode == "erase") else Color(1.08, 1.12, 0.88)
 				SpriteLibraryRef.draw_diamond_tile(self, active_tex, pos, tw, th, tile_tint)
 			else:
-				var fill: Color = Color(0.60, 0.78, 0.46) if even else Color(0.55, 0.73, 0.42)
-				if GameState.has_road(c):
-					fill = Color(0.84, 0.76, 0.60)
+				var fill: Color = Color(0.84, 0.76, 0.60) if has_paving else (Color(0.60, 0.78, 0.46) if even else Color(0.55, 0.73, 0.42))
 				IsoGridRef.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), tw, th)
 
-			# 建造模式時顯示淡格線與高亮，幫助對齊佔格
 			if build_mode:
 				IsoGridRef.draw_diamond(self, pos, Color(0, 0, 0, 0), Color(1.0, 0.98, 0.85, 0.22), tw, th)
-			elif not use_path:
-				# 空草地綴飾柔和草叢與野花（純視覺層，減少棋盤單調感）
+			elif not has_paving:
+				# 空草地綴飾柔和野花與草叢（改用輕量矩形與線段降低頂點數）
 				var dhash: int = absi((x * 374761393) ^ (y * 668265263))
 				if (dhash % 5) == 0:
 					var fx: float = float((dhash >> 4) % 18 - 9) * zoom
 					var fy: float = float((dhash >> 9) % 10 - 5) * zoom
-					var flower_col: Color = Color(1.0, 0.92, 0.42, 0.82) if (dhash % 2) == 0 else Color(1.0, 0.98, 0.92, 0.82)
-					draw_circle(pos + Vector2(fx, fy), 2.4 * zoom, flower_col)
-					draw_circle(pos + Vector2(fx + 5.0 * zoom, fy + 2.0 * zoom), 1.9 * zoom, Color(0.98, 0.72, 0.76, 0.78))
+					var fl_s: float = 4.2 * zoom
+					var flower_col: Color = Color(1.0, 0.92, 0.42, 0.82) if (dhash & 1) == 0 else Color(1.0, 0.98, 0.92, 0.82)
+					draw_rect(Rect2(pos.x + fx - fl_s * 0.5, pos.y + fy - fl_s * 0.5, fl_s, fl_s), flower_col)
+					draw_rect(Rect2(pos.x + fx + 4.0 * zoom, pos.y + fy + 1.0 * zoom, fl_s * 0.8, fl_s * 0.8), Color(0.98, 0.72, 0.76, 0.78))
 				elif (dhash % 7) == 0:
 					var gx: float = float((dhash >> 6) % 16 - 8) * zoom
 					var gy: float = float((dhash >> 11) % 8 - 4) * zoom
@@ -438,7 +603,7 @@ func _draw() -> void:
 					draw_line(pos + Vector2(gx, gy), pos + Vector2(gx - 2.0 * zoom + sway, gy - 6.0 * zoom), Color(0.32, 0.56, 0.26, 0.65), 1.6)
 					draw_line(pos + Vector2(gx + 3.0 * zoom, gy + 1.0 * zoom), pos + Vector2(gx + 5.0 * zoom + sway, gy - 5.0 * zoom), Color(0.36, 0.62, 0.28, 0.65), 1.6)
 
-	# 建造模式：直接拖曳既有建築換位時顯示綠／紅佔格預覽框與虛影建築
+	# 建造模式：直接拖曳既有建築換位時顯示綠／紅佔格預覽框
 	if build_mode and _drag_moving_building and not _drag_obj.is_empty():
 		var d_bid: String = str(_drag_obj.get("building_id", ""))
 		var d_inst: String = str(_drag_obj.get("instance_id", ""))
@@ -452,7 +617,6 @@ func _draw() -> void:
 				var tc := Vector2i(_drag_target_cell.x + dx, _drag_target_cell.y + dy)
 				if IsoGridRef.is_in_bounds(tc, grid_size):
 					IsoGridRef.draw_diamond(self, IsoGridRef.cell_to_world(tc, origin, tw, th), m_fill, m_edge, tw, th)
-	# 建造模式滑鼠預覽框（含道路模式與無法放置警示紅框）
 	elif build_mode and hover_cell != Vector2i(-1, -1):
 		if road_mode == "paint":
 			var ppos: Vector2 = IsoGridRef.cell_to_world(hover_cell, origin, tw, th)
@@ -472,99 +636,57 @@ func _draw() -> void:
 					if IsoGridRef.is_in_bounds(tc, grid_size):
 						IsoGridRef.draw_diamond(self, IsoGridRef.cell_to_world(tc, origin, tw, th), fill_col, edge_col, tw, th)
 
-	# 3. 將外圈樹木與中央已放置建築統一依等角深度排序繪製
-	var draw_list: Array[Dictionary] = []
-	for tree: Dictionary in _border_tree_cache:
-		draw_list.append({
-			"kind": "border_tree",
-			"depth": int(tree["depth"]),
-			"data": tree
-		})
-	for obj_var: Variant in GameState.homeland.get("placed_objects", []):
-		var obj: Dictionary = obj_var
-		var c_arr: Array = obj.get("cell", [0, 0])
-		var b_def: Dictionary = DataDB.get_building(str(obj.get("building_id", "")))
-		var fp: Array = b_def.get("footprint", [1, 1])
-		# 依最前緣 (x + fw - 1) + (y + fh - 1) 排序，確保不被後方樹木蓋住
-		var front_depth: int = int(c_arr[0]) + int(fp[0]) - 1 + int(c_arr[1]) + int(fp[1]) - 1
-		draw_list.append({
-			"kind": "building",
-			"depth": front_depth,
-			"data": obj
-		})
-	draw_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return int(a["depth"]) < int(b["depth"])
-	)
-
-	for item: Dictionary in draw_list:
+	# 3. 使用已預排好深度的外圈樹木與中央建築快取陣列（零排序、零查表、含視口裁切）
+	var obj_cull_x: float = tw * 2.4
+	var obj_cull_y: float = th * 4.2
+	var font_sz: int = clampi(int(round(17.0 * sqrt(zoom))), 13, 24)
+	for item: Dictionary in _c_draw_list:
 		if str(item["kind"]) == "border_tree":
 			var tr: Dictionary = item["data"]
 			var tpos: Vector2 = IsoGridRef.cell_to_world(Vector2i(int(tr["x"]), int(tr["y"])), origin, tw, th)
+			if tpos.x < -obj_cull_x or tpos.x > vp_w + obj_cull_x or tpos.y < -obj_cull_y or tpos.y > vp_h + obj_cull_y:
+				continue
 			var t_scale: float = float(tr["scale"])
 			if tree_tex != null:
 				SpriteLibraryRef.draw_bottom_aligned(self, tree_tex, tpos + Vector2(0.0, th * 0.42), tw * 1.18 * t_scale, tr["tint"] as Color, 0.06)
 			else:
 				IsoGridRef.draw_iso_box(self, tpos, tw * 0.55, th * 0.55, 36.0 * zoom, Color(0.32, 0.62, 0.34), Color(0.24, 0.48, 0.26), Color(0.18, 0.38, 0.20))
 		else:
-			var obj: Dictionary = item["data"]
-			var bid: String = str(obj.get("building_id", ""))
-			var b_def: Dictionary = DataDB.get_building(bid)
-			var c_arr: Array = obj.get("cell", [0, 0])
-			var fp: Array = b_def.get("footprint", [1, 1])
-			var fw: float = float(fp[0])
-			var fh: float = float(fp[1])
-			var center_cell := Vector2(float(c_arr[0]) + (fw - 1.0) * 0.5, float(c_arr[1]) + (fh - 1.0) * 0.5)
+			var center_cell: Vector2 = item["center_cell"]
 			var center_pos := Vector2(
 				origin.x + (center_cell.x - center_cell.y) * (tw * 0.5),
 				origin.y + (center_cell.x + center_cell.y) * (th * 0.5)
 			)
-			var b_cat: String = str(b_def.get("category", ""))
-			if b_cat == "decor":
-				_draw_decor_object(bid, center_pos, tw, th, float(c_arr[0]) + float(c_arr[1]))
+			if center_pos.x < -obj_cull_x or center_pos.x > vp_w + obj_cull_x or center_pos.y < -obj_cull_y or center_pos.y > vp_h + obj_cull_y:
 				continue
-			var b_tex: Texture2D = SpriteLibraryRef.get_building(bid)
-			var is_func: bool = b_cat == "functional"
-			var footprint_span: float = maxf(fw, fh)
-			var is_env: bool = b_cat == "environment"
-			if is_env:
-				var pulse: float = 0.5 + 0.5 * sin(_anim_time * 2.2 + float(c_arr[0]) * 1.1 + float(c_arr[1]) * 0.7)
-				var glow_col: Color = Color(0.45, 0.92, 0.55)
-				match bid:
-					"env_water_spring":
-						glow_col = Color(0.40, 0.85, 1.0)
-					"env_fire_crystal":
-						glow_col = Color(1.0, 0.58, 0.28)
-					"env_earth_pillar":
-						glow_col = Color(0.95, 0.78, 0.42)
+			var bid: String = str(item["bid"])
+			if bool(item["is_decor"]):
+				_draw_decor_object(bid, center_pos, tw, th, float(item["cx"]) + float(item["cy"]))
+				continue
+			var footprint_span: float = float(item["span"])
+			if bool(item["is_env"]):
+				var pulse: float = 0.5 + 0.5 * sin(_anim_time * 2.2 + float(item["cx"]) * 1.1 + float(item["cy"]) * 0.7)
+				var glow_col: Color = item["glow_col"]
 				draw_circle(center_pos + Vector2(0.0, -18.0 * zoom), (28.0 + 10.0 * pulse) * zoom, Color(glow_col.r, glow_col.g, glow_col.b, 0.14 + 0.08 * pulse))
 			if bid == "lucky_stall":
 				_draw_lucky_stall(center_pos, tw, th)
-			elif b_tex != null:
+			elif item["tex"] != null:
 				var anchor_pos: Vector2 = center_pos + Vector2(0.0, th * 0.5 * footprint_span)
 				var target_w: float = tw * (1.06 if footprint_span <= 1.0 else footprint_span * 1.05)
-				var b_tint: Color = Color(1.06, 0.94, 0.84, 1.0) if bid == "citizen_house" else Color(1, 1, 1, 1)
-				SpriteLibraryRef.draw_bottom_aligned(self, b_tex, anchor_pos, target_w, b_tint, 0.04)
+				SpriteLibraryRef.draw_bottom_aligned(self, item["tex"] as Texture2D, anchor_pos, target_w, item["b_tint"] as Color, 0.04)
 			else:
-				var colors: Dictionary = _building_palette(bid, b_def)
+				var colors: Dictionary = item["palette"]
 				IsoGridRef.draw_iso_box(self, center_pos, tw * 0.9 * footprint_span, th * 0.9 * footprint_span, 50.0 * zoom, colors["top"], colors["left"], colors["right"])
 
-			# 鐵匠鋪／煉金屋／市民房屋煙囪炊煙動畫
-			if bid in ["forge", "alchemy_lab", "citizen_house"]:
-				_draw_chimney_smoke(center_pos + Vector2(18.0 * zoom, -th * 1.05 * footprint_span), float(c_arr[0]) * 1.3 + float(c_arr[1]), bid == "alchemy_lab")
+			if bool(item["has_smoke"]):
+				_draw_chimney_smoke(center_pos + Vector2(18.0 * zoom, -th * 1.05 * footprint_span), float(item["cx"]) * 1.3 + float(item["cy"]), bool(item["tint_magic"]))
 
-			# 主要功能建築上方顯示溫馨小膠囊名牌，直覺提示「可點擊進入」
-			if is_func and font != null:
-				var label_text: String = str(b_def.get("name_zh", bid)).split("／")[0]
-				var font_sz: int = clampi(int(round(17.0 * sqrt(zoom))), 13, 24)
+			if bool(item["is_func"]) and font != null:
+				var label_text: String = str(item["label_text"])
 				var pill_w: float = maxf(76.0, float(label_text.length() * font_sz) + 22.0)
 				var pill_h: float = float(font_sz) + 12.0
 				var pill_pos := Vector2(center_pos.x - pill_w * 0.5, center_pos.y - th * 0.98 * footprint_span - pill_h)
-				var style := StyleBoxFlat.new()
-				style.bg_color = Color(0.24, 0.16, 0.11, 0.84)
-				style.border_color = Color(0.95, 0.82, 0.54, 0.88)
-				style.set_border_width_all(2)
-				style.set_corner_radius_all(12)
-				draw_style_box(style, Rect2(pill_pos, Vector2(pill_w, pill_h)))
+				draw_style_box(_pill_style, Rect2(pill_pos, Vector2(pill_w, pill_h)))
 				draw_string(font, pill_pos + Vector2(0.0, pill_h - 8.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, pill_w, font_sz, Color(1.0, 0.96, 0.86))
 
 	_draw_villagers(origin, tw, th, font)
@@ -595,25 +717,21 @@ func _draw() -> void:
 
 
 func _draw_lucky_stall(pos: Vector2, tw: float, th: float) -> void:
-	# 歡樂幸運拉霸攤：依目前裝備的 slot_skin 外觀動態套用遮陽棚、燈泡與機身配色
-	var skin_def: Dictionary = GameState.get_equipped_cosmetic_def("slot_skin")
-	var pal: Dictionary = skin_def.get("palette", {})
-	var glow_c := Color(str(pal.get("glow", "#FFD647")))
-	var body_t := Color(str(pal.get("body_top", "#DB9E3D")))
-	var body_l := Color(str(pal.get("body_left", "#AD6B2E")))
-	var body_r := Color(str(pal.get("body_right", "#854C24")))
-	var awn_t := Color(str(pal.get("awning_top", "#EB4747")))
-	var awn_l := Color(str(pal.get("awning_left", "#C22E38")))
-	var awn_r := Color(str(pal.get("awning_right", "#94242E")))
-	var cap_t := Color(str(pal.get("cap_top", "#FFD647")))
-	var cap_l := Color(str(pal.get("cap_left", "#E0AD2E")))
-	var cap_r := Color(str(pal.get("cap_right", "#B38524")))
-	var bulb_a := Color(str(pal.get("bulb_a", "#FFF594")))
-	var bulb_b := Color(str(pal.get("bulb_b", "#FF854C")))
+	var glow_c: Color = _c_slot_pal.get("glow", Color("#FFD647"))
+	var body_t: Color = _c_slot_pal.get("body_top", Color("#DB9E3D"))
+	var body_l: Color = _c_slot_pal.get("body_left", Color("#AD6B2E"))
+	var body_r: Color = _c_slot_pal.get("body_right", Color("#854C24"))
+	var awn_t: Color = _c_slot_pal.get("awning_top", Color("#EB4747"))
+	var awn_l: Color = _c_slot_pal.get("awning_left", Color("#C22E38"))
+	var awn_r: Color = _c_slot_pal.get("awning_right", Color("#94242E"))
+	var cap_t: Color = _c_slot_pal.get("cap_top", Color("#FFD647"))
+	var cap_l: Color = _c_slot_pal.get("cap_left", Color("#E0AD2E"))
+	var cap_r: Color = _c_slot_pal.get("cap_right", Color("#B38524"))
+	var bulb_a: Color = _c_slot_pal.get("bulb_a", Color("#FFF594"))
+	var bulb_b: Color = _c_slot_pal.get("bulb_b", Color("#FF854C"))
 	var pulse: float = 0.5 + 0.5 * sin(_anim_time * 4.5)
 	draw_circle(pos + Vector2(0, -18.0 * zoom), (46.0 + 10.0 * pulse) * zoom, Color(glow_c.r, glow_c.g, glow_c.b, 0.16 + 0.08 * pulse))
 	IsoGridRef.draw_iso_box(self, pos, tw * 1.48, th * 1.48, 36.0 * zoom, body_t, body_l, body_r)
-	# 中央拉霸機視窗（三格閃光小捲軸）
 	var win_w: float = 54.0 * zoom
 	var win_h: float = 22.0 * zoom
 	var win_rect := Rect2(pos + Vector2(-win_w * 0.5, -24.0 * zoom), Vector2(win_w, win_h))
@@ -623,19 +741,18 @@ func _draw_lucky_stall(pos: Vector2, tw: float, th: float) -> void:
 	for ri in range(3):
 		var c_idx: int = (ri + int(floor(_anim_time * 2.2))) % 3
 		draw_rect(Rect2(win_rect.position + Vector2((4.0 + float(ri) * 16.5) * zoom, 4.0 * zoom), Vector2(13.0 * zoom, 14.0 * zoom)), reel_cols[c_idx])
-	# 頂棚與飾帽
 	IsoGridRef.draw_iso_box(self, pos + Vector2(0, -38.0 * zoom), tw * 1.56, th * 1.56, 18.0 * zoom, awn_t, awn_l, awn_r)
 	IsoGridRef.draw_iso_box(self, pos + Vector2(0, -54.0 * zoom), tw * 0.98, th * 0.98, 12.0 * zoom, cap_t, cap_l, cap_r)
-	# 跑馬燈燈泡一圈
 	for bi in range(6):
 		var bx: float = (-36.0 + float(bi) * 14.4) * zoom
-		var lit: bool = ((bi + int(floor(_anim_time * 5.0))) % 2) == 0
+		var lit: bool = ((bi + int(floor(_anim_time * 5.0))) & 1) == 0
 		var bcol: Color = bulb_a if lit else Color(bulb_b.r, bulb_b.g, bulb_b.b, 0.80)
-		draw_circle(pos + Vector2(bx, -36.0 * zoom), 3.6 * zoom, bcol)
-	# 金色拉桿
+		var bs: float = 6.4 * zoom
+		draw_rect(Rect2(pos.x + bx - bs * 0.5, pos.y - 36.0 * zoom - bs * 0.5, bs, bs), bcol)
 	var lever_x: float = 38.0 * zoom
-	draw_line(pos + Vector2(lever_x, -10.0 * zoom), pos + Vector2(lever_x + 8.0 * zoom, (-30.0 + sin(_anim_time * 3.0) * 6.0) * zoom), Color(0.92, 0.84, 0.62), 3.0)
-	draw_circle(pos + Vector2(lever_x + 8.0 * zoom, (-30.0 + sin(_anim_time * 3.0) * 6.0) * zoom), 5.0 * zoom, awn_t.lightened(0.15))
+	var knob_pos := pos + Vector2(lever_x + 8.0 * zoom, (-30.0 + sin(_anim_time * 3.0) * 6.0) * zoom)
+	draw_line(pos + Vector2(lever_x, -10.0 * zoom), knob_pos, Color(0.92, 0.84, 0.62), 3.0)
+	draw_circle(knob_pos, 5.0 * zoom, awn_t.lightened(0.15))
 
 
 func _draw_decor_object(bid: String, pos: Vector2, tw: float, th: float, phase: float) -> void:
@@ -659,7 +776,7 @@ func _draw_decor_object(bid: String, pos: Vector2, tw: float, th: float, phase: 
 			var rip: float = fposmod(_anim_time * 0.9 + phase, 1.0)
 			IsoGridRef.draw_diamond(self, pos, Color(0.76, 0.76, 0.74), Color(0.52, 0.54, 0.58), tw * 0.78, th * 0.78)
 			IsoGridRef.draw_diamond(self, pos + Vector2(0, -3.0 * zoom), Color(0.34, 0.74, 0.94, 0.94), Color(0.76, 0.94, 1.0, 0.85), tw * 0.62, th * 0.62)
-			draw_arc(pos + Vector2(0, -4.0 * zoom), (6.0 + 15.0 * rip) * zoom, 0.0, TAU, 20, Color(0.88, 0.98, 1.0, (1.0 - rip) * 0.78), 1.8)
+			draw_arc(pos + Vector2(0, -4.0 * zoom), (6.0 + 15.0 * rip) * zoom, 0.0, TAU, 14, Color(0.88, 0.98, 1.0, (1.0 - rip) * 0.78), 1.8)
 			IsoGridRef.draw_iso_box(self, pos + Vector2(0, -4.0 * zoom), 16.0 * zoom, 8.0 * zoom, 18.0 * zoom, Color(0.82, 0.82, 0.84), Color(0.68, 0.68, 0.72), Color(0.54, 0.54, 0.58))
 			var sp_h: float = 8.0 + 5.0 * sin(_anim_time * 5.2 + phase)
 			draw_line(pos + Vector2(0, -20.0 * zoom), pos + Vector2(-8.0 * zoom, (-20.0 + sp_h * 0.5) * zoom), Color(0.76, 0.95, 1.0, 0.88), 2.0)
@@ -672,8 +789,8 @@ func _draw_decor_object(bid: String, pos: Vector2, tw: float, th: float, phase: 
 
 
 func _draw_chimney_smoke(base_pos: Vector2, seed_phase: float, tint_magic: bool) -> void:
-	for k in range(3):
-		var cyc: float = fposmod(_anim_time * 0.42 + float(k) * 0.33 + seed_phase * 0.1, 1.0)
+	for k in range(2):
+		var cyc: float = fposmod(_anim_time * 0.42 + float(k) * 0.5 + seed_phase * 0.1, 1.0)
 		var sx: float = base_pos.x + sin(_anim_time * 1.4 + float(k) * 2.1 + seed_phase) * 9.0 * zoom + cyc * 14.0 * zoom
 		var sy: float = base_pos.y - cyc * 38.0 * zoom
 		var sr: float = (4.5 + cyc * 8.5) * zoom
@@ -682,21 +799,18 @@ func _draw_chimney_smoke(base_pos: Vector2, seed_phase: float, tint_magic: bool)
 
 
 func get_villager_cell(idx: int) -> Vector2:
-	var roads: Array = GameState.homeland.get("roads", [])
 	var cell_f := Vector2(7.0 + sin(_anim_time * 0.42 + float(idx) * 1.9) * 2.1, 7.5 + cos(_anim_time * 0.36 + float(idx) * 1.3) * 1.8)
-	if roads.size() >= 2:
-		var r_idx: int = int(floor(_anim_time * 0.45 + float(idx) * 1.7)) % roads.size()
-		var next_idx: int = (r_idx + 1) % roads.size()
+	var r_cnt: int = _c_road_points.size()
+	if r_cnt >= 2:
+		var r_idx: int = int(floor(_anim_time * 0.45 + float(idx) * 1.7)) % r_cnt
+		var next_idx: int = (r_idx + 1) % r_cnt
 		var frac: float = fposmod(_anim_time * 0.45 + float(idx) * 1.7, 1.0)
-		var p0_parts: PackedStringArray = str(roads[r_idx]).split(",")
-		var p1_parts: PackedStringArray = str(roads[next_idx]).split(",")
-		if p0_parts.size() == 2 and p1_parts.size() == 2:
-			var v0 := Vector2(float(p0_parts[0]), float(p0_parts[1]))
-			var v1 := Vector2(float(p1_parts[0]), float(p1_parts[1]))
-			if v0.distance_to(v1) <= 2.5:
-				cell_f = v0.lerp(v1, frac)
-			else:
-				cell_f = v0 + Vector2(sin(_anim_time * 1.1 + float(idx)) * 0.18, cos(_anim_time * 0.9 + float(idx)) * 0.14)
+		var v0: Vector2 = _c_road_points[r_idx]
+		var v1: Vector2 = _c_road_points[next_idx]
+		if v0.distance_to(v1) <= 2.5:
+			cell_f = v0.lerp(v1, frac)
+		else:
+			cell_f = v0 + Vector2(sin(_anim_time * 1.1 + float(idx)) * 0.18, cos(_anim_time * 0.9 + float(idx)) * 0.14)
 	return cell_f
 
 
@@ -711,84 +825,79 @@ func find_resident_near_cell(tap_cell: Vector2i) -> String:
 
 
 func _draw_villagers(origin: Vector2, tw: float, th: float, font: Font) -> void:
-	var residents: Array = GameState.player.get("residents", [])
-	if residents.is_empty():
+	if _c_residents_meta.is_empty():
 		return
-	var max_draw: int = min(residents.size(), 8)
 	var tunic_cols: Array[Color] = [
 		Color(0.92, 0.45, 0.36), Color(0.36, 0.68, 0.92), Color(0.94, 0.78, 0.32),
 		Color(0.46, 0.80, 0.52), Color(0.76, 0.50, 0.86), Color(0.95, 0.62, 0.30),
 		Color(0.42, 0.82, 0.78), Color(0.88, 0.48, 0.68)
 	]
-	for i in range(max_draw):
+	var vp_w: float = size.x
+	var vp_h: float = size.y
+	for i in range(_c_residents_meta.size()):
 		var cell_f: Vector2 = get_villager_cell(i)
 		var pos := Vector2(
 			origin.x + (cell_f.x - cell_f.y) * (tw * 0.5),
 			origin.y + (cell_f.x + cell_f.y) * (th * 0.5)
 		)
+		if pos.x < -80.0 or pos.x > vp_w + 80.0 or pos.y < -80.0 or pos.y > vp_h + 80.0:
+			continue
 		var bob: float = absf(sin(_anim_time * 4.2 + float(i) * 1.4)) * 3.5 * zoom
 		draw_circle(pos + Vector2(0, 2.0 * zoom), 6.5 * zoom, Color(0, 0, 0, 0.24))
 		draw_circle(pos + Vector2(0, -8.0 * zoom - bob), 7.0 * zoom, tunic_cols[i % tunic_cols.size()])
 		draw_circle(pos + Vector2(0, -17.0 * zoom - bob), 5.2 * zoom, Color(0.98, 0.86, 0.74))
 		if font != null and zoom >= 0.85:
-			var r_def: Dictionary = DataDB.get_resident(str(residents[i]))
-			var nm: String = str(r_def.get("name_zh", "")).left(2)
+			var r_meta: Dictionary = _c_residents_meta[i]
+			var nm: String = str(r_meta["name_short"])
 			if not nm.is_empty():
 				draw_string(font, pos + Vector2(-18, -26.0 * zoom - bob), nm, HORIZONTAL_ALIGNMENT_CENTER, 36.0, 12, Color(1.0, 0.98, 0.92, 0.86))
-			# 輪流在居民頭上冒出可愛迷你對話氣泡
 			var b_cycle: float = fposmod(_anim_time * 0.22 + float(i) * 0.37, 1.0)
-			var bubbles: Array = r_def.get("bubble_lines", [])
+			var bubbles: Array = r_meta["bubbles"]
 			if not bubbles.is_empty() and b_cycle < 0.28:
 				var line_idx: int = int(floor(_anim_time * 0.22 + float(i))) % bubbles.size()
 				var b_txt: String = str(bubbles[line_idx])
 				var bw: float = maxf(54.0, float(b_txt.length() * 11) + 16.0)
 				var bpos := Vector2(pos.x - bw * 0.5, pos.y - 54.0 * zoom - bob)
-				var bstyle := StyleBoxFlat.new()
-				bstyle.bg_color = Color(1.0, 0.98, 0.92, 0.90)
-				bstyle.border_color = Color(0.62, 0.48, 0.32, 0.85)
-				bstyle.set_border_width_all(1)
-				bstyle.set_corner_radius_all(8)
-				draw_style_box(bstyle, Rect2(bpos, Vector2(bw, 20.0)))
+				draw_style_box(_bubble_style, Rect2(bpos, Vector2(bw, 20.0)))
 				draw_string(font, bpos + Vector2(0, 14.5), b_txt, HORIZONTAL_ALIGNMENT_CENTER, bw, 11, Color(0.28, 0.18, 0.12))
 
 
 func _draw_ambient_motes() -> void:
 	if size.x <= 0.0 or size.y <= 0.0:
 		return
-	var theme_style: String = str(GameState.get_equipped_cosmetic_def("homeland_theme").get("style", "morning"))
+	var theme_style: String = _c_theme_style
 	for m_idx in range(_motes.size()):
 		var m: Dictionary = _motes[m_idx]
 		var spd: float = float(m["spd"])
 		var ph: float = float(m["phase"])
+		var mr: float = float(m["r"])
 		if theme_style == "sakura":
 			var sx: float = fposmod(float(m["nx"]) + _anim_time * (spd * 1.45) + sin(_anim_time * 1.1 + ph) * 0.025, 1.0) * size.x
 			var sy: float = fposmod(float(m["ny"]) + _anim_time * (spd * 2.2), 1.0) * size.y
-			var pcol: Color = Color(1.0, 0.78, 0.86, 0.82) if (m_idx % 2) == 0 else Color(1.0, 0.90, 0.94, 0.78)
-			draw_circle(Vector2(sx, sy), float(m["r"]) * 1.15, pcol)
-			draw_circle(Vector2(sx + 3.0, sy + 1.5), float(m["r"]) * 0.75, Color(1.0, 0.66, 0.78, 0.65))
+			var pcol: Color = Color(1.0, 0.78, 0.86, 0.82) if (m_idx & 1) == 0 else Color(1.0, 0.90, 0.94, 0.78)
+			draw_rect(Rect2(sx - mr, sy - mr * 0.7, mr * 2.0, mr * 1.4), pcol)
 		elif theme_style == "starlight":
 			var fx: float = fposmod(float(m["nx"]) + sin(_anim_time * 0.65 + ph) * 0.035 + _anim_time * spd * 0.45, 1.0) * size.x
 			var fy: float = (float(m["ny"]) + cos(_anim_time * 0.85 + ph) * 0.032) * size.y
 			var glow: float = 0.35 + 0.55 * (0.5 + 0.5 * sin(_anim_time * 2.8 + ph))
-			draw_circle(Vector2(fx, fy), float(m["r"]) * 2.2, Color(1.0, 0.90, 0.44, glow * 0.25))
-			draw_circle(Vector2(fx, fy), float(m["r"]) * 0.95, Color(1.0, 0.96, 0.68, glow))
+			draw_rect(Rect2(fx - mr * 1.6, fy - mr * 1.6, mr * 3.2, mr * 3.2), Color(1.0, 0.90, 0.44, glow * 0.25))
+			draw_rect(Rect2(fx - mr * 0.7, fy - mr * 0.7, mr * 1.4, mr * 1.4), Color(1.0, 0.96, 0.68, glow))
 		else:
 			var mx: float = fposmod(float(m["nx"]) + _anim_time * spd, 1.0) * size.x
 			var my: float = (float(m["ny"]) + sin(_anim_time * 0.9 + ph) * 0.025) * size.y
 			if m_idx < 3:
-				# 幾隻輕盈飛舞的小蝴蝶
 				var flap: float = absf(sin(_anim_time * 12.0 + ph)) * 4.5 + 1.5
 				var bcol: Color = Color(1.0, 0.86, 0.42, 0.82) if m_idx == 0 else Color(0.96, 0.72, 0.88, 0.78)
-				draw_circle(Vector2(mx - flap * 0.7, my), 2.8, bcol)
-				draw_circle(Vector2(mx + flap * 0.7, my), 2.8, bcol)
+				draw_rect(Rect2(mx - flap * 0.7 - 2.4, my - 2.2, 4.8, 4.4), bcol)
+				draw_rect(Rect2(mx + flap * 0.7 - 2.4, my - 2.2, 4.8, 4.4), bcol)
 			else:
 				var alpha: float = 0.20 + 0.20 * (0.5 + 0.5 * sin(_anim_time * 1.8 + ph))
 				var mote_c: Color = Color(1.0, 0.82, 0.52, alpha) if theme_style == "sunset" else Color(1.0, 0.96, 0.72, alpha)
-				draw_circle(Vector2(mx, my), float(m["r"]), mote_c)
+				draw_rect(Rect2(mx - mr, my - mr, mr * 2.0, mr * 2.0), mote_c)
 
 
 func _draw_cozy_background() -> void:
-	var theme_style: String = str(GameState.get_equipped_cosmetic_def("homeland_theme").get("style", "morning"))
+	var theme_style: String = _c_theme_style
 	var top_col := Color(0.76, 0.89, 0.96)
 	var mid_col := Color(0.95, 0.96, 0.86)
 	var bot_col := Color(0.68, 0.84, 0.62)
@@ -831,31 +940,28 @@ func _draw_cozy_background() -> void:
 			sun_core = Color(1.0, 0.96, 0.98, 0.36)
 			cloud_col = Color(1.0, 0.96, 0.98, 0.50)
 
-	var strips: int = 28
+	var strips: int = 8
+	var strip_h: float = (size.y / float(strips)) + 2.0
 	for i in range(strips):
 		var t0: float = float(i) / float(strips)
 		var col: Color = top_col.lerp(mid_col, t0 * 2.0) if t0 < 0.5 else mid_col.lerp(bot_col, (t0 - 0.5) * 2.0)
-		var y0: float = size.y * t0
-		var sh: float = (size.y / float(strips)) + 1.5
-		draw_rect(Rect2(0, y0, size.x, sh), col)
+		draw_rect(Rect2(0, size.y * t0, size.x, strip_h), col)
 
 	if theme_style == "starlight":
-		# 閃爍繁星與柔和彎月
-		for si in range(28):
+		for si in range(16):
 			var h_st: int = absi(si * 73856093 + 911)
 			var sx: float = float(h_st % 1000) / 1000.0 * size.x
 			var sy: float = float((h_st >> 5) % 480) / 1000.0 * size.y
 			var twk: float = 0.35 + 0.65 * (0.5 + 0.5 * sin(_anim_time * 2.4 + float(si) * 1.3))
-			draw_circle(Vector2(sx, sy), 1.4 + float(si % 2) * 0.9, Color(1.0, 0.98, 0.88, twk * 0.88))
+			var ss: float = 2.6 + float(si & 1) * 1.4
+			draw_rect(Rect2(sx, sy, ss, ss), Color(1.0, 0.98, 0.88, twk * 0.88))
 		draw_circle(sun_pos, 110.0, sun_halo)
 		draw_circle(sun_pos, 34.0, sun_core)
 		draw_circle(sun_pos + Vector2(12.0, -7.0), 30.0, top_col.lerp(mid_col, 0.32))
 	else:
-		# 柔光暖陽暈染
 		draw_circle(sun_pos, 180.0, sun_halo)
 		draw_circle(sun_pos, 105.0, sun_core)
 
-	# 幾朵緩慢飄動的雲朵
 	var cloud_defs: Array = [
 		[0.14, 0.14, 52.0, 0.008],
 		[0.78, 0.15, 62.0, 0.006],
@@ -869,7 +975,6 @@ func _draw_cozy_background() -> void:
 		draw_circle(cp + Vector2(-cr * 0.8, cr * 0.18), cr * 0.72, Color(cloud_col.r, cloud_col.g, cloud_col.b, cloud_col.a * 0.92))
 		draw_circle(cp + Vector2(cr * 0.82, cr * 0.2), cr * 0.68, Color(cloud_col.r, cloud_col.g, cloud_col.b, cloud_col.a * 0.92))
 
-	# 遠方柔和山丘剪影
 	var hill_pts := PackedVector2Array([
 		Vector2(0, size.y),
 		Vector2(0, size.y * 0.62),
