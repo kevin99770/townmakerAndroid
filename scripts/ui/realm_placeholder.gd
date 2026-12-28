@@ -12,6 +12,7 @@ const IsoDPadRef = preload("res://scripts/ui/iso_dpad.gd")
 const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const RealmMapDeviceRef = preload("res://scripts/core/realm_map_device.gd")
+const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
 
 const STEP_DURATION: float = 0.14
 const ENEMY_STEP_DURATION: float = 0.12
@@ -312,7 +313,7 @@ func _build_ui() -> void:
 	side_vbox.add_child(info_label)
 
 	# 底部技能與補給列
-	var action_scroll := ScrollContainer.new()
+	var action_scroll: ScrollContainer = TouchScrollContainerRef.new()
 	action_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	action_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	root.add_child(action_scroll)
@@ -821,7 +822,7 @@ func _open_storage_modal() -> void:
 	split.add_theme_constant_override("separation", 16)
 	vbox.add_child(split)
 
-	var left_scroll := ScrollContainer.new()
+	var left_scroll: ScrollContainer = TouchScrollContainerRef.new()
 	left_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_child(left_scroll)
@@ -835,7 +836,7 @@ func _open_storage_modal() -> void:
 	detail_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.86, 0.72, 0.44, 0.85), 0.90, 16, 14))
 	split.add_child(detail_card)
-	var detail_scroll := ScrollContainer.new()
+	var detail_scroll: ScrollContainer = TouchScrollContainerRef.new()
 	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail_card.add_child(detail_scroll)
 	var detail_box := VBoxContainer.new()

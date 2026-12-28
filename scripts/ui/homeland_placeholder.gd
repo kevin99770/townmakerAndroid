@@ -6,6 +6,7 @@ const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const EnvCalcRef = preload("res://scripts/core/environment_calc.gd")
 const RealmMapDeviceRef = preload("res://scripts/core/realm_map_device.gd")
+const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
 
 var canvas: HomelandCanvasRef
 var modals: HomelandModalsRef
@@ -79,6 +80,7 @@ func _build_ui() -> void:
 	canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	canvas.tile_clicked.connect(_on_tile_clicked)
 	canvas.road_painted.connect(_on_road_painted)
+	canvas.building_moved.connect(_on_building_moved)
 	canvas.zoom_changed.connect(func(z: float) -> void:
 		if zoom_label != null:
 			zoom_label.text = "%d%%" % int(round(z * 100.0))
@@ -389,7 +391,7 @@ func _build_ui() -> void:
 	build_drawer.visible = false
 	drawer_margin.add_child(build_drawer)
 
-	var scroll := ScrollContainer.new()
+	var scroll: ScrollContainer = TouchScrollContainerRef.new()
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	build_drawer.add_child(scroll)
@@ -494,7 +496,7 @@ func _toggle_build_mode() -> void:
 	build_toggle_btn.text = "完成建造" if build_mode else "建造模式"
 	build_toggle_btn.modulate = Color(1.0, 0.90, 0.52) if build_mode else Color(1, 1, 1)
 	if build_mode:
-		_show_toast("建造模式：可鋪路、放花圃／燈籠／噴泉／長椅、蓋民房或環境設施；再按完成")
+		_show_toast("建造模式：點空地放置、直接拉動既有建築換位，或滑動鋪路；再按完成")
 	else:
 		_show_toast("瀏覽模式：點擊功能建築進入面板，或點擊居民打招呼")
 	_highlight_tools()
@@ -508,6 +510,27 @@ func _on_road_painted(cell: Vector2i) -> void:
 	if GameState.set_road(cell, enable):
 		AudioManager.play("step")
 		SaveManager.save_game()
+
+
+func _on_building_moved(instance_id: String, new_cell: Vector2i) -> void:
+	if not build_mode:
+		return
+	var reason: String = GameState.get_homeland_move_block_reason(instance_id, new_cell)
+	if not reason.is_empty():
+		AudioManager.play("error")
+		match reason:
+			"out_of_bounds":
+				_show_toast("無法移到此處：超出中央可建造區邊界。")
+			"occupied":
+				_show_toast("無法移到此處：與其他建築或設施重疊。")
+			_:
+				_show_toast("無法移動此建築。")
+		return
+	if GameState.move_homeland_object(instance_id, new_cell):
+		AudioManager.play("build")
+		SaveManager.save_game()
+		_show_toast("已移動建築位置！")
+		_highlight_tools()
 
 
 func _on_tile_clicked(cell: Vector2i) -> void:

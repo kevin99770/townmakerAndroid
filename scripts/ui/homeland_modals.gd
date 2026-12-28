@@ -10,8 +10,9 @@ const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
 const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
 const ElementInfusionRef = preload("res://scripts/core/element_infusion.gd")
+const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
 
-const APP_VERSION_TEXT := "v1.7.0-test"
+const APP_VERSION_TEXT := "v1.8.0-test"
 
 signal message_emitted(text: String)
 
@@ -112,7 +113,7 @@ func _build_shell() -> void:
 	)
 	header.add_child(close_btn)
 
-	var scroll := ScrollContainer.new()
+	var scroll: ScrollContainer = TouchScrollContainerRef.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(scroll)
 

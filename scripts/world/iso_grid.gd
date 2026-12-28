@@ -34,17 +34,17 @@ static func get_diamond_points(center: Vector2, tile_w: float = DEFAULT_TILE_W, 
 	])
 
 
-static func draw_diamond(canvas: CanvasItem, center: Vector2, fill_color: Color, border_color: Color = Color(0, 0, 0, 0.25), tile_w: float = DEFAULT_TILE_W, tile_h: float = DEFAULT_TILE_H, scale: float = 1.0) -> void:
+static func draw_diamond(canvas: CanvasItem, center: Vector2, fill_color: Color, border_color: Color = Color(0, 0, 0, 0.25), tile_w: float = DEFAULT_TILE_W, tile_h: float = DEFAULT_TILE_H, scale: float = 1.0, antialiased: bool = false) -> void:
 	var pts: PackedVector2Array = get_diamond_points(center, tile_w, tile_h, scale)
 	canvas.draw_colored_polygon(pts, fill_color)
 	if border_color.a > 0.0:
 		var closed := PackedVector2Array(pts)
 		closed.append(pts[0])
-		canvas.draw_polyline(closed, border_color, 1.5, true)
+		canvas.draw_polyline(closed, border_color, 1.5, antialiased)
 
 
 ## 在等角菱形上繪製簡易 2.5D 立體方塊佔位物（不需外部貼圖）。
-static func draw_iso_box(canvas: CanvasItem, base_center: Vector2, box_w: float, box_h: float, height: float, top_color: Color, left_color: Color, right_color: Color, outline: Color = Color(0.1, 0.08, 0.06, 0.7)) -> void:
+static func draw_iso_box(canvas: CanvasItem, base_center: Vector2, box_w: float, box_h: float, height: float, top_color: Color, left_color: Color, right_color: Color, outline: Color = Color(0.1, 0.08, 0.06, 0.7), antialiased: bool = false) -> void:
 	var hw: float = box_w * 0.5
 	var hh: float = box_h * 0.5
 	var top_offset := Vector2(0.0, -height)
@@ -75,7 +75,7 @@ static func draw_iso_box(canvas: CanvasItem, base_center: Vector2, box_w: float,
 		for face: PackedVector2Array in [left_face, right_face, top_face]:
 			var closed := PackedVector2Array(face)
 			closed.append(face[0])
-			canvas.draw_polyline(closed, outline, 1.5, true)
+			canvas.draw_polyline(closed, outline, 1.5, antialiased)
 
 
 static func manhattan(a: Vector2i, b: Vector2i) -> int:

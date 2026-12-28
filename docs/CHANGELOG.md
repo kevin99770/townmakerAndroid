@@ -4,6 +4,14 @@
 
 ---
 
+## v1.8.0（2026-12-28）
+
+- **修復天賦樹節點與連線不可見**（[talent_tree_canvas.gd](../scripts/world/talent_tree_canvas.gd)）：`min()` / `max()` 在 GDScript 4 不支援 `String` 型別，導致 `_draw()` 於繪製四象限背景與標籤後立即中斷；新增 `make_edge_key(a, b)` 以字典序（`a < b`）產生對稱連線鍵，完整恢復 29 個節點與連線繪製。
+- **家園建築直接拖曳調整位置**（[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_canvas.gd](../scripts/world/homeland_canvas.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)）：新增 `get_homeland_move_block_reason()`、`can_move_homeland_object()` 與 `move_homeland_object()`（移動時排除自身舊佔格碰撞並自動重算環境權重）；建造模式下可直接拖曳既有建築換位，即時顯示綠／紅目標佔格框與半透明虛影預覽。
+- **全介面觸控直滑捲動容器**（[touch_scroll_container.gd](../scripts/ui/touch_scroll_container.gd)）：新增 `TouchScrollContainer`（支援觸控／滑鼠按住按鈕上方直接上下或左右滑動、慣性減速、拖曳時取消按鈕誤觸與高層 `CanvasLayer` 遮擋判定），全面替換專案全部 **8 處** `ScrollContainer`（家園建造列與彈窗、主塔戰鬥技能列與儲物彈窗、秘境操作列與儲物彈窗）。
+- **秘境手機渲染效能最佳化**（[iso_grid.gd](../scripts/world/iso_grid.gd)、[realm_canvas.gd](../scripts/world/realm_canvas.gd)）：`draw_diamond()` / `draw_iso_box()` 預設關閉折線 CPU 抗鋸齒（`antialiased = false`）；`RealmCanvas` 新增 `_rebuild_floor_cache()` / `_rebuild_los_cache()` 快取 `PackedInt32Array` 地表／雜湊、顏色、貼圖、光環與 LoS 射程（移除每幀 `"%d,%d"` 字串配置）、加入視口裁切（Viewport Culling）、閒置降頻至約 `16 FPS`（操作／動畫時恢復全幀率），並簡化背景條帶、粒子與小細節為 `draw_rect`。
+- 驗證：39 份 JSON、無頭匯入（含 `TouchScrollContainer` `.uid`）、全 6 套測試共 **`1,702`** 項檢查通過（`test_polish_v1.gd` **`959`** 項）；`V180_SMOKE_OK`（涵蓋天賦樹、鐵匠鋪、戰鬥／秘境儲物與秘境主畫面）零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.7.0（2026-12-28）
 
 - **家園線性環境係數微調**（`data/realm_rules.json` `schema_version: 5`）：維持設施無數量上限與線性成長，將 `enemy_hp_per_weight` 由 `0.02` 微調為 **`0.018`**、`enemy_atk_per_weight` 由 `0.015` 微調為 **`0.012`**。

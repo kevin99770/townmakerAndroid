@@ -6,7 +6,7 @@
 - **隨機秘境（類魔法門 Roguelite 模式）**：單一角色、回合制格子探索、**地圖原格直接戰鬥**，並融合 **D2 式隨機詞綴掉寶**。
 - **隨時切換的家園系統**：爬塔過程中可隨時返回家園並保留進度；提供鐵匠鋪、煉金屋、商店、類 PoE 天賦樹／技能調整，以及核心特色——**「家園環境影響秘境怪物屬性與逆向掉落」**。
 
-> 目前階段：**V1 擴充與實機打磨（`v1.7.0-test`）**  
+> 目前階段：**V1 擴充與實機打磨（`v1.8.0-test`）**  
 > 遊戲引擎：**Godot 4（`4.8-stable` Standard / GDScript）**  
 > 美術管線：**外部 Google Gemini 生成 → 去背與裁切 → 匯入 Godot**
 
@@ -29,7 +29,7 @@
 | [docs/WORKFLOW.md](docs/WORKFLOW.md) | 開發流程、Git 規範、環境準備、資料變更與 Android 打包驗證清單 |
 | [docs/TESTING_AND_RELEASE.md](docs/TESTING_AND_RELEASE.md) | 無頭 CI、6 套測試、`ObjectDB` 洩漏排查、Android 紅線與 Google Play 上架清單 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 里程碑規劃（MVP → V1 → V2+）、任務追蹤與待決定事項彙整 |
-| [docs/CHANGELOG.md](docs/CHANGELOG.md) | `v0.1.0`（Milestone 0）～`v1.6.0` 完整版本演進與提交紀錄 |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | `v0.1.0`（Milestone 0）～`v1.8.0` 完整版本演進與提交紀錄 |
 | [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) | 待討論／保留設計議題集中追蹤（綠色套裝、`speed` 定位、調整卡片等） |
 
 ---

@@ -961,6 +961,38 @@ func _run_all() -> void:
 	game_state.player["equipment"]["weapon"] = {"item_id": "hunter_longbow", "rarity": "common", "item_level": 1, "affixes": []}
 	_assert_eq(int(game_state.build_player_combat_unit().get("weapon_range", 0)), 3, "裝備獵影長弓後戰鬥單位 weapon_range 應為 3")
 
+	# ─── v1.8.0 天賦連線鍵、家園建築拖曳換位與 TouchScrollContainer 驗證 ───
+	var TTCRefV18: Variant = load("res://scripts/world/talent_tree_canvas.gd")
+	_assert_true(TTCRefV18 != null, "TalentTreeCanvas 腳本應可載入")
+	_assert_eq(str(TTCRefV18.make_edge_key("origin_core", "atk_1")), str(TTCRefV18.make_edge_key("atk_1", "origin_core")), "make_edge_key 應對字串排序具對稱性")
+	_assert_eq(str(TTCRefV18.make_edge_key("z_node", "a_node")), "a_node|z_node", "make_edge_key 應以字典序合併避免 String min/max 型別錯誤")
+
+	var TSCRefV18: Variant = load("res://scripts/ui/touch_scroll_container.gd")
+	_assert_true(TSCRefV18 != null, "TouchScrollContainer 腳本應可載入")
+	var tsc_inst: Node = TSCRefV18.new()
+	_assert_true(tsc_inst is ScrollContainer, "TouchScrollContainer 應繼承 ScrollContainer")
+	tsc_inst.free()
+
+	game_state.reset_new_game()
+	_assert_true(game_state.place_homeland_object("forge", Vector2i(2, 2)), "換位測試應可先放置 2×2 鐵匠鋪於 (2,2)")
+	_assert_true(game_state.place_homeland_object("decor_fountain", Vector2i(6, 2)), "換位測試應可先放置噴泉於 (6,2)")
+	var forge_obj: Dictionary = game_state.get_homeland_object_at(Vector2i(2, 2))
+	var forge_id: String = str(forge_obj.get("instance_id", ""))
+	_assert_true(not forge_id.is_empty(), "已放置鐵匠鋪應有 instance_id")
+	_assert_true(game_state.can_move_homeland_object(forge_id, Vector2i(3, 2)), "2×2 鐵匠鋪右移 1 格與自身舊佔格重疊應允許移動")
+	_assert_eq(game_state.get_homeland_move_block_reason(forge_id, Vector2i(5, 2)), "occupied", "移到其他建築佔格應回傳 occupied")
+	_assert_eq(game_state.get_homeland_move_block_reason(forge_id, Vector2i(15, 15)), "out_of_bounds", "移出家園邊界應回傳 out_of_bounds")
+	_assert_eq(game_state.get_homeland_move_block_reason("missing_id", Vector2i(1, 1)), "not_found", "不存在的 instance_id 應回傳 not_found")
+	_assert_true(not game_state.move_homeland_object(forge_id, Vector2i(5, 2)), "碰撞其他建築時 move_homeland_object 應失敗")
+	_assert_true(game_state.move_homeland_object(forge_id, Vector2i(3, 2)), "鐵匠鋪應可成功移動至 (3,2)")
+	_assert_true(game_state.get_homeland_object_at(Vector2i(2, 2)).is_empty(), "移動後舊格 (2,2) 應已清空")
+	_assert_eq(str(game_state.get_homeland_object_at(Vector2i(4, 3)).get("instance_id", "")), forge_id, "移動後新佔格 (4,3) 應指向同一座鐵匠鋪")
+	_assert_true(game_state.place_homeland_object("env_fire_crystal", Vector2i(1, 1)), "應可放置火水晶於 (1,1)")
+	var crystal_id: String = str(game_state.get_homeland_object_at(Vector2i(1, 1)).get("instance_id", ""))
+	_assert_true(game_state.move_homeland_object(crystal_id, Vector2i(1, 3)), "火水晶應可移動至 (1,3)")
+	var cw_v18: Dictionary = game_state.homeland.get("computed_env_weights", {})
+	_assert_eq(int(cw_v18.get("fire", 0)), 10, "移動火水晶後環境權重仍應正確重算（無重複累加）")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

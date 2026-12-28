@@ -66,6 +66,7 @@
 - [x] ✅ 完成 v1.6.0 武器擴充與自由多元素碎片注入鍛造：新增 5 種武器（奧術法杖、獵影長弓［高傷／高暴／閃避］、雙影匕首、狂戰巨斧、堡壘戰鎚）、`ElementInfusion` 支援 0～4 種碎片風險注入（武器元素傷害／防具抗性／飾品功能）、`CombatEngine` 套用 `element_damage_bonus`；建立 [EQUIPMENT_AND_AFFIXES.md](EQUIPMENT_AND_AFFIXES.md)（全 6 套無頭測試共 1,646 項檢查通過）
 - [x] ✅ 完成 v1.6.1 繁榮度與稱號對齊：`compute_homeland_prosperity()` 改讀功能建築 `prosperity`（`lucky_stall=28`）與 `cosmetics.json` 里程碑稱號（補齊 `500 奇蹟領地`；全 6 套無頭測試共 1,654 項檢查通過）
 - [x] ✅ 完成 v1.7.0 家園／秘境深度強化：環境係數線性微調（`0.018 / 0.012`）、混搭雙屬性菁英／小黃王與逆向雙排除掉寶、秘境武器／技能遠程射程（`長弓3/法杖2`＋4 招遠程元素技＋Bresenham 視線檢查）與反風箏 AI（2 格追擊＋元素反擊彈；全 6 套無頭測試共 1,683 項檢查通過、`V170_SMOKE_OK` 零洩漏）
+- [x] ✅ 完成 v1.8.0 實機體感與效能修復：修復天賦樹 `String min/max` 繪製中斷問題（`make_edge_key`）、新增家園建造模式直接拖曳建築換位、建立 `TouchScrollContainer` 全面替換 8 處捲動區支援直滑與慣性捲動、最佳化 `RealmCanvas` / `IsoGrid`（快取、視口裁切、關抗鋸齒折線、閒置降頻；全 6 套無頭測試共 1,702 項檢查通過、`V180_SMOKE_OK` 零洩漏）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

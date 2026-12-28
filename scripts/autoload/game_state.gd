@@ -562,6 +562,55 @@ func remove_homeland_object_at(cell: Vector2i) -> bool:
 	return false
 
 
+func get_homeland_move_block_reason(instance_id: String, new_origin: Vector2i) -> String:
+	var placed: Array = homeland.get("placed_objects", [])
+	var target: Dictionary = {}
+	for obj_v: Variant in placed:
+		if typeof(obj_v) == TYPE_DICTIONARY and str((obj_v as Dictionary).get("instance_id", "")) == instance_id:
+			target = obj_v
+			break
+	if target.is_empty():
+		return "not_found"
+	var bid: String = str(target.get("building_id", ""))
+	var b_def: Dictionary = DataDB.get_building(bid)
+	if b_def.is_empty():
+		return "unknown_building"
+	var gs: Array = homeland.get("grid_size", [16, 16])
+	var grid_size := Vector2i(int(gs[0]), int(gs[1]))
+	var fp: Array = b_def.get("footprint", [1, 1])
+	var fw: int = int(fp[0])
+	var fh: int = int(fp[1])
+	for dy in range(fh):
+		for dx in range(fw):
+			var c := Vector2i(new_origin.x + dx, new_origin.y + dy)
+			if not IsoGridRef.is_in_bounds(c, grid_size):
+				return "out_of_bounds"
+			var occ: Dictionary = get_homeland_object_at(c)
+			if not occ.is_empty() and str(occ.get("instance_id", "")) != instance_id:
+				return "occupied"
+	return ""
+
+
+func can_move_homeland_object(instance_id: String, new_origin: Vector2i) -> bool:
+	return get_homeland_move_block_reason(instance_id, new_origin).is_empty()
+
+
+func move_homeland_object(instance_id: String, new_origin: Vector2i) -> bool:
+	if not can_move_homeland_object(instance_id, new_origin):
+		return false
+	var placed: Array = homeland.get("placed_objects", [])
+	for i in range(placed.size()):
+		var obj: Dictionary = placed[i]
+		if str(obj.get("instance_id", "")) == instance_id:
+			obj["cell"] = [new_origin.x, new_origin.y]
+			placed[i] = obj
+			homeland["placed_objects"] = placed
+			recompute_env_weights()
+			state_changed.emit()
+			return true
+	return false
+
+
 ## ─── 主塔樓層狀態差異（已開門／已拿道具／已擊殺怪） ───
 
 func get_floor_delta(floor_number: int) -> Dictionary:

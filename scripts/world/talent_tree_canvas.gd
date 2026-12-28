@@ -60,6 +60,10 @@ func _branch_color(branch_id: String) -> Color:
 		_: return Color("#FFD54F")
 
 
+static func make_edge_key(a: String, b: String) -> String:
+	return ("%s|%s" % [a, b]) if a < b else ("%s|%s" % [b, a])
+
+
 func _draw() -> void:
 	if tree_data.is_empty():
 		return
@@ -95,7 +99,7 @@ func _draw() -> void:
 			var tid: String = str(target_var)
 			if not nodes_by_id.has(tid):
 				continue
-			var edge_key: String = "%s|%s" % [min(nid, tid), max(nid, tid)]
+			var edge_key: String = make_edge_key(nid, tid)
 			if drawn.has(edge_key):
 				continue
 			drawn[edge_key] = true

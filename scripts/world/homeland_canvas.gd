@@ -6,6 +6,7 @@ const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 
 signal tile_clicked(cell: Vector2i)
 signal road_painted(cell: Vector2i)
+signal building_moved(instance_id: String, new_cell: Vector2i)
 signal zoom_changed(new_zoom: float)
 
 const TILE_W: float = 96.0
@@ -22,6 +23,12 @@ var build_mode: bool = false
 var remove_mode: bool = false
 var road_mode: String = "" # "", "paint", "erase"
 var _last_painted_cell := Vector2i(-1, -1)
+
+# 建造模式直接拖曳建築換位狀態
+var _drag_obj: Dictionary = {}
+var _drag_grab_offset := Vector2i.ZERO
+var _drag_target_cell := Vector2i(-1, -1)
+var _drag_moving_building: bool = false
 
 var zoom: float = 0.92
 var pan_offset := Vector2.ZERO
@@ -151,7 +158,7 @@ func _gui_input(event: InputEvent) -> void:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 
-	# Android 真實多點觸控（單指點選放開觸發 / 單指拖曳平移 / 雙指捏合縮放）
+	# Android 真實多點觸控（單指點選放開觸發 / 單指拖曳建築或平移 / 雙指捏合縮放）
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_active_touches[event.index] = event.position
@@ -162,7 +169,10 @@ func _gui_input(event: InputEvent) -> void:
 				_last_painted_cell = Vector2i(-1, -1)
 				if build_mode and not road_mode.is_empty():
 					_try_paint_road(event.position)
+				elif build_mode and not remove_mode:
+					_try_begin_building_drag(event.position)
 			elif _active_touches.size() == 2:
+				_cancel_building_drag()
 				_pinch_active = true
 				_touch_moved = true
 				var pts: Array = _active_touches.values()
@@ -174,20 +184,27 @@ func _gui_input(event: InputEvent) -> void:
 				and not _touch_moved
 				and not _pinch_active
 			)
+			var was_dragging_bldg: bool = (_active_touches.size() == 1 and _drag_moving_building and not _pinch_active)
 			_active_touches.erase(event.index)
 			if _active_touches.is_empty():
 				_pinch_active = false
 				_last_painted_cell = Vector2i(-1, -1)
 			elif _active_touches.size() == 1:
 				_pinch_prev_dist = 0.0
-			if was_single_tap and (not build_mode or road_mode.is_empty()):
+			if was_dragging_bldg:
+				_finish_building_drag()
+			elif was_single_tap and (not build_mode or road_mode.is_empty()):
+				_cancel_building_drag()
 				_emit_tap_if_in_bounds(event.position)
+			elif _active_touches.is_empty():
+				_cancel_building_drag()
 		accept_event()
 		return
 
 	if event is InputEventScreenDrag:
 		_active_touches[event.index] = event.position
 		if _active_touches.size() >= 2:
+			_cancel_building_drag()
 			_pinch_active = true
 			_touch_moved = true
 			var pts: Array = _active_touches.values()
@@ -204,6 +221,12 @@ func _gui_input(event: InputEvent) -> void:
 			if build_mode and not road_mode.is_empty():
 				_touch_moved = true
 				_try_paint_road(event.position)
+			elif not _drag_obj.is_empty():
+				if event.position.distance_to(_touch_down_pos) > DRAG_THRESHOLD_TOUCH:
+					_touch_moved = true
+					_drag_moving_building = true
+				if _drag_moving_building:
+					_update_building_drag_target(event.position)
 			else:
 				if event.position.distance_to(_touch_down_pos) > DRAG_THRESHOLD_TOUCH:
 					_touch_moved = true
@@ -232,12 +255,20 @@ func _gui_input(event: InputEvent) -> void:
 				_last_painted_cell = Vector2i(-1, -1)
 				if build_mode and not road_mode.is_empty():
 					_try_paint_road(event.position)
+				elif build_mode and not remove_mode:
+					_try_begin_building_drag(event.position)
 			else:
 				var was_tap: bool = _mouse_down and not _mouse_dragged
+				var was_dragging_bldg_m: bool = _mouse_down and _drag_moving_building
 				_mouse_down = false
 				_last_painted_cell = Vector2i(-1, -1)
-				if was_tap and (not build_mode or road_mode.is_empty()):
+				if was_dragging_bldg_m:
+					_finish_building_drag()
+				elif was_tap and (not build_mode or road_mode.is_empty()):
+					_cancel_building_drag()
 					_emit_tap_if_in_bounds(event.position)
+				else:
+					_cancel_building_drag()
 			accept_event()
 			return
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
@@ -251,6 +282,12 @@ func _gui_input(event: InputEvent) -> void:
 			if build_mode and not road_mode.is_empty():
 				_mouse_dragged = true
 				_try_paint_road(event.position)
+			elif not _drag_obj.is_empty():
+				if event.position.distance_to(_mouse_down_pos) > DRAG_THRESHOLD_MOUSE:
+					_mouse_dragged = true
+					_drag_moving_building = true
+				if _drag_moving_building:
+					_update_building_drag_target(event.position)
 			else:
 				var delta: Vector2 = event.position - _mouse_last_pos
 				_mouse_last_pos = event.position
@@ -281,6 +318,59 @@ func _try_paint_road(screen_pos: Vector2) -> void:
 		return
 	_last_painted_cell = cell
 	road_painted.emit(cell)
+
+
+func _try_begin_building_drag(screen_pos: Vector2) -> void:
+	var cell: Vector2i = _screen_to_cell(screen_pos)
+	if not IsoGridRef.is_in_bounds(cell, grid_size):
+		_cancel_building_drag()
+		return
+	var obj: Dictionary = GameState.get_homeland_object_at(cell)
+	if obj.is_empty():
+		_cancel_building_drag()
+		return
+	var c_arr: Array = obj.get("cell", [0, 0])
+	var origin_cell := Vector2i(int(c_arr[0]), int(c_arr[1]))
+	_drag_obj = obj
+	_drag_grab_offset = cell - origin_cell
+	_drag_target_cell = origin_cell
+	_drag_moving_building = false
+
+
+func _update_building_drag_target(screen_pos: Vector2) -> void:
+	if _drag_obj.is_empty():
+		return
+	var bid: String = str(_drag_obj.get("building_id", ""))
+	var fp: Array = DataDB.get_building(bid).get("footprint", [1, 1])
+	var raw_origin: Vector2i = _screen_to_cell(screen_pos) - _drag_grab_offset
+	var clamped := Vector2i(
+		clampi(raw_origin.x, 0, max(0, grid_size.x - int(fp[0]))),
+		clampi(raw_origin.y, 0, max(0, grid_size.y - int(fp[1])))
+	)
+	if clamped != _drag_target_cell:
+		_drag_target_cell = clamped
+		queue_redraw()
+
+
+func _finish_building_drag() -> void:
+	if not _drag_obj.is_empty() and _drag_moving_building:
+		var inst_id: String = str(_drag_obj.get("instance_id", ""))
+		var c_arr: Array = _drag_obj.get("cell", [0, 0])
+		var orig_cell := Vector2i(int(c_arr[0]), int(c_arr[1]))
+		var target_cell: Vector2i = _drag_target_cell
+		_cancel_building_drag()
+		if not inst_id.is_empty() and target_cell != orig_cell:
+			building_moved.emit(inst_id, target_cell)
+		return
+	_cancel_building_drag()
+
+
+func _cancel_building_drag() -> void:
+	if not _drag_obj.is_empty() or _drag_moving_building:
+		_drag_obj = {}
+		_drag_moving_building = false
+		_drag_target_cell = Vector2i(-1, -1)
+		queue_redraw()
 
 
 func _draw() -> void:
@@ -348,8 +438,22 @@ func _draw() -> void:
 					draw_line(pos + Vector2(gx, gy), pos + Vector2(gx - 2.0 * zoom + sway, gy - 6.0 * zoom), Color(0.32, 0.56, 0.26, 0.65), 1.6)
 					draw_line(pos + Vector2(gx + 3.0 * zoom, gy + 1.0 * zoom), pos + Vector2(gx + 5.0 * zoom + sway, gy - 5.0 * zoom), Color(0.36, 0.62, 0.28, 0.65), 1.6)
 
+	# 建造模式：直接拖曳既有建築換位時顯示綠／紅佔格預覽框與虛影建築
+	if build_mode and _drag_moving_building and not _drag_obj.is_empty():
+		var d_bid: String = str(_drag_obj.get("building_id", ""))
+		var d_inst: String = str(_drag_obj.get("instance_id", ""))
+		var d_def: Dictionary = DataDB.get_building(d_bid)
+		var d_fp: Array = d_def.get("footprint", [1, 1])
+		var can_move: bool = GameState.can_move_homeland_object(d_inst, _drag_target_cell)
+		var m_fill: Color = Color(0.45, 0.96, 0.55, 0.42) if can_move else Color(0.98, 0.34, 0.30, 0.42)
+		var m_edge: Color = Color(0.88, 1.0, 0.75, 0.98) if can_move else Color(1.0, 0.75, 0.68, 0.98)
+		for dy in range(int(d_fp[1])):
+			for dx in range(int(d_fp[0])):
+				var tc := Vector2i(_drag_target_cell.x + dx, _drag_target_cell.y + dy)
+				if IsoGridRef.is_in_bounds(tc, grid_size):
+					IsoGridRef.draw_diamond(self, IsoGridRef.cell_to_world(tc, origin, tw, th), m_fill, m_edge, tw, th)
 	# 建造模式滑鼠預覽框（含道路模式與無法放置警示紅框）
-	if build_mode and hover_cell != Vector2i(-1, -1):
+	elif build_mode and hover_cell != Vector2i(-1, -1):
 		if road_mode == "paint":
 			var ppos: Vector2 = IsoGridRef.cell_to_world(hover_cell, origin, tw, th)
 			IsoGridRef.draw_diamond(self, ppos, Color(0.95, 0.84, 0.50, 0.35), Color(1.0, 0.94, 0.72, 0.95), tw, th)
@@ -465,6 +569,29 @@ func _draw() -> void:
 
 	_draw_villagers(origin, tw, th, font)
 	_draw_ambient_motes()
+
+	# 拖曳建築中的半透明跟手殘影
+	if build_mode and _drag_moving_building and not _drag_obj.is_empty():
+		var g_bid: String = str(_drag_obj.get("building_id", ""))
+		var g_inst: String = str(_drag_obj.get("instance_id", ""))
+		var g_def: Dictionary = DataDB.get_building(g_bid)
+		var g_fp: Array = g_def.get("footprint", [1, 1])
+		var g_fw: float = float(g_fp[0])
+		var g_fh: float = float(g_fp[1])
+		var g_span: float = maxf(g_fw, g_fh)
+		var g_center_cell := Vector2(float(_drag_target_cell.x) + (g_fw - 1.0) * 0.5, float(_drag_target_cell.y) + (g_fh - 1.0) * 0.5)
+		var g_pos := Vector2(
+			origin.x + (g_center_cell.x - g_center_cell.y) * (tw * 0.5),
+			origin.y + (g_center_cell.x + g_center_cell.y) * (th * 0.5) - 10.0 * zoom
+		)
+		var g_ok: bool = GameState.can_move_homeland_object(g_inst, _drag_target_cell)
+		var g_tint: Color = Color(0.85, 1.0, 0.85, 0.72) if g_ok else Color(1.0, 0.55, 0.55, 0.72)
+		var g_tex: Texture2D = SpriteLibraryRef.get_building(g_bid)
+		if g_tex != null:
+			SpriteLibraryRef.draw_bottom_aligned(self, g_tex, g_pos + Vector2(0.0, th * 0.5 * g_span), tw * (1.06 if g_span <= 1.0 else g_span * 1.05), g_tint, 0.04)
+		else:
+			var g_cols: Dictionary = _building_palette(g_bid, g_def)
+			IsoGridRef.draw_iso_box(self, g_pos, tw * 0.9 * g_span, th * 0.9 * g_span, 48.0 * zoom, g_cols["top"] * g_tint, g_cols["left"] * g_tint, g_cols["right"] * g_tint)
 
 
 func _draw_lucky_stall(pos: Vector2, tw: float, th: float) -> void:
