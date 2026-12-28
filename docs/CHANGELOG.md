@@ -4,6 +4,11 @@
 
 ---
 
+## v1.6.1 細項修正（2026-12-28）
+
+- 修正 [game_state.gd](../scripts/autoload/game_state.gd) `compute_homeland_prosperity()`：功能建築改為優先讀取 `data/buildings.json` 的 `prosperity` 欄位（未指定時維持預設 `20`，`lucky_stall` 正確計為 `28`）；稱號改由 `data/cosmetics.json` 的 `prosperity_milestones` 動態決定（補齊 **`500 奇蹟領地`**）。
+- 同步更新 [BUILDINGS_AND_RESIDENTS.md](BUILDINGS_AND_RESIDENTS.md) 與 [test_polish_v1.gd](../tests/test_polish_v1.gd)（新增 8 項斷言，全 6 套無頭測試共 **`1,654`** 項通過）。
+
 ## v1.6.0（2026-12-28，`505fe60`）
 
 - 新增 **5 把元素中立武器**：`奧術法杖`、`獵影長弓`（高傷／高暴／閃避，移除 `speed`）、`雙影匕首`、`狂戰巨斧`、`堡壘戰鎚`，基底總數擴充至 **16 種**（9 武器／4 防具／3 飾品）。

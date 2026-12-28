@@ -21,7 +21,7 @@
 | `shop_stall` | 商店／交易站 | 1 | 木 8、石 4、金 40 | `shop`（材料買賣與裝備出售） |
 | `talent_monument` | 天賦石碑 | 1 | 石 12、金 60 | `talent_tree`（屬性配點、29 節點天賦樹、主動技能升級） |
 | `citizen_house` | 市民房屋 | 無上限 (`0`) | 木 10、石 6、金 40 | `residents`（每棟增加 **`+3` 住房容量**） |
-| `lucky_stall` | 幸運拉霸攤 | 1 | 木 8、石 6、金 60 | `lucky_slot`（金幣三軸娛樂抽獎，JSON 欄位標記 `prosperity: 28`※） |
+| `lucky_stall` | 幸運拉霸攤 | 1 | 木 8、石 6、金 60 | `lucky_slot`（金幣三軸娛樂抽獎，`prosperity: 28`） |
 
 ### 1.2 環境屬性設施（4 種，皆為 `1×1`，可免費收回）
 
@@ -52,13 +52,13 @@
 - **繁榮度公式**（`GameState.compute_homeland_prosperity()`）：
   ```text
   base_score = Σ(裝飾 prosperity)
-             + 功能建築數 × 20
+             + Σ(功能建築 prosperity，未指定時預設 20；lucky_stall 為 28)
              + 環境設施數 × 8
              + min(40, 道路格數) × 2
              + 居民數 × 15
   final_score = round(base_score × (1 + prosperity_bonus_ratio))
   ```
-  > 註：實作中所有 `category == "functional"` 建築統一計 `+20`（目前未個別讀取 `lucky_stall` 的 `prosperity: 28` 欄位）；稱號門檻為 `<100 拓荒營地`、`100 初興小村`、`180 溫馨聚落`、`260 繁華商鎮`、`360 璀璨聖都`。
+  > 稱號門檻：`<100 拓荒營地`、`100 初興小村`，`180` 以上直接對齊 [cosmetics.json](../data/cosmetics.json) `prosperity_milestones`（`180 溫馨聚落`、`260 繁華商鎮`、`360 璀璨聖都`、`500 奇蹟領地`）。
 
 ---
 

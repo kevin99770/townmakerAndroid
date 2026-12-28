@@ -861,6 +861,25 @@ func _run_all() -> void:
 	_assert_true(d_fire_boost > d_fire_base, "火傷加成應提高火屬性攻擊傷害")
 	_assert_eq(d_water_same, d_fire_base, "火傷加成不應影響水屬性攻擊傷害")
 
+	# ─── 繁榮度與稱號資料驅動對齊驗證（lucky_stall=28 & 500 奇蹟領地） ───
+	game_state.reset_new_game()
+	game_state.player["residents"] = []
+	var pros_empty: Dictionary = game_state.compute_homeland_prosperity()
+	_assert_eq(int(pros_empty["score"]), 0, "空家園且無居民繁榮度應為 0")
+	_assert_eq(str(pros_empty["rank_zh"]), "拓荒營地", "繁榮度 0 稱號應為拓荒營地")
+	_assert_true(game_state.place_homeland_object("forge", Vector2i(2, 2)), "應可放置鐵匠鋪")
+	_assert_eq(int(game_state.compute_homeland_prosperity()["score"]), 20, "一般功能建築未指定 prosperity 時應計 20")
+	_assert_true(game_state.place_homeland_object("lucky_stall", Vector2i(5, 2)), "應可放置幸運拉霸攤")
+	_assert_eq(int(game_state.compute_homeland_prosperity()["score"]), 48, "幸運拉霸攤應讀取 buildings.json 之 prosperity=28（20+28=48）")
+	# 驗證 500 分稱號來自 cosmetics.json（奇蹟領地）
+	for dx in range(16):
+		for dy in range(16):
+			if game_state.can_place_homeland_object("decor_fountain", Vector2i(dx, dy)) and int(game_state.compute_homeland_prosperity()["score"]) < 500:
+				game_state.place_homeland_object("decor_fountain", Vector2i(dx, dy))
+	var pros_max: Dictionary = game_state.compute_homeland_prosperity()
+	_assert_true(int(pros_max["score"]) >= 500, "擺放足夠噴泉後繁榮度應可達 500 以上")
+	_assert_eq(str(pros_max["rank_zh"]), "奇蹟領地", "繁榮度達 500 稱號應對齊 cosmetics.json 為奇蹟領地")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

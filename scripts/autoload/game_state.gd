@@ -1490,7 +1490,7 @@ func compute_homeland_prosperity() -> Dictionary:
 			score += int(b_def.get("prosperity", 10))
 		elif cat == "functional":
 			bldg_cnt += 1
-			score += 20
+			score += int(b_def.get("prosperity", 20))
 		elif cat == "environment":
 			env_cnt += 1
 			score += 8
@@ -1500,14 +1500,17 @@ func compute_homeland_prosperity() -> Dictionary:
 	var pros_bonus: float = get_resident_perk_value("prosperity_bonus_ratio")
 	score = int(round(float(score) * (1.0 + pros_bonus)))
 	var rank_zh: String = "拓荒營地"
-	if score >= 360:
-		rank_zh = "璀璨聖都"
-	elif score >= 260:
-		rank_zh = "繁華商鎮"
-	elif score >= 180:
-		rank_zh = "溫馨聚落"
-	elif score >= 100:
+	if score >= 100:
 		rank_zh = "初興小村"
+	var best_thr: int = 0
+	for m_v: Variant in DataDB.cosmetics_data.get("prosperity_milestones", []):
+		if typeof(m_v) != TYPE_DICTIONARY:
+			continue
+		var m_def: Dictionary = m_v
+		var thr: int = int(m_def.get("threshold", 0))
+		if thr > best_thr and score >= thr:
+			best_thr = thr
+			rank_zh = str(m_def.get("rank_zh", rank_zh))
 	return {
 		"score": score,
 		"rank_zh": rank_zh,
