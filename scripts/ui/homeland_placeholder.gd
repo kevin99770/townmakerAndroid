@@ -5,6 +5,7 @@ const HomelandModalsRef = preload("res://scripts/ui/homeland_modals.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const EnvCalcRef = preload("res://scripts/core/environment_calc.gd")
+const RealmMapDeviceRef = preload("res://scripts/core/realm_map_device.gd")
 
 var canvas: HomelandCanvasRef
 var modals: HomelandModalsRef
@@ -28,6 +29,7 @@ var tool_buttons: Dictionary = {}
 var tutorial_banner: PanelContainer
 
 var build_mode: bool = false
+var selected_map_mods: Array[String] = []
 var selected_id: String = "env_fire_crystal"
 var remove_mode: bool = false
 var road_mode: String = "" # "", "paint", "erase"
@@ -624,7 +626,7 @@ func _open_realm_preview_modal() -> void:
 	layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(720, 400)
+	card.custom_minimum_size = Vector2(840, 520)
 	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.96, 18, 28, 22))
 	center.add_child(card)
 
@@ -693,6 +695,68 @@ func _open_realm_preview_modal() -> void:
 		none_p.add_theme_font_size_override("font_size", 16)
 		pr_row.add_child(none_p)
 
+	# 地圖裝置詞條（最多選 2 項，可免費挑戰或投入材料拉高風險與獎勵）
+	selected_map_mods = RealmMapDeviceRef.sanitize_selected_ids(DataDB.realm_rules, selected_map_mods)
+	var max_mods: int = RealmMapDeviceRef.get_max_active(DataDB.realm_rules)
+	var mod_hdr := Label.new()
+	mod_hdr.text = "【地圖裝置詞條（已選 %d / %d）】" % [selected_map_mods.size(), max_mods]
+	mod_hdr.add_theme_font_size_override("font_size", 18)
+	mod_hdr.modulate = Color(0.78, 0.90, 1.0)
+	vbox.add_child(mod_hdr)
+
+	var mod_grid := GridContainer.new()
+	mod_grid.columns = 2
+	mod_grid.add_theme_constant_override("h_separation", 8)
+	mod_grid.add_theme_constant_override("v_separation", 8)
+	vbox.add_child(mod_grid)
+
+	for m_def: Dictionary in RealmMapDeviceRef.get_modifiers(DataDB.realm_rules):
+		var mid: String = str(m_def.get("id", ""))
+		var is_on: bool = selected_map_mods.has(mid)
+		var m_cost: Dictionary = m_def.get("cost", {})
+		var cost_txt: String = "免費" if m_cost.is_empty() else DataDB.format_materials(m_cost)
+		var m_col := Color(str(m_def.get("color_hex", "#FFD54F")))
+		var mb := Button.new()
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mb.custom_minimum_size = Vector2(360, 56)
+		mb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		mb.text = "%s %s（%s）\n%s" % ["☑" if is_on else "☐", str(m_def.get("name_zh", mid)), cost_txt, str(m_def.get("desc", ""))]
+		mb.add_theme_font_size_override("font_size", 14)
+		var m_style := StyleBoxFlat.new()
+		m_style.bg_color = Color(m_col.r * 0.24 + 0.08, m_col.g * 0.22 + 0.07, m_col.b * 0.24 + 0.09, 0.94) if is_on else Color(0.11, 0.10, 0.16, 0.86)
+		m_style.border_color = m_col if is_on else Color(0.45, 0.44, 0.50, 0.72)
+		m_style.set_border_width_all(3 if is_on else 1)
+		m_style.set_corner_radius_all(8)
+		m_style.content_margin_left = 10
+		m_style.content_margin_right = 10
+		m_style.content_margin_top = 6
+		m_style.content_margin_bottom = 6
+		for sn: String in ["normal", "hover", "pressed", "focus"]:
+			mb.add_theme_stylebox_override(sn, m_style)
+		mb.pressed.connect(func() -> void:
+			AudioManager.play("tap")
+			if selected_map_mods.has(mid):
+				selected_map_mods.erase(mid)
+			else:
+				if selected_map_mods.size() >= max_mods:
+					selected_map_mods.pop_front()
+				selected_map_mods.append(mid)
+			layer.queue_free()
+			_open_realm_preview_modal()
+		)
+		mod_grid.add_child(mb)
+
+	var total_mod_cost: Dictionary = RealmMapDeviceRef.aggregate_cost(DataDB.realm_rules, selected_map_mods)
+	var can_afford_mods: bool = total_mod_cost.is_empty() or GameState.has_materials(total_mod_cost)
+	var mod_sum_lbl := Label.new()
+	mod_sum_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mod_sum_lbl.add_theme_font_size_override("font_size", 16)
+	var mod_names: String = RealmMapDeviceRef.format_mod_names(DataDB.realm_rules, selected_map_mods)
+	var cost_note: String = "免費" if total_mod_cost.is_empty() else DataDB.format_materials(total_mod_cost)
+	mod_sum_lbl.text = "已啟用：%s｜入場消耗：%s%s" % [mod_names, cost_note, "" if can_afford_mods else "（材料不足！）"]
+	mod_sum_lbl.modulate = Color(1.0, 0.56, 0.52) if not can_afford_mods else Color(0.95, 0.88, 0.56)
+	vbox.add_child(mod_sum_lbl)
+
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_END
 	btn_row.add_theme_constant_override("separation", 14)
@@ -708,13 +772,19 @@ func _open_realm_preview_modal() -> void:
 	btn_row.add_child(cancel_btn)
 
 	var go_btn := Button.new()
-	go_btn.text = "踏入秘境！"
+	go_btn.text = "踏入秘境！" if can_afford_mods else "材料不足"
 	go_btn.custom_minimum_size = Vector2(180, 50)
-	go_btn.modulate = Color(1.0, 0.88, 0.45)
+	go_btn.disabled = not can_afford_mods
+	go_btn.modulate = Color(1.0, 0.88, 0.45) if can_afford_mods else Color(1, 1, 1)
 	go_btn.pressed.connect(func() -> void:
+		var chosen_mods: Array[String] = RealmMapDeviceRef.sanitize_selected_ids(DataDB.realm_rules, selected_map_mods)
+		var entry_cost: Dictionary = RealmMapDeviceRef.aggregate_cost(DataDB.realm_rules, chosen_mods)
+		if not entry_cost.is_empty() and not GameState.spend_materials(entry_cost):
+			AudioManager.play("error")
+			return
 		AudioManager.play("door")
 		layer.queue_free()
-		SceneRouter.enter_new_realm()
+		SceneRouter.enter_new_realm(0, chosen_mods)
 	)
 	btn_row.add_child(go_btn)
 

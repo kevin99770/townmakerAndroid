@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "description": "隨機秘境程序事件房（奇遇）定義：每層於 BFS 可達地板生成，完成後標記 resolved 防止重複觸發。",
+  "spawn_rules": {
+    "base_count": 1,
+    "extra_from_floor": 3,
+    "extra_chance": 0.55,
+    "max_per_floor": 3
+  },
+  "events": [
+    {
+      "id": "ancient_shrine",
+      "name_zh": "古老聖泉祭壇",
+      "short_label": "聖泉",
+      "color_hex": "#64E8D2",
+      "desc": "石台湧出散發柔光的泉水，彷彿能洗去疲憊，也能銘刻短暫的戰意祝福。",
+      "choices": [
+        {
+          "id": "heal",
+          "label": "飲用聖泉（回 40% HP / MP）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "heal_pct", "hp_pct": 0.40, "mp_pct": 0.40 }
+        },
+        {
+          "id": "bless",
+          "label": "銘刻戰紋（本局 攻+12% / 防+4）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "run_buff", "buffs": { "damage_bonus_ratio": 0.12, "def": 4 } }
+        }
+      ]
+    },
+    {
+      "id": "cursed_altar",
+      "name_zh": "血契祭壇",
+      "short_label": "祭壇",
+      "color_hex": "#FF6E7F",
+      "desc": "漆黑石碑刻滿古老契約：「以鮮血換神兵，以金幣換星輝。」",
+      "choices": [
+        {
+          "id": "blood_gear",
+          "label": "獻祭 25% HP（必得稀有以上裝備）",
+          "cost": {},
+          "hp_pct_cost": 0.25,
+          "effect": { "kind": "pending_equipment", "min_rarity": "rare", "unique_chance": 0.14 }
+        },
+        {
+          "id": "blood_gems",
+          "label": "獻祭 40 金幣（星鑽+6、隨機碎片×2種）",
+          "cost": { "gold": 40 },
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "gems_and_shards", "gems": 6, "shard_kinds": 2, "shard_amount": 2 }
+        },
+        {
+          "id": "leave",
+          "label": "謹慎離開（無事發生）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "none" }
+        }
+      ]
+    },
+    {
+      "id": "wandering_peddler",
+      "name_zh": "迷途旅商",
+      "short_label": "旅商",
+      "color_hex": "#FFD25C",
+      "desc": "背著滿袋水晶與藥瓶的小商人在遺跡邊歇腳：「想補給還是換點靈碎？」",
+      "choices": [
+        {
+          "id": "buy_potion",
+          "label": "購買補給（35G → 大紅×1、大藍×1）",
+          "cost": { "gold": 35 },
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "consumables", "items": { "hp_potion_large": 1, "mp_potion_large": 1 } }
+        },
+        {
+          "id": "trade_shards",
+          "label": "以材換晶（木6+石6 → 隨機2種靈碎各3）",
+          "cost": { "wood_log": 6, "stone_chunk": 6 },
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "random_shards", "shard_kinds": 2, "shard_amount": 3 }
+        },
+        {
+          "id": "leave",
+          "label": "揮手告別（無事發生）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "none" }
+        }
+      ]
+    },
+    {
+      "id": "forgotten_cache",
+      "name_zh": "封塵密藏",
+      "short_label": "密藏",
+      "color_hex": "#F5A855",
+      "desc": "半埋於碎石中的封印石匣傳出金屬回音，暴力破封似乎藏著機關風險。",
+      "choices": [
+        {
+          "id": "safe_open",
+          "label": "謹慎開啟（穩獲金幣與基礎建材）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "pending_materials", "materials": { "gold": 32, "wood_log": 4, "stone_chunk": 4 } }
+        },
+        {
+          "id": "gamble_open",
+          "label": "強行破封（扣15%HP｜70%大獎魔法裝+雙倍材）",
+          "cost": {},
+          "hp_pct_cost": 0.15,
+          "effect": { "kind": "gamble_cache", "success_chance": 0.70, "min_rarity": "magic", "materials": { "gold": 65, "wood_log": 8, "stone_chunk": 8 }, "trap_hp_pct": 0.10, "consolation_gold": 18 }
+        }
+      ]
+    },
+    {
+      "id": "element_conduit",
+      "name_zh": "元素導脈",
+      "short_label": "導脈",
+      "color_hex": "#A98CFF",
+      "desc": "地脈能量在裂隙中央匯聚，你可以選擇強化攻勢、構築壁壘，或直接凝鍊靈碎。",
+      "choices": [
+        {
+          "id": "absorb_offense",
+          "label": "引導鋒刃（本局 暴率+6%、總傷害+10%）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "run_buff", "buffs": { "crit_chance_bonus": 0.06, "damage_bonus_ratio": 0.10 } }
+        },
+        {
+          "id": "absorb_defense",
+          "label": "引導壁壘（本局 閃避+8%、回血+4、護盾+25）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "run_buff", "buffs": { "dodge_chance": 0.08, "hp_regen_per_turn": 4 }, "instant_shield": 25 }
+        },
+        {
+          "id": "extract_shards",
+          "label": "萃取結晶（隨機2種元素碎片各3）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "random_shards", "shard_kinds": 2, "shard_amount": 3 }
+        }
+      ]
+    }
+  ]
+}

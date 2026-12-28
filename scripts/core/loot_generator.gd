@@ -6,6 +6,7 @@ var affixes_data: Dictionary
 var rarities: Array = []
 var equipment_bases: Array = []
 var affixes_pool: Array = []
+var affix_tiers: Array = []
 var uniques: Array = []
 
 
@@ -14,6 +15,7 @@ func _init(p_affixes_data: Dictionary = {}) -> void:
 	rarities = affixes_data.get("rarities", [])
 	equipment_bases = affixes_data.get("equipment_bases", [])
 	affixes_pool = affixes_data.get("affixes", [])
+	affix_tiers = affixes_data.get("affix_tiers", [])
 	uniques = affixes_data.get("uniques", [])
 
 
@@ -166,15 +168,73 @@ func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null, 
 	return copy
 
 
+func roll_affix_tier(item_level: int, gen: RandomNumberGenerator) -> Dictionary:
+	if affix_tiers.is_empty():
+		return {}
+	var ilvl: int = max(1, item_level)
+	var eligible: Array[Dictionary] = []
+	var weights: Array[float] = []
+	var total: float = 0.0
+	for t_var: Variant in affix_tiers:
+		var t: Dictionary = t_var
+		var min_ilvl: int = int(t.get("min_ilvl", 1))
+		if ilvl < min_ilvl:
+			continue
+		var w_base: float = float(t.get("weight_base", 10.0))
+		var w_per: float = float(t.get("weight_per_ilvl", 0.0))
+		var w_min: float = float(t.get("min_weight", 1.0))
+		var w: float = maxf(w_min, w_base + float(ilvl - min_ilvl) * w_per)
+		eligible.append(t)
+		weights.append(w)
+		total += w
+	if eligible.is_empty():
+		return affix_tiers[0] as Dictionary
+	var roll: float = gen.randf() * total
+	var acc: float = 0.0
+	for i in range(eligible.size()):
+		acc += weights[i]
+		if roll <= acc:
+			return eligible[i]
+	return eligible[0]
+
+
+func compute_tier_bounds(affix_def: Dictionary, tier_def: Dictionary) -> Dictionary:
+	var is_ratio: bool = bool(affix_def.get("is_ratio", false))
+	var base_max: float = float(affix_def.get("max", 0.05 if is_ratio else 5.0))
+	if is_ratio:
+		var r_min_m: float = float(tier_def.get("ratio_min_mult", 0.6))
+		var r_max_m: float = float(tier_def.get("ratio_max_mult", 1.0))
+		var r_lo: float = clampf(snappedf(base_max * r_min_m, 0.01), 0.01, 0.45)
+		var r_hi: float = clampf(snappedf(base_max * r_max_m, 0.01), r_lo, 0.45)
+		return {"min": r_lo, "max": r_hi}
+	var f_min_m: float = float(tier_def.get("flat_min_mult", 0.6))
+	var f_max_m: float = float(tier_def.get("flat_max_mult", 1.0))
+	var f_lo: int = max(1, int(round(base_max * f_min_m)))
+	var f_hi: int = max(f_lo, int(round(base_max * f_max_m)))
+	return {"min": f_lo, "max": f_hi}
+
+
 func _scale_fixed_affixes(affixes: Array, item_level: int) -> Array:
 	var scale_cfg: Dictionary = affixes_data.get("level_scaling", {})
-	var mult: float = 1.0 + float(max(1, item_level) - 1) * float(scale_cfg.get("affix_scale_per_level", 0.05))
+	var ilvl: int = max(1, item_level)
+	var mult: float = 1.0 + float(ilvl - 1) * float(scale_cfg.get("affix_scale_per_level", 0.05))
+	var u_tier: int = 1 if ilvl >= 10 else (2 if ilvl >= 6 else 3)
 	for a_var: Variant in affixes:
 		var a: Dictionary = a_var
 		if bool(a.get("is_ratio", false)):
-			a["value"] = snappedf(float(a.get("value", 0.0)) * (1.0 + float(max(1, item_level) - 1) * 0.02), 0.01)
+			var rv: float = clampf(snappedf(float(a.get("value", 0.0)) * (1.0 + float(ilvl - 1) * 0.025), 0.01), 0.01, 0.45)
+			a["value"] = rv
+			a["tier"] = u_tier
+			a["tier_label"] = "T%d" % u_tier
+			a["tier_min"] = rv
+			a["tier_max"] = rv
 		else:
-			a["value"] = max(1, int(round(float(a.get("value", 1)) * mult)))
+			var fv: int = max(1, int(round(float(a.get("value", 1)) * mult)))
+			a["value"] = fv
+			a["tier"] = u_tier
+			a["tier_label"] = "T%d" % u_tier
+			a["tier_min"] = fv
+			a["tier_max"] = fv
 	return affixes
 
 
@@ -187,6 +247,7 @@ func _roll_affixes_for_slot(slot: String, count: int, gen: RandomNumberGenerator
 		if slots.has(slot) and not excluded_ids.has(aid):
 			candidates.append(a)
 
+	var use_tiers: bool = not affix_tiers.is_empty()
 	var scale_cfg: Dictionary = affixes_data.get("level_scaling", {})
 	var flat_mult: float = 1.0 + float(max(1, item_level) - 1) * float(scale_cfg.get("affix_scale_per_level", 0.05))
 	var ratio_mult: float = 1.0 + float(max(1, item_level) - 1) * 0.02
@@ -198,18 +259,31 @@ func _roll_affixes_for_slot(slot: String, count: int, gen: RandomNumberGenerator
 		var def: Dictionary = candidates[idx]
 		candidates.remove_at(idx)
 		var is_ratio: bool = bool(def.get("is_ratio", false))
-		var val: Variant
-		if is_ratio:
-			val = snappedf(gen.randf_range(float(def.get("min", 0.01)), float(def.get("max", 0.05))) * ratio_mult, 0.01)
-		else:
-			val = max(1, int(round(float(gen.randi_range(int(def.get("min", 1)), int(def.get("max", 5)))) * flat_mult)))
-		picked.append({
+		var entry := {
 			"id": str(def.get("id", "")),
 			"name_zh": str(def.get("name_zh", "")),
 			"stat": str(def.get("stat", "")),
-			"value": val,
 			"is_ratio": is_ratio
-		})
+		}
+		if use_tiers:
+			var t_def: Dictionary = roll_affix_tier(item_level, gen)
+			var bounds: Dictionary = compute_tier_bounds(def, t_def)
+			var val: Variant
+			if is_ratio:
+				val = snappedf(gen.randf_range(float(bounds["min"]), float(bounds["max"])), 0.01)
+			else:
+				val = gen.randi_range(int(bounds["min"]), int(bounds["max"]))
+			entry["value"] = val
+			entry["tier"] = int(t_def.get("tier", 5))
+			entry["tier_label"] = str(t_def.get("label", "T5"))
+			entry["tier_min"] = bounds["min"]
+			entry["tier_max"] = bounds["max"]
+		else:
+			if is_ratio:
+				entry["value"] = snappedf(gen.randf_range(float(def.get("min", 0.01)), float(def.get("max", 0.05))) * ratio_mult, 0.01)
+			else:
+				entry["value"] = max(1, int(round(float(gen.randi_range(int(def.get("min", 1)), int(def.get("max", 5)))) * flat_mult)))
+		picked.append(entry)
 		remaining -= 1
 	return picked
 

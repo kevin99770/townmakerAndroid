@@ -70,7 +70,14 @@ func pick_floor_affix(run_seed: int, floor_index: int) -> Dictionary:
 	return (eligible[a_rng.randi_range(0, eligible.size() - 1)] as Dictionary).duplicate(true)
 
 
-func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -> Dictionary:
+func generate_floor(
+	run_seed: int,
+	floor_index: int,
+	env_snapshot: Dictionary,
+	map_device_effects: Dictionary = {},
+	event_pool: Array = [],
+	event_spawn_rules: Dictionary = {}
+) -> Dictionary:
 	var safe_floor: int = max(1, floor_index)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(run_seed) + safe_floor * 7919
@@ -112,7 +119,7 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 	# 依地形結構雕刻深淵／橋樑／祭壇／洞穴／長廊並確保起點→出口連通
 	_carve_layout_obstacles(tiles, grid_size, start_cell, exit_cell, layout_style, rng)
 
-	# BFS 找出從起點真正可抵達的地板格，防止怪物或寶箱受困孤島
+	# BFS 找出從起點真正可抵達的地板格，防止怪物、寶箱或事件房受困孤島
 	var reachable_set: Dictionary = _collect_reachable_floor(tiles, grid_size, start_cell)
 	var open_cells: Array[Vector2i] = []
 	for key_var: Variant in reachable_set.keys():
@@ -143,35 +150,53 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 				candidate_ids.append(str(eid_var))
 	candidate_ids.sort()
 
-	# 層數遞增怪物數量
+	# 層數遞增怪物數量（搭配地圖裝置詞條額外菁英需求）
+	var mod_extra_elites: int = max(0, int(map_device_effects.get("extra_elites", 0)))
 	var min_e: int = int(map_cfg.get("min_enemies", 4)) + int(floor(float(safe_floor - 1) * 0.7))
 	var max_e: int = int(map_cfg.get("max_enemies", 7)) + int(floor(float(safe_floor - 1) * 0.9))
-	var cap_e: int = int(scale_cfg.get("max_enemies_cap", 12))
-	min_e = min(cap_e, min_e)
-	max_e = min(cap_e, max(min_e, max_e))
+	var cap_e: int = int(scale_cfg.get("max_enemies_cap", 12)) + mod_extra_elites
+	min_e = min(cap_e, min_e + mod_extra_elites)
+	max_e = min(cap_e, max(min_e, max_e + mod_extra_elites))
 	var enemy_count: int = min(open_cells.size(), rng.randi_range(min_e, max_e))
 
-	# 決定本層「小黃王」與「藍光菁英」名額
+	# 決定本層「小黃王」與「藍光菁英」名額（支援 golden_hunt / elite_surge 地圖裝置詞條）
+	var mod_force_gold: bool = bool(map_device_effects.get("force_gold_boss", false))
+	var mod_extra_gold_chance: float = float(map_device_effects.get("extra_gold_boss_chance", 0.0))
 	var gold_boss_count: int = 0
 	var guar_floor: int = int(elite_cfg.get("gold_boss_guaranteed_from_floor", 2))
-	if safe_floor >= guar_floor:
+	if safe_floor >= guar_floor or mod_force_gold:
 		gold_boss_count = 1
-		if safe_floor >= int(elite_cfg.get("gold_boss_extra_from_floor", 4)) and rng.randf() < float(elite_cfg.get("gold_boss_extra_chance", 0.35)):
+		var extra_g_floor: int = 2 if mod_force_gold else int(elite_cfg.get("gold_boss_extra_from_floor", 4))
+		var extra_g_chance: float = float(elite_cfg.get("gold_boss_extra_chance", 0.35)) + mod_extra_gold_chance
+		if safe_floor >= extra_g_floor and rng.randf() < minf(0.95, extra_g_chance):
 			gold_boss_count = 2
 	elif rng.randf() < float(elite_cfg.get("gold_boss_first_floor_chance", 0.65)):
 		gold_boss_count = 1
 	gold_boss_count = min(gold_boss_count, max(0, enemy_count - 1))
 
 	var elite_chance: float = minf(
-		float(elite_cfg.get("elite_max_chance", 0.55)),
-		float(elite_cfg.get("elite_base_chance", 0.25)) + float(safe_floor - 1) * float(elite_cfg.get("elite_chance_per_floor", 0.08))
+		0.88,
+		minf(
+			float(elite_cfg.get("elite_max_chance", 0.55)),
+			float(elite_cfg.get("elite_base_chance", 0.25)) + float(safe_floor - 1) * float(elite_cfg.get("elite_chance_per_floor", 0.08))
+		) + float(map_device_effects.get("elite_chance_bonus", 0.0))
 	)
-	var hp_floor_mult: float = 1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_hp_per_floor", 0.18))
-	var atk_floor_mult: float = 1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_atk_per_floor", 0.12))
-	var def_floor_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_def_per_floor", 0.08))) * float(floor_affix.get("enemy_def_mult", 1.0))
-	var affix_drop_mult: float = float(floor_affix.get("drop_mult", 1.0))
+	var mod_hp_mult: float = float(map_device_effects.get("enemy_hp_mult", 1.0))
+	var mod_atk_mult: float = float(map_device_effects.get("enemy_atk_mult", 1.0))
+	var mod_def_mult: float = float(map_device_effects.get("enemy_def_mult", 1.0))
+	var mod_crit_inc_add: float = float(map_device_effects.get("enemy_crit_inc_add", 0.0))
+	var mod_drop_mult: float = float(map_device_effects.get("drop_mult", 1.0))
+	var mod_exp_mult: float = float(map_device_effects.get("exp_mult", 1.0))
+	var mod_eq_bonus: float = float(map_device_effects.get("equip_drop_bonus", 0.0))
+	var mod_rarity_bonus: float = float(map_device_effects.get("rarity_bonus", 0.0))
+
+	var hp_floor_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_hp_per_floor", 0.18))) * mod_hp_mult
+	var atk_floor_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_atk_per_floor", 0.12))) * mod_atk_mult
+	var def_floor_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_def_per_floor", 0.08))) * float(floor_affix.get("enemy_def_mult", 1.0)) * mod_def_mult
+	var affix_drop_mult: float = float(floor_affix.get("drop_mult", 1.0)) * mod_drop_mult
 	var affix_crit_mult_bonus: float = float(floor_affix.get("global_crit_mult_bonus", 0.0))
 
+	var guaranteed_elites_left: int = mod_extra_elites
 	var enemies: Array[Dictionary] = []
 	for i in range(enemy_count):
 		var c: Vector2i = open_cells.pop_back()
@@ -187,19 +212,25 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		instance["rarity_tier"] = "normal"
 		instance["affix_names"] = []
 		instance["crit_multiplier_bonus"] = float(instance.get("crit_multiplier_bonus", 0.0)) + affix_crit_mult_bonus
+		instance["crit_chance_increased_ratio"] = float(instance.get("crit_chance_increased_ratio", 0.0)) + mod_crit_inc_add
 		instance["drop_mult"] = (1.0 + float(safe_floor - 1) * 0.12) * affix_drop_mult
-		instance["exp_mult"] = 1.0 + float(safe_floor - 1) * 0.20
+		instance["exp_mult"] = (1.0 + float(safe_floor - 1) * 0.20) * mod_exp_mult
 		instance["equip_chance"] = minf(
-			float(scale_cfg.get("max_equip_drop_chance", 0.72)),
-			0.28 + float(safe_floor - 1) * float(scale_cfg.get("equip_drop_bonus_per_floor", 0.08))
+			0.92,
+			minf(
+				float(scale_cfg.get("max_equip_drop_chance", 0.72)),
+				0.28 + float(safe_floor - 1) * float(scale_cfg.get("equip_drop_bonus_per_floor", 0.08))
+			) + mod_eq_bonus
 		)
 		instance["min_rarity"] = ""
 
 		if i < gold_boss_count:
 			_apply_rarity_tier(instance, "gold_boss", 2, rng)
 			c = _pick_far_cell(c, open_cells, start_cell, exit_cell)
-		elif rng.randf() < elite_chance or (safe_floor >= 2 and i == gold_boss_count):
+		elif guaranteed_elites_left > 0 or rng.randf() < elite_chance or (safe_floor >= 2 and i == gold_boss_count):
 			_apply_rarity_tier(instance, "elite", 1, rng)
+			if guaranteed_elites_left > 0:
+				guaranteed_elites_left -= 1
 
 		if not combat_balance.is_empty():
 			enemy_scaler.apply_floor_scaling_and_affixes(instance, safe_floor, "realm", str(instance.get("rarity_tier", "normal")), int(run_seed) + safe_floor * 503 + i * 71)
@@ -214,12 +245,12 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		instance["alive"] = true
 		enemies.append(instance)
 
-	# 寶箱隨層數與環境詞綴（treasure_surge）增加數量與獎勵倍率
+	# 寶箱隨層數、環境詞綴（treasure_surge）與地圖裝置詞條（event_convergence）增加數量與獎勵倍率
 	var min_ch: int = int(map_cfg.get("min_chests", 1))
 	var max_ch: int = min(int(scale_cfg.get("max_chests_cap", 4)), int(map_cfg.get("max_chests", 2)) + int(floor(float(safe_floor - 1) * 0.5)))
-	var extra_ch: int = int(floor_affix.get("extra_chests", 0))
+	var extra_ch: int = int(floor_affix.get("extra_chests", 0)) + max(0, int(map_device_effects.get("extra_chests", 0)))
 	var chest_count: int = min(open_cells.size(), rng.randi_range(min_ch, max(min_ch, max_ch)) + extra_ch)
-	var ch_mult: float = 1.0 + float(safe_floor - 1) * float(scale_cfg.get("chest_material_per_floor", 0.25))
+	var ch_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("chest_material_per_floor", 0.25))) * mod_drop_mult
 	var chests: Array[Dictionary] = []
 	for i in range(chest_count):
 		var c: Vector2i = open_cells.pop_back()
@@ -234,7 +265,37 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 			}
 		})
 
-	var total_rarity_bonus: float = env_calc.get_rarity_bonus(env_snapshot) + float(safe_floor - 1) * float(scale_cfg.get("rarity_bonus_per_floor", 0.12)) + float(floor_affix.get("rarity_bonus", 0.0))
+	# 秘境事件房（奇遇）：僅在有傳入 event_pool 時生成，避免影響既有測試與舊配置
+	var events: Array[Dictionary] = []
+	if not event_pool.is_empty() and not open_cells.is_empty():
+		var ev_base: int = max(0, int(event_spawn_rules.get("base_count", 1)))
+		var ev_extra_floor: int = max(1, int(event_spawn_rules.get("extra_from_floor", 3)))
+		var ev_extra_chance: float = float(event_spawn_rules.get("extra_chance", 0.55))
+		var ev_max: int = max(1, int(event_spawn_rules.get("max_per_floor", 3)))
+		var ev_count: int = ev_base
+		if safe_floor >= ev_extra_floor and rng.randf() < ev_extra_chance:
+			ev_count += 1
+		ev_count += max(0, int(map_device_effects.get("extra_events", 0)))
+		ev_count = min(min(ev_max, ev_count), open_cells.size())
+		var ev_candidates: Array = event_pool.duplicate(true)
+		for ei in range(ev_count):
+			if ev_candidates.is_empty():
+				ev_candidates = event_pool.duplicate(true)
+			var pick_i: int = rng.randi_range(0, ev_candidates.size() - 1)
+			var ev_def: Dictionary = ev_candidates[pick_i]
+			ev_candidates.remove_at(pick_i)
+			var ec: Vector2i = open_cells.pop_back()
+			events.append({
+				"id": "realm_ev_%d_%d" % [safe_floor, ei],
+				"event_id": str(ev_def.get("id", "")),
+				"name_zh": str(ev_def.get("name_zh", "奇遇事件")),
+				"short_label": str(ev_def.get("short_label", "奇遇")),
+				"color_hex": str(ev_def.get("color_hex", "#C48CFF")),
+				"cell": [ec.x, ec.y],
+				"resolved": false
+			})
+
+	var total_rarity_bonus: float = env_calc.get_rarity_bonus(env_snapshot) + float(safe_floor - 1) * float(scale_cfg.get("rarity_bonus_per_floor", 0.12)) + float(floor_affix.get("rarity_bonus", 0.0)) + mod_rarity_bonus
 	var elite_cnt: int = 0
 	for e: Dictionary in enemies:
 		if str(e.get("rarity_tier", "normal")) == "elite":
@@ -246,12 +307,14 @@ func generate_floor(run_seed: int, floor_index: int, env_snapshot: Dictionary) -
 		"biome": biome,
 		"layout_style": layout_style,
 		"floor_affix": floor_affix,
+		"map_device_effects": map_device_effects.duplicate(true),
 		"grid_size": [width, height],
 		"tiles": tiles,
 		"start_cell": [start_cell.x, start_cell.y],
 		"exit_cell": [exit_cell.x, exit_cell.y],
 		"enemies": enemies,
 		"chests": chests,
+		"events": events,
 		"elite_count": elite_cnt,
 		"gold_boss_count": gold_boss_count,
 		"rarity_bonus": total_rarity_bonus

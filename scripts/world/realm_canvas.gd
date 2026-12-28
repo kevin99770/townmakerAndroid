@@ -373,6 +373,12 @@ func _draw() -> void:
 			var chc: Array = ch.get("cell", [0, 0])
 			chests_by_cell[Vector2i(int(chc[0]), int(chc[1]))] = ch
 
+	var events_by_cell: Dictionary = {}
+	for ev_var: Variant in floor_state.get("events", []):
+		var ev: Dictionary = ev_var
+		var evc: Array = ev.get("cell", [-1, -1])
+		events_by_cell[Vector2i(int(evc[0]), int(evc[1]))] = ev
+
 	var path_set: Dictionary = {}
 	for p_cell: Vector2i in hover_path:
 		path_set[p_cell] = true
@@ -427,7 +433,7 @@ func _draw() -> void:
 		IsoGridRef.draw_diamond(self, rpos, Color(rcol.r, rcol.g, rcol.b, (1.0 - rt) * 0.28), rcol, tw, th, 0.35 + rt * 0.65)
 	CosmeticVFXRef.draw_hero_trail(self, _trail_points, origin, tw, th, zoom, GameState.get_equipped_cosmetic_def("hero_trail"))
 
-	# 2. 主題障礙／寶箱／傳送門與動態實體依深度排序
+	# 2. 主題障礙／寶箱／傳送門／事件房與動態實體依深度排序
 	var actors: Array[Dictionary] = []
 	for e_var: Variant in floor_state.get("enemies", []):
 		var e: Dictionary = e_var
@@ -465,6 +471,24 @@ func _draw() -> void:
 					IsoGridRef.draw_iso_box(self, pos, 44.0 * zoom, 22.0 * zoom, 24.0 * zoom, Color(0.95, 0.78, 0.25), Color(0.75, 0.58, 0.16), Color(0.58, 0.42, 0.10))
 				if font != null:
 					draw_string(font, pos + Vector2(-20, -40 * zoom), "寶箱", HORIZONTAL_ALIGNMENT_CENTER, 40, clampi(int(round(14 * sqrt(zoom))), 12, 18), Color(1, 0.96, 0.75))
+			elif events_by_cell.has(c):
+				var ev: Dictionary = events_by_cell[c]
+				var is_done: bool = bool(ev.get("resolved", false))
+				var ev_col := Color(str(ev.get("color_hex", "#C48CFF")))
+				if is_done:
+					IsoGridRef.draw_diamond(self, pos, Color(0.28, 0.28, 0.34, 0.24), Color(0.52, 0.52, 0.58, 0.52), tw * 0.66, th * 0.66)
+					if font != null:
+						draw_string(font, pos + Vector2(-26, -12 * zoom), "已觸發", HORIZONTAL_ALIGNMENT_CENTER, 52, clampi(int(round(12 * sqrt(zoom))), 11, 16), Color(0.68, 0.70, 0.76))
+				else:
+					var ev_pulse: float = 0.5 + 0.5 * sin(_anim_time * 3.4 + float(x + y))
+					IsoGridRef.draw_diamond(self, pos, Color(ev_col.r, ev_col.g, ev_col.b, 0.22 + 0.16 * ev_pulse), ev_col.lightened(0.22), tw * (0.72 + 0.06 * ev_pulse), th * (0.72 + 0.06 * ev_pulse))
+					var bob: float = (18.0 + 5.0 * ev_pulse) * zoom
+					var orb_pos := pos + Vector2(0.0, -bob)
+					draw_circle(orb_pos, 10.0 * zoom, Color(ev_col.r, ev_col.g, ev_col.b, 0.34))
+					draw_circle(orb_pos, 6.2 * zoom, ev_col.lightened(0.32))
+					draw_line(pos, orb_pos + Vector2(0.0, 6.0 * zoom), Color(ev_col.r, ev_col.g, ev_col.b, 0.55), maxf(1.2, 1.8 * zoom))
+					if font != null:
+						draw_string(font, pos + Vector2(-34, -bob - 14.0 * zoom), "✦" + str(ev.get("short_label", "奇遇")), HORIZONTAL_ALIGNMENT_CENTER, 68, clampi(int(round(14 * sqrt(zoom))), 12, 19), ev_col.lightened(0.35))
 		while actor_idx < actors.size() and int(floor(float(actors[actor_idx]["depth"]) + 0.5)) <= s:
 			_draw_actor(actors[actor_idx], origin, tw, th, font)
 			actor_idx += 1

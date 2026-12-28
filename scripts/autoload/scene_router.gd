@@ -60,11 +60,11 @@ func finish_tower_combat(victory: bool, notice_text: String = "") -> bool:
 	return _change_scene_immediate("tower")
 
 
-func enter_new_realm(custom_seed: int = 0) -> bool:
+func enter_new_realm(custom_seed: int = 0, map_device_mod_ids: Array = []) -> bool:
 	if (GameState.active_scene in ["tower", "combat"]) and GameState.is_in_combat:
 		transition_blocked.emit("戰鬥中無法離開主塔進入秘境！")
 		return false
-	GameState.start_realm_run(custom_seed)
+	GameState.start_realm_run(custom_seed, map_device_mod_ids)
 	return _change_scene_immediate("realm")
 
 

@@ -10,7 +10,7 @@ const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
 const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
 
-const APP_VERSION_TEXT := "v1.3.0-test"
+const APP_VERSION_TEXT := "v1.5.0-test"
 
 signal message_emitted(text: String)
 
@@ -794,21 +794,20 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 		no_af.modulate = Color(0.72, 0.74, 0.80)
 		dbox.add_child(no_af)
 	else:
+		var eq_ui_ref := preload("res://scripts/ui/equipment_grid_ui.gd")
 		for ai in range(affixes.size()):
 			var af_idx: int = ai
 			var a: Dictionary = affixes[af_idx]
-			var val_str: String = ("+%.0f%%" % (float(a.get("value", 0.0)) * 100.0)) if bool(a.get("is_ratio", false)) else ("+%d" % int(a.get("value", 0)))
 			var is_locked: bool = (forge_locked_affix_index == af_idx)
 			var af_btn := Button.new()
 			af_btn.custom_minimum_size = Vector2(0, 38)
 			af_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			af_btn.text = "%s %s %s%s" % [
+			af_btn.text = "%s %s%s" % [
 				"🔒" if is_locked else "🔓",
-				str(a.get("name_zh", "")),
-				val_str,
+				eq_ui_ref.format_affix_entry(a, true),
 				"　（已鎖定保留）" if is_locked else ""
 			]
-			af_btn.modulate = Color(1.0, 0.90, 0.44) if is_locked else Color(0.88, 0.92, 0.98)
+			af_btn.modulate = Color(1.0, 0.90, 0.44) if is_locked else (eq_ui_ref.get_tier_color(int(a.get("tier", 0))) if a.has("tier") else Color(0.88, 0.92, 0.98))
 			af_btn.pressed.connect(func() -> void:
 				forge_locked_affix_index = -1 if forge_locked_affix_index == af_idx else af_idx
 				AudioManager.play("tap")

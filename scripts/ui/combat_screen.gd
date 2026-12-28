@@ -6,6 +6,7 @@ const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const CombatVFXRef = preload("res://scripts/ui/combat_vfx.gd")
 const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
+const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 
 var engine: CombatEngineRef
 var drop_resolver: DropResolverRef
@@ -477,162 +478,206 @@ func _open_storage_modal() -> void:
 	add_child(layer)
 
 	var dimmer := ColorRect.new()
-	dimmer.color = Color(0.04, 0.04, 0.07, 0.78)
+	dimmer.color = Color(0.04, 0.04, 0.07, 0.80)
 	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dimmer)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 160)
-	margin.add_theme_constant_override("margin_right", 160)
-	margin.add_theme_constant_override("margin_top", 80)
-	margin.add_theme_constant_override("margin_bottom", 80)
+	margin.add_theme_constant_override("margin_left", 96)
+	margin.add_theme_constant_override("margin_right", 96)
+	margin.add_theme_constant_override("margin_top", 54)
+	margin.add_theme_constant_override("margin_bottom", 54)
 	layer.add_child(margin)
-	UIThemeHelperRef.apply_safe_margins(margin, 160, 80, 160, 80)
+	UIThemeHelperRef.apply_safe_margins(margin, 96, 54, 96, 54)
 
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.95, 16, 0, 0))
+	frame.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.96, 16, 0, 0))
 	margin.add_child(frame)
 
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 26)
-	pad.add_theme_constant_override("margin_right", 26)
-	pad.add_theme_constant_override("margin_top", 20)
-	pad.add_theme_constant_override("margin_bottom", 20)
+	pad.add_theme_constant_override("margin_left", 24)
+	pad.add_theme_constant_override("margin_right", 24)
+	pad.add_theme_constant_override("margin_top", 18)
+	pad.add_theme_constant_override("margin_bottom", 18)
 	frame.add_child(pad)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 10)
 	pad.add_child(vbox)
 
 	var hdr := HBoxContainer.new()
 	vbox.add_child(hdr)
 	var title := Label.new()
-	title.text = "人物儲物空間（戰鬥中禁換裝｜使用藥水耗 1 回合）"
-	title.add_theme_font_size_override("font_size", 28)
+	title.text = "人物儲物空間（點擊方格檢視數值｜戰鬥中禁換裝）"
+	title.add_theme_font_size_override("font_size", 26)
 	title.modulate = Color(1.0, 0.90, 0.62)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(title)
 	var close_btn := Button.new()
 	close_btn.text = "關閉"
-	close_btn.custom_minimum_size = Vector2(120, 48)
+	close_btn.custom_minimum_size = Vector2(120, 46)
 	close_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		layer.queue_free()
 	)
 	hdr.add_child(close_btn)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(scroll)
-
-	var body := VBoxContainer.new()
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 10)
-	scroll.add_child(body)
-
-	var p_hdr := Label.new()
-	p_hdr.text = "【藥水與消耗品】"
-	p_hdr.add_theme_font_size_override("font_size", 23)
-	body.add_child(p_hdr)
+	# 頂部藥水快捷列（使用消耗 1 回合）
+	var p_bar := HBoxContainer.new()
+	p_bar.add_theme_constant_override("separation", 8)
+	vbox.add_child(p_bar)
 	var cons: Dictionary = GameState.player.get("consumables", {})
 	for cid: String in ["hp_potion_small", "hp_potion_large", "mp_potion_small", "mp_potion_large"]:
 		var potion_id: String = cid
 		var cnt: int = int(cons.get(potion_id, 0))
 		var idef: Dictionary = DataDB.get_item(potion_id)
-		var crow := HBoxContainer.new()
-		body.add_child(crow)
-		var clbl := Label.new()
-		clbl.text = "%s ×%d" % [str(idef.get("name_zh", potion_id)), cnt]
-		clbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		clbl.add_theme_font_size_override("font_size", 20)
-		crow.add_child(clbl)
-		var use_btn := Button.new()
-		use_btn.text = "使用（耗1回合）"
-		use_btn.custom_minimum_size = Vector2(190, 46)
-		use_btn.disabled = battle_over or is_animating_turn or cnt <= 0
-		use_btn.pressed.connect(func() -> void:
+		var pbtn := Button.new()
+		pbtn.text = "%s ×%d (1T)" % [str(idef.get("name_zh", potion_id)), cnt]
+		pbtn.custom_minimum_size = Vector2(180, 46)
+		pbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pbtn.disabled = battle_over or is_animating_turn or cnt <= 0
+		pbtn.pressed.connect(func() -> void:
 			layer.queue_free()
 			_use_potion(potion_id)
 		)
-		crow.add_child(use_btn)
+		p_bar.add_child(pbtn)
 
-	var eq_hdr := Label.new()
-	eq_hdr.text = "\n【目前穿戴裝備（戰鬥中鎖定）】"
-	eq_hdr.add_theme_font_size_override("font_size", 23)
-	body.add_child(eq_hdr)
-	var equip: Dictionary = GameState.player.get("equipment", {})
-	var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
-	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
-		var ev: Variant = equip.get(sk, null)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		body.add_child(row)
-		if typeof(ev) == TYPE_DICTIONARY:
-			var ed: Dictionary = ev
-			var idef: Dictionary = DataDB.get_item(str(ed.get("item_id", "")))
-			var itex: Texture2D = SpriteLibraryRef.get_item_icon(idef)
-			if itex != null:
-				var ir := TextureRect.new()
-				ir.texture = itex
-				ir.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				ir.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				ir.custom_minimum_size = Vector2(36, 36)
-				row.add_child(ir)
-			var elbl := Label.new()
-			elbl.add_theme_font_size_override("font_size", 20)
-			var rid: String = str(ed.get("rarity", "common"))
-			elbl.modulate = DataDB.get_rarity_color(rid).lightened(0.15)
-			var gsid: String = str(idef.get("granted_skill_id", ""))
-			var sk_note: String = ("｜技能:%s" % str(DataDB.get_skill(gsid).get("name_zh", ""))) if not gsid.is_empty() else ""
-			elbl.text = "%s：[%s] %s（詞綴 %d／符文 %d%s）" % [
-				slot_labels[sk], DataDB.get_rarity_display_name(rid), str(ed.get("name_zh", "")),
-				(ed.get("affixes", []) as Array).size(), (ed.get("socketed_runes", []) as Array).size(), sk_note
-			]
-			row.add_child(elbl)
+	# 雙欄主內容（左：穿戴 4 格＋篩選＋5 欄背包格；右：點擊後顯示詳情卡）
+	var split := HBoxContainer.new()
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_theme_constant_override("separation", 16)
+	vbox.add_child(split)
+
+	var left_scroll := ScrollContainer.new()
+	left_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_child(left_scroll)
+	var left_box := VBoxContainer.new()
+	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_box.add_theme_constant_override("separation", 10)
+	left_scroll.add_child(left_box)
+
+	var detail_card := PanelContainer.new()
+	detail_card.custom_minimum_size = Vector2(430, 0)
+	detail_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.86, 0.72, 0.44, 0.85), 0.90, 16, 14))
+	split.add_child(detail_card)
+	var detail_scroll := ScrollContainer.new()
+	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_card.add_child(detail_scroll)
+	var detail_box := VBoxContainer.new()
+	detail_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_box.add_theme_constant_override("separation", 10)
+	detail_scroll.add_child(detail_box)
+
+	var st_state := {"source": "equipped", "slot": "weapon", "inv_idx": -1, "filter": "all"}
+	var render_ref := {"fn": Callable()}
+	render_ref["fn"] = func() -> void:
+		for ch: Node in left_box.get_children():
+			ch.queue_free()
+		var equip: Dictionary = GameState.player.get("equipment", {})
+		var inv: Array = GameState.player.get("inventory_equipment", [])
+		var slot_labels := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
+
+		var eq_hdr := Label.new()
+		eq_hdr.text = "【目前穿戴（戰鬥中鎖定）】"
+		eq_hdr.add_theme_font_size_override("font_size", 19)
+		eq_hdr.modulate = Color(1.0, 0.90, 0.58)
+		left_box.add_child(eq_hdr)
+
+		var worn_row := HBoxContainer.new()
+		worn_row.add_theme_constant_override("separation", 10)
+		left_box.add_child(worn_row)
+		for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+			var slot_key: String = sk
+			var is_sel: bool = (str(st_state["source"]) == "equipped" and str(st_state["slot"]) == slot_key)
+			var tile: Button = EquipmentGridUIRef.make_item_grid_tile(equip.get(slot_key, null), is_sel, str(slot_labels[slot_key]), Vector2(96, 96), true)
+			tile.pressed.connect(func() -> void:
+				AudioManager.play("tap")
+				st_state["source"] = "equipped"
+				st_state["slot"] = slot_key
+				(render_ref["fn"] as Callable).call()
+			)
+			worn_row.add_child(tile)
+
+		var flt_row := HBoxContainer.new()
+		flt_row.add_theme_constant_override("separation", 6)
+		left_box.add_child(flt_row)
+		var inv_hdr := Label.new()
+		inv_hdr.text = "【背包（%d 件）】" % inv.size()
+		inv_hdr.add_theme_font_size_override("font_size", 19)
+		inv_hdr.modulate = Color(0.84, 0.92, 1.0)
+		inv_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		flt_row.add_child(inv_hdr)
+		for fp: Array in [["all", "全部"], ["weapon", "武器"], ["armor", "防具"], ["accessory", "飾品"]]:
+			var fid: String = str(fp[0])
+			var fbtn := Button.new()
+			fbtn.text = str(fp[1])
+			fbtn.custom_minimum_size = Vector2(68, 36)
+			fbtn.modulate = Color(1.0, 0.90, 0.44) if str(st_state["filter"]) == fid else Color(1, 1, 1)
+			fbtn.pressed.connect(func() -> void:
+				AudioManager.play("tap")
+				st_state["filter"] = fid
+				(render_ref["fn"] as Callable).call()
+			)
+			flt_row.add_child(fbtn)
+
+		var grid := GridContainer.new()
+		grid.columns = 5
+		grid.add_theme_constant_override("h_separation", 10)
+		grid.add_theme_constant_override("v_separation", 10)
+		left_box.add_child(grid)
+		var shown_cnt: int = 0
+		for i in range(inv.size()):
+			var idx: int = i
+			var eq_d: Dictionary = inv[idx]
+			if not EquipmentGridUIRef.matches_filter(eq_d, str(st_state["filter"])):
+				continue
+			shown_cnt += 1
+			var is_sel_b: bool = (str(st_state["source"]) == "inventory" and int(st_state["inv_idx"]) == idx)
+			var btile: Button = EquipmentGridUIRef.make_item_grid_tile(eq_d, is_sel_b, "", Vector2(92, 92), false)
+			btile.pressed.connect(func() -> void:
+				AudioManager.play("tap")
+				st_state["source"] = "inventory"
+				st_state["inv_idx"] = idx
+				(render_ref["fn"] as Callable).call()
+			)
+			grid.add_child(btile)
+		if shown_cnt == 0:
+			var empty_l := Label.new()
+			empty_l.text = "此分類暫無背包裝備。"
+			empty_l.add_theme_font_size_override("font_size", 17)
+			empty_l.modulate = Color(0.76, 0.78, 0.84)
+			left_box.add_child(empty_l)
+
+		if str(st_state["source"]) == "inventory" and int(st_state["inv_idx"]) >= 0 and int(st_state["inv_idx"]) < inv.size():
+			EquipmentGridUIRef.populate_readonly_detail(detail_box, inv[int(st_state["inv_idx"])], "背包中", "※ 戰鬥中不可更換裝備（返家園鐵匠鋪可穿戴／分解／洗鍊）", true)
 		else:
-			var elbl_e := Label.new()
-			elbl_e.add_theme_font_size_override("font_size", 20)
-			elbl_e.text = "• %s：（空）" % slot_labels[sk]
-			row.add_child(elbl_e)
+			var sk_sel: String = str(st_state["slot"])
+			EquipmentGridUIRef.populate_readonly_detail(detail_box, equip.get(sk_sel, null), "穿戴於：" + str(slot_labels.get(sk_sel, "")), "※ 戰鬥中已鎖定穿戴裝備", false)
 
-	var inv: Array = GameState.player.get("inventory_equipment", [])
-	var inv_hdr := Label.new()
-	inv_hdr.text = "\n【背包收集裝備（共 %d 件｜戰鬥中不可更換）】" % inv.size()
-	inv_hdr.add_theme_font_size_override("font_size", 23)
-	body.add_child(inv_hdr)
-	if inv.is_empty():
-		var empty_l := Label.new()
-		empty_l.text = "目前背包尚未存放額外裝備。"
-		empty_l.add_theme_font_size_override("font_size", 19)
-		body.add_child(empty_l)
-	else:
-		for eq_var: Variant in inv:
-			var eq: Dictionary = eq_var
-			var q_rid: String = str(eq.get("rarity", "common"))
-			var ql := Label.new()
-			ql.add_theme_font_size_override("font_size", 19)
-			ql.modulate = DataDB.get_rarity_color(q_rid).lightened(0.15)
-			ql.text = "• [%s] %s（詞綴 %d｜符文 %d）" % [
-				DataDB.get_rarity_display_name(q_rid), str(eq.get("name_zh", "")),
-				(eq.get("affixes", []) as Array).size(), (eq.get("socketed_runes", []) as Array).size()
-			]
-			body.add_child(ql)
+	(render_ref["fn"] as Callable).call()
+	layer.tree_exited.connect(func() -> void:
+		render_ref["fn"] = Callable()
+		render_ref.clear()
+	)
 
 	var mat_hdr := Label.new()
-	mat_hdr.text = "\n【鑰匙・符文・材料】"
-	mat_hdr.add_theme_font_size_override("font_size", 23)
-	body.add_child(mat_hdr)
+	mat_hdr.text = "【鑰匙・符文・材料】"
+	mat_hdr.add_theme_font_size_override("font_size", 19)
+	mat_hdr.modulate = Color(0.92, 0.88, 0.72)
+	left_box.add_child(mat_hdr)
 	var key_cnt: int = int(GameState.player.get("keys", {}).get("key_gold", 0))
 	var mat_lbl := Label.new()
 	mat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	mat_lbl.add_theme_font_size_override("font_size", 19)
-	mat_lbl.text = "金鑰匙 ×%d\n材料：%s\n符文總數：%d" % [
+	mat_lbl.add_theme_font_size_override("font_size", 16)
+	mat_lbl.text = "金鑰匙 ×%d｜符文總數：%d\n材料：%s" % [
 		key_cnt,
-		DataDB.format_materials(GameState.player.get("materials", {})),
-		_count_total_runes()
+		_count_total_runes(),
+		DataDB.format_materials(GameState.player.get("materials", {}))
 	]
-	body.add_child(mat_lbl)
+	left_box.add_child(mat_lbl)
 
 
 func _count_total_runes() -> int:

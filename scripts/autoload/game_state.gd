@@ -227,15 +227,21 @@ func handle_tower_death() -> int:
 	return respawn_floor
 
 
-## 進入隨機秘境時鎖定當下家園環境快照與臨時戰利品背包。
-func start_realm_run(custom_seed: int = 0) -> void:
+## 進入隨機秘境時鎖定當下家園環境快照、地圖裝置詞條與臨時戰利品背包。
+func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = []) -> void:
 	recompute_env_weights()
 	is_in_combat = false
+	var map_dev := preload("res://scripts/core/realm_map_device.gd")
+	var safe_mods: Array[String] = map_dev.sanitize_selected_ids(DataDB.realm_rules, map_device_mod_ids)
+	var eff: Dictionary = map_dev.aggregate_effects(DataDB.realm_rules, safe_mods)
 	var run_seed: int = custom_seed if custom_seed != 0 else int(Time.get_unix_time_from_system())
 	realm = {
 		"active": true,
 		"seed": run_seed,
 		"env_snapshot": (homeland.get("computed_env_weights", {}) as Dictionary).duplicate(true),
+		"map_device_mods": Array(safe_mods),
+		"map_device_effects": eff,
+		"run_buffs": {},
 		"floor_index": 1,
 		"player_cell": [0, 0],
 		"floor_state": {},
@@ -323,6 +329,9 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 		player["hp"] = int(player.get("max_hp", 120))
 
 	realm["active"] = false
+	realm["map_device_mods"] = []
+	realm["map_device_effects"] = {}
+	realm["run_buffs"] = {}
 	realm["pending_loot"] = {"materials": {}, "equipment": []}
 	realm["floor_state"] = {}
 	state_changed.emit()
@@ -417,6 +426,12 @@ func from_save_dict(data: Dictionary) -> void:
 		tower = (data["tower"] as Dictionary).duplicate(true)
 	if data.has("realm") and typeof(data["realm"]) == TYPE_DICTIONARY:
 		realm = (data["realm"] as Dictionary).duplicate(true)
+	if not realm.has("map_device_mods") or typeof(realm["map_device_mods"]) != TYPE_ARRAY:
+		realm["map_device_mods"] = []
+	if not realm.has("map_device_effects") or typeof(realm["map_device_effects"]) != TYPE_DICTIONARY:
+		realm["map_device_effects"] = {}
+	if not realm.has("run_buffs") or typeof(realm["run_buffs"]) != TYPE_DICTIONARY:
+		realm["run_buffs"] = {}
 	recompute_env_weights()
 	state_changed.emit()
 
@@ -1892,14 +1907,167 @@ func award_tower_boss_gems(boss_id: String) -> Dictionary:
 	return {"gems": amt, "is_first_kill": is_first}
 
 
-func award_realm_gold_boss_gems(floor_index: int) -> int:
+func award_realm_gold_boss_gems(floor_index: int, extra_bonus: int = 0) -> int:
 	var rewards: Dictionary = DataDB.get_cosmetic_rewards()
 	var base_g: int = int(rewards.get("realm_gold_boss_base", 12))
 	var per_5: int = int(rewards.get("realm_gold_boss_per_5_floors", 3))
 	var tier_bonus: int = int(floor(float(max(1, floor_index) - 1) / 5.0)) * per_5
-	var total_g: int = max(1, base_g + tier_bonus)
+	var total_g: int = max(1, base_g + tier_bonus + max(0, extra_bonus))
 	add_gems(total_g)
 	return total_g
+
+
+func _pick_random_shards(shard_kinds: int, shard_amount: int, rng: RandomNumberGenerator) -> Dictionary:
+	var pool: Array[String] = ["wood_shard", "water_shard", "fire_shard", "earth_shard"]
+	var picked: Dictionary = {}
+	var count: int = mini(max(1, shard_kinds), pool.size())
+	for _i in range(count):
+		var idx: int = rng.randi_range(0, pool.size() - 1)
+		var sid: String = pool[idx]
+		pool.remove_at(idx)
+		picked[sid] = int(picked.get(sid, 0)) + max(1, shard_amount)
+	return picked
+
+
+## 結算秘境奇遇事件房選項：檢查重複觸發與消耗、更新 run_buffs / 臨時戰利品 / 資源並標記 resolved = true。
+func resolve_realm_event_choice(
+	event_entry: Dictionary,
+	choice_id: String,
+	hero_unit: Dictionary,
+	rng: RandomNumberGenerator = null
+) -> Dictionary:
+	if bool(event_entry.get("resolved", false)):
+		return {"ok": false, "error": "already_resolved"}
+	var ev_def: Dictionary = DataDB.get_realm_event(str(event_entry.get("event_id", "")))
+	if ev_def.is_empty():
+		return {"ok": false, "error": "unknown_event"}
+	var choice_def: Dictionary = {}
+	for ch_v: Variant in ev_def.get("choices", []):
+		if typeof(ch_v) == TYPE_DICTIONARY and str((ch_v as Dictionary).get("id", "")) == choice_id:
+			choice_def = ch_v
+			break
+	if choice_def.is_empty():
+		return {"ok": false, "error": "unknown_choice"}
+
+	var mat_cost: Dictionary = choice_def.get("cost", {})
+	if not mat_cost.is_empty() and not has_materials(mat_cost):
+		return {"ok": false, "error": "insufficient_materials"}
+	var gen := rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		gen.randomize()
+
+	if not mat_cost.is_empty():
+		spend_materials(mat_cost)
+
+	var max_hp: int = max(1, int(hero_unit.get("max_hp", player.get("max_hp", 120))))
+	var cur_hp: int = max(1, int(hero_unit.get("hp", max_hp)))
+	var max_mp: int = max(1, int(hero_unit.get("max_mp", player.get("max_mp", 50))))
+	var cur_mp: int = max(0, int(hero_unit.get("mp", max_mp)))
+	var hp_lost: int = 0
+	var hp_pct_cost: float = float(choice_def.get("hp_pct_cost", 0.0))
+	if hp_pct_cost > 0.0:
+		var want_loss: int = max(1, int(round(float(max_hp) * hp_pct_cost)))
+		hp_lost = mini(max(0, cur_hp - 1), want_loss)
+		hero_unit["hp"] = max(1, cur_hp - hp_lost)
+		cur_hp = int(hero_unit["hp"])
+
+	var eff: Dictionary = choice_def.get("effect", {})
+	var kind: String = str(eff.get("kind", "none"))
+	var floor_idx: int = max(1, int(realm.get("floor_index", 1)))
+	var rar_bonus: float = float((realm.get("floor_state", {}) as Dictionary).get("rarity_bonus", 0.0))
+	var summary_parts: PackedStringArray = []
+	var hp_healed: int = 0
+
+	if hp_lost > 0:
+		summary_parts.append("獻祭 HP -%d" % hp_lost)
+
+	match kind:
+		"heal_pct":
+			hp_healed = max(1, int(round(float(max_hp) * float(eff.get("hp_pct", 0.35)))))
+			var mp_healed: int = max(1, int(round(float(max_mp) * float(eff.get("mp_pct", 0.35)))))
+			hero_unit["hp"] = mini(max_hp, cur_hp + hp_healed)
+			hero_unit["mp"] = mini(max_mp, cur_mp + mp_healed)
+			summary_parts.append("回復 HP +%d、MP +%d" % [hp_healed, mp_healed])
+		"run_buff":
+			var rb: Dictionary = realm.get("run_buffs", {})
+			var buffs: Dictionary = eff.get("buffs", {})
+			var b_parts: PackedStringArray = []
+			for bk_v: Variant in buffs.keys():
+				var bk: String = str(bk_v)
+				var bv: float = float(buffs[bk_v])
+				rb[bk] = float(rb.get(bk, 0.0)) + bv
+				b_parts.append(DataDB.format_stat_entry(bk, bv))
+			realm["run_buffs"] = rb
+			var sh_add: int = int(eff.get("instant_shield", 0))
+			if sh_add > 0:
+				hero_unit["shield"] = int(hero_unit.get("shield", 0)) + sh_add
+				b_parts.append("護盾 +%d" % sh_add)
+			summary_parts.append("本局增益：%s" % "、".join(b_parts))
+		"pending_materials":
+			var pm: Dictionary = eff.get("materials", {})
+			for mid_v: Variant in pm.keys():
+				add_realm_pending_material(str(mid_v), int(pm[mid_v]))
+			summary_parts.append("獲臨時材料：%s" % DataDB.format_materials(pm))
+		"pending_equipment":
+			var loot_gen := preload("res://scripts/core/loot_generator.gd").new(DataDB.affixes_data)
+			var min_r: String = str(eff.get("min_rarity", "rare"))
+			var force_r: String = "unique" if (gen.randf() < float(eff.get("unique_chance", 0.0))) else min_r
+			var eq: Dictionary = loot_gen.generate_equipment("", rar_bonus, gen, force_r, floor_idx + 1)
+			add_realm_pending_equipment(eq)
+			summary_parts.append("獲臨時裝備：[Lv.%d %s]%s" % [int(eq.get("item_level", floor_idx + 1)), DataDB.get_rarity_display_name(str(eq.get("rarity", force_r))), str(eq.get("name_zh", ""))])
+		"consumables":
+			var cons: Dictionary = player.get("consumables", {})
+			var items_m: Dictionary = eff.get("items", {})
+			for cid_v: Variant in items_m.keys():
+				var cid: String = str(cid_v)
+				cons[cid] = int(cons.get(cid, 0)) + int(items_m[cid_v])
+			player["consumables"] = cons
+			summary_parts.append("獲補給：%s" % DataDB.format_materials(items_m))
+		"random_shards":
+			var shards: Dictionary = _pick_random_shards(int(eff.get("shard_kinds", 2)), int(eff.get("shard_amount", 3)), gen)
+			for sid: String in shards.keys():
+				add_realm_pending_material(sid, int(shards[sid]))
+			summary_parts.append("獲臨時靈碎：%s" % DataDB.format_materials(shards))
+		"gems_and_shards":
+			var g_amt: int = max(0, int(eff.get("gems", 0)))
+			if g_amt > 0:
+				add_gems(g_amt)
+			var g_shards: Dictionary = _pick_random_shards(int(eff.get("shard_kinds", 2)), int(eff.get("shard_amount", 2)), gen)
+			for sid2: String in g_shards.keys():
+				add_realm_pending_material(sid2, int(g_shards[sid2]))
+			summary_parts.append("星鑽 +%d、臨時靈碎：%s" % [g_amt, DataDB.format_materials(g_shards)])
+		"gamble_cache":
+			if gen.randf() < float(eff.get("success_chance", 0.70)):
+				var gm: Dictionary = eff.get("materials", {})
+				for mid2_v: Variant in gm.keys():
+					add_realm_pending_material(str(mid2_v), int(gm[mid2_v]))
+				var lg2 := preload("res://scripts/core/loot_generator.gd").new(DataDB.affixes_data)
+				var eq2: Dictionary = lg2.generate_equipment("", rar_bonus + 0.15, gen, str(eff.get("min_rarity", "magic")), floor_idx)
+				add_realm_pending_equipment(eq2)
+				summary_parts.append("破封大吉！獲 %s ＋ [Lv.%d %s]%s" % [DataDB.format_materials(gm), int(eq2.get("item_level", floor_idx)), DataDB.get_rarity_display_name(str(eq2.get("rarity", "magic"))), str(eq2.get("name_zh", ""))])
+			else:
+				var trap_loss: int = mini(max(0, cur_hp - 1), max(1, int(round(float(max_hp) * float(eff.get("trap_hp_pct", 0.10))))))
+				hero_unit["hp"] = max(1, cur_hp - trap_loss)
+				hp_lost += trap_loss
+				var cg: int = max(0, int(eff.get("consolation_gold", 15)))
+				if cg > 0:
+					add_realm_pending_material("gold", cg)
+				summary_parts.append("觸發機關 HP -%d，僅拾獲金幣×%d" % [trap_loss, cg])
+		_:
+			summary_parts.append("安然離開了奇遇地點。")
+
+	event_entry["resolved"] = true
+	sync_player_after_combat(hero_unit)
+	state_changed.emit()
+	return {
+		"ok": true,
+		"event_name": str(ev_def.get("name_zh", "")),
+		"message": "｜".join(summary_parts),
+		"hp_lost": hp_lost,
+		"hp_healed": hp_healed,
+		"effect_kind": kind
+	}
+
 
 
 

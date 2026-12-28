@@ -1,8 +1,87 @@
 {
-  "schema_version": 3,
-  "description": "隨機秘境（D3 式多層遞增）生成、程序地貌主題、多變地形結構、每層環境詞綴、菁英與小黃王、家園環境強化與逆向掉落規則",
+  "schema_version": 4,
+  "description": "隨機秘境（D3 式多層遞增）生成、程序地貌主題、多變地形結構、每層環境詞綴、地圖裝置詞條、菁英與小黃王、家園環境強化與逆向掉落規則",
   "allow_mid_run_home_visit": false,
   "protect_equipped_gear_on_death": true,
+  "map_device_max_active": 2,
+  "map_device_modifiers": [
+    {
+      "id": "blood_bounty",
+      "name_zh": "血戰懸賞",
+      "desc": "怪HP+25%、攻+15% → 掉落×1.30、經驗×1.25",
+      "color_hex": "#FF7A59",
+      "cost": {},
+      "effects": {
+        "enemy_hp_mult": 1.25,
+        "enemy_atk_mult": 1.15,
+        "drop_mult": 1.30,
+        "exp_mult": 1.25
+      }
+    },
+    {
+      "id": "elite_surge",
+      "name_zh": "菁英潮湧",
+      "desc": "菁英率+25%、額外+1菁英 → 掉裝+12%、稀有+25%",
+      "color_hex": "#58B9FF",
+      "cost": { "gold": 30, "stone_chunk": 4 },
+      "effects": {
+        "elite_chance_bonus": 0.25,
+        "extra_elites": 1,
+        "equip_drop_bonus": 0.12,
+        "rarity_bonus": 0.25
+      }
+    },
+    {
+      "id": "golden_hunt",
+      "name_zh": "金王獵場",
+      "desc": "必出小黃王(2F+雙王率+50%) → 星鑽+4、稀有+30%",
+      "color_hex": "#FFD64D",
+      "cost": { "gold": 50, "fire_shard": 1 },
+      "effects": {
+        "force_gold_boss": true,
+        "extra_gold_boss_chance": 0.50,
+        "gold_boss_gem_bonus": 4,
+        "rarity_bonus": 0.30
+      }
+    },
+    {
+      "id": "event_convergence",
+      "name_zh": "奇遇匯聚",
+      "desc": "額外+1事件房、+1寶箱 → 稀有度+15%",
+      "color_hex": "#C48CFF",
+      "cost": { "wood_log": 6, "stone_chunk": 4 },
+      "effects": {
+        "extra_events": 1,
+        "extra_chests": 1,
+        "rarity_bonus": 0.15
+      }
+    },
+    {
+      "id": "reverse_amplified",
+      "name_zh": "逆向增幅",
+      "desc": "怪防+18%、暴率增幅+25% → 材料／碎片×1.55",
+      "color_hex": "#5AE0A8",
+      "cost": { "water_shard": 1, "earth_shard": 1 },
+      "effects": {
+        "enemy_def_mult": 1.18,
+        "enemy_crit_inc_add": 0.25,
+        "drop_mult": 1.55
+      }
+    },
+    {
+      "id": "glass_cannon",
+      "name_zh": "極限破境",
+      "desc": "怪攻+25% → 勇者暴傷+35%、稀有+35%、經驗×1.35",
+      "color_hex": "#FF5E8A",
+      "cost": {},
+      "effects": {
+        "enemy_atk_mult": 1.25,
+        "hero_crit_mult_bonus": 0.35,
+        "rarity_bonus": 0.35,
+        "exp_mult": 1.35
+      }
+    }
+  ],
   "reverse_drop": {
     "mode": "strict_exclude_uniform",
     "supported_modes": ["strict_exclude_uniform", "weighted_other"],

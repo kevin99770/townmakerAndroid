@@ -186,7 +186,7 @@ func _run_all() -> void:
 	# 9. v0.7.0 / v0.8.0 多層秘境、地形主題輪替、藍光菁英／小黃王、掉落倍率與 IsoDPad
 	var dpad_scr: Script = load("res://scripts/ui/iso_dpad.gd")
 	_assert_true(dpad_scr != null, "IsoDPad 虛擬方向鍵腳本應可正確載入")
-	_assert_eq(int(data_db.realm_rules.get("schema_version", 0)), 3, "realm_rules.json schema_version 應升級為 3")
+	_assert_true(int(data_db.realm_rules.get("schema_version", 0)) >= 3, "realm_rules.json schema_version 應 >= 3")
 	_assert_eq((data_db.realm_rules.get("biomes", []) as Array).size(), 5, "應定義 5 個秘境地形主題")
 	_assert_eq((data_db.realm_rules.get("floor_affixes", []) as Array).size(), 5, "應定義 5 個秘境環境詞綴")
 
@@ -682,6 +682,127 @@ func _run_all() -> void:
 	_assert_true(bool(single_sv.get("ok", false)), "單件分解應可回收剩餘黃甲")
 	_assert_eq(int((single_sv["rewards"] as Dictionary).get("stone_chunk", 0)), 5, "分解 rare 應獲得 5 石材")
 	_assert_eq((game_state.player["inventory_equipment"] as Array).size(), 1, "單件分解後應只剩 1 件橘劍")
+
+	# 17. v1.4.0 戰鬥儲物共用格狀工具、地圖裝置詞條、秘境事件房生成與結算、舊存檔遷移
+	_assert_eq(int(data_db.realm_rules.get("schema_version", 0)), 4, "realm_rules.json schema_version 應升級為 4")
+	_assert_eq((data_db.get_all_realm_events() as Array).size(), 5, "realm_events.json 應定義 5 種奇遇事件房")
+	var eq_ui_scr := load("res://scripts/ui/equipment_grid_ui.gd") as GDScript
+	_assert_true(eq_ui_scr != null, "EquipmentGridUI 共用腳本應可載入")
+
+	var map_dev := load("res://scripts/core/realm_map_device.gd") as GDScript
+	_assert_eq((map_dev.get_modifiers(data_db.realm_rules) as Array).size(), 6, "應定義 6 種地圖裝置詞條")
+	var sanitized_mods: Array[String] = map_dev.sanitize_selected_ids(data_db.realm_rules, ["blood_bounty", "blood_bounty", "bogus_id", "golden_hunt", "event_convergence"])
+	_assert_eq(sanitized_mods.size(), 2, "地圖裝置詞條最多應限制為 2 項且去除重複與無效 ID")
+	_assert_eq(sanitized_mods[0], "blood_bounty", "sanitized 第 1 項應保留 blood_bounty")
+	_assert_eq(sanitized_mods[1], "golden_hunt", "sanitized 第 2 項應保留 golden_hunt")
+	var agg_cost: Dictionary = map_dev.aggregate_cost(data_db.realm_rules, sanitized_mods)
+	_assert_eq(int(agg_cost.get("gold", 0)), 50, "golden_hunt + blood_bounty 金幣消耗應為 50")
+	_assert_eq(int(agg_cost.get("fire_shard", 0)), 1, "golden_hunt 火碎消耗應為 1")
+	var agg_eff: Dictionary = map_dev.aggregate_effects(data_db.realm_rules, ["golden_hunt", "event_convergence"])
+	_assert_true(bool(agg_eff.get("force_gold_boss", false)), "golden_hunt 應啟用 force_gold_boss")
+	_assert_eq(int(agg_eff.get("extra_events", 0)), 1, "event_convergence 應增加 +1 事件房")
+	_assert_eq(int(agg_eff.get("gold_boss_gem_bonus", 0)), 4, "golden_hunt 應給予黃王額外 +4 星鑽")
+
+	# 驗證 RealmGenerator 套用地圖裝置詞條與事件房（不重疊起點／傳送門／怪物／寶箱）
+	var rg_v14: Variant = (load("res://scripts/core/realm_generator.gd") as GDScript).new(data_db.realm_rules, data_db.enemies_by_id, data_db.combat_balance)
+	var fl_base: Dictionary = rg_v14.generate_floor(7777, 1, {"wood": 10, "water": 10, "fire": 10, "earth": 10}, {}, data_db.get_all_realm_events(), data_db.realm_events_raw.get("spawn_rules", {}))
+	var fl_mod: Dictionary = rg_v14.generate_floor(7777, 1, {"wood": 10, "water": 10, "fire": 10, "earth": 10}, agg_eff, data_db.get_all_realm_events(), data_db.realm_events_raw.get("spawn_rules", {}))
+	_assert_true((fl_base.get("events", []) as Array).size() >= 1, "基礎秘境 1F 應生成至少 1 間事件房")
+	_assert_true((fl_mod.get("events", []) as Array).size() >= 2, "啟用 event_convergence 應生成至少 2 間事件房")
+	_assert_true(int(fl_mod.get("gold_boss_count", 0)) >= 1, "啟用 golden_hunt 後 1F 應必出至少 1 隻小黃王")
+	_assert_true(float(fl_mod.get("rarity_bonus", 0.0)) > float(fl_base.get("rarity_bonus", 0.0)) + 0.40, "地圖裝置詞條應顯著提升稀有度加成")
+	var used_ev_cells := {}
+	var st_c: Array = fl_mod["start_cell"]
+	var ex_c: Array = fl_mod["exit_cell"]
+	used_ev_cells["%d,%d" % [int(st_c[0]), int(st_c[1])]] = true
+	used_ev_cells["%d,%d" % [int(ex_c[0]), int(ex_c[1])]] = true
+	for e_v14: Variant in fl_mod["enemies"]:
+		var ec_v14: Array = (e_v14 as Dictionary)["cell"]
+		used_ev_cells["%d,%d" % [int(ec_v14[0]), int(ec_v14[1])]] = true
+	for ch_v14: Variant in fl_mod["chests"]:
+		var chc_v14: Array = (ch_v14 as Dictionary)["cell"]
+		used_ev_cells["%d,%d" % [int(chc_v14[0]), int(chc_v14[1])]] = true
+	for ev_v14: Variant in fl_mod["events"]:
+		var evc_v14: Array = (ev_v14 as Dictionary)["cell"]
+		var evk_v14 := "%d,%d" % [int(evc_v14[0]), int(evc_v14[1])]
+		_assert_true(not used_ev_cells.has(evk_v14), "事件房不可覆蓋起點、出口、怪物或寶箱: " + evk_v14)
+		used_ev_cells[evk_v14] = true
+
+	# 驗證事件房結算（單局增益、扣血保護不死、禁重複觸發、離開秘境即清空 run_buffs）
+	game_state.reset_new_game()
+	game_state.start_realm_run(999, ["blood_bounty", "golden_hunt"])
+	_assert_eq((game_state.realm.get("map_device_mods", []) as Array).size(), 2, "start_realm_run 應寫入 2 項地圖裝置詞條")
+	var ev_hero: Dictionary = game_state.build_player_combat_unit()
+	var ev_shrine := {"id": "ev_test_0", "event_id": "ancient_shrine", "resolved": false}
+	var ev_res1: Dictionary = game_state.resolve_realm_event_choice(ev_shrine, "bless", ev_hero, rr_rng)
+	_assert_true(bool(ev_res1.get("ok", false)) and bool(ev_shrine["resolved"]), "聖泉戰紋選擇後應成功並標記 resolved")
+	_assert_true(float((game_state.realm.get("run_buffs", {}) as Dictionary).get("damage_bonus_ratio", 0.0)) > 0.11, "run_buffs 應寫入總傷害 +12%")
+	var ev_res_dup: Dictionary = game_state.resolve_realm_event_choice(ev_shrine, "heal", ev_hero, rr_rng)
+	_assert_true(not bool(ev_res_dup.get("ok", true)), "已解決事件房不可重複觸發")
+
+	var ev_altar := {"id": "ev_test_1", "event_id": "cursed_altar", "resolved": false}
+	ev_hero["hp"] = 5
+	var ev_res_alt: Dictionary = game_state.resolve_realm_event_choice(ev_altar, "blood_gear", ev_hero, rr_rng)
+	_assert_true(bool(ev_res_alt.get("ok", false)), "血契祭壇低血量應仍可選擇並保底 1 HP")
+	_assert_true(int(ev_hero["hp"]) >= 1, "獻祭 HP 絕不可使勇者死亡")
+	_assert_eq(((game_state.realm["pending_loot"] as Dictionary)["equipment"] as Array).size(), 1, "血契祭壇應給予 1 件待結算稀有以上裝備")
+
+	var ev_conduit := {"id": "ev_test_2", "event_id": "element_conduit", "resolved": false}
+	var prev_sh: int = int(ev_hero.get("shield", 0))
+	var ev_res_cd: Dictionary = game_state.resolve_realm_event_choice(ev_conduit, "absorb_defense", ev_hero, rr_rng)
+	_assert_true(bool(ev_res_cd.get("ok", false)) and int(ev_hero.get("shield", 0)) >= prev_sh + 25, "元素導脈壁壘應立即給予護盾 +25")
+
+	game_state.settle_realm_exit("clear")
+	_assert_true((game_state.realm.get("run_buffs", {}) as Dictionary).is_empty(), "結算離開秘境後 run_buffs 應清空")
+	_assert_true((game_state.realm.get("map_device_mods", []) as Array).is_empty(), "結算離開秘境後 map_device_mods 應清空")
+
+	# 黃王星鑽加碼與舊存檔遷移
+	var g_base: int = game_state.award_realm_gold_boss_gems(1, 0)
+	var g_plus: int = game_state.award_realm_gold_boss_gems(1, 4)
+	_assert_eq(g_plus - g_base, 4, "golden_hunt 應額外給予小黃王 +4 星鑽")
+	game_state.from_save_dict({"schema_version": 1, "active_scene": "homeland", "player": {}, "homeland": {}, "tower": {}, "realm": {"active": false}})
+	_assert_true(game_state.realm.has("map_device_mods") and game_state.realm.has("run_buffs"), "舊存檔遷移後應補齊 realm.map_device_mods 與 run_buffs")
+
+	# 18. v1.5.0 PoE 式 T1～T5 詞綴階級區間與高層解鎖驗證
+	_assert_eq(int(data_db.affixes_data.get("schema_version", 0)), 3, "affixes.json schema_version 應升級為 3")
+	_assert_eq((data_db.affixes_data.get("affix_tiers", []) as Array).size(), 5, "affix_tiers 應定義 T1～T5 共 5 個階級")
+	var t_rng := RandomNumberGenerator.new()
+	t_rng.seed = 20261228
+	var lg_t: Variant = (load("res://scripts/core/loot_generator.gd") as GDScript).new(data_db.affixes_data)
+	var seen_low_tiers := {}
+	var seen_high_tiers := {}
+	for _i in range(40):
+		var eq_lo: Dictionary = lg_t.generate_equipment("element_blade", 0.0, t_rng, "rare", 1)
+		for af_lv: Variant in eq_lo["affixes"]:
+			var af_ld: Dictionary = af_lv
+			var tr_lo: int = int(af_ld.get("tier", 0))
+			seen_low_tiers[tr_lo] = true
+			_assert_true(tr_lo in [4, 5], "Lv.1 裝備僅應骰出 T4 或 T5 詞綴 (actual=%d)" % tr_lo)
+			if bool(af_ld.get("is_ratio", false)):
+				_assert_true(float(af_ld["value"]) >= float(af_ld["tier_min"]) - 0.001 and float(af_ld["value"]) <= float(af_ld["tier_max"]) + 0.001, "比率詞綴應落在 [tier_min, tier_max] 範圍內")
+			else:
+				_assert_true(int(af_ld["value"]) >= int(af_ld["tier_min"]) and int(af_ld["value"]) <= int(af_ld["tier_max"]), "數值詞綴應落在 [tier_min, tier_max] 範圍內")
+		var eq_hi: Dictionary = lg_t.generate_equipment("element_blade", 0.0, t_rng, "rare", 14)
+		for af_hv: Variant in eq_hi["affixes"]:
+			var af_hd: Dictionary = af_hv
+			var tr_hi: int = int(af_hd.get("tier", 0))
+			seen_high_tiers[tr_hi] = true
+			_assert_true(tr_hi >= 1 and tr_hi <= 5, "Lv.14 裝備詞綴階級應介於 T1～T5")
+	_assert_true(seen_high_tiers.has(1) or seen_high_tiers.has(2), "Lv.14 裝備應能解鎖並骰出高階 T1/T2 詞綴")
+	_assert_true(not seen_low_tiers.has(1) and not seen_low_tiers.has(2) and not seen_low_tiers.has(3), "Lv.1 裝備絕不可骰出 T1～T3")
+
+	# 驗證鎖詞綴洗鍊保留原階級與範圍，且傳說裝備帶對應階級
+	var sample_hi: Dictionary = lg_t.generate_equipment("element_blade", 0.0, t_rng, "rare", 12)
+	var kept_t_af: Dictionary = (sample_hi["affixes"][0] as Dictionary).duplicate(true)
+	var rerolled_hi: Dictionary = lg_t.reroll_equipment(sample_hi, t_rng, 0)
+	_assert_eq(int(rerolled_hi["affixes"][0].get("tier", 0)), int(kept_t_af.get("tier", -1)), "鎖定洗鍊應保留原詞綴 T 階級")
+	_assert_eq(str(rerolled_hi["affixes"][0].get("tier_label", "")), str(kept_t_af.get("tier_label", "")), "鎖定洗鍊應保留原詞綴階級標籤")
+	var u_hi: Dictionary = lg_t.generate_equipment("", 0.0, t_rng, "unique", 12)
+	_assert_eq(int((u_hi["affixes"][0] as Dictionary).get("tier", 0)), 1, "Lv.12 傳說裝備固定詞綴應標記為 T1")
+	var eq_ui_v15 := load("res://scripts/ui/equipment_grid_ui.gd") as GDScript
+	_assert_true(eq_ui_v15.format_affix_entry({"name_zh": "鋒利", "value": 15, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 13, "tier_max": 17}).contains("[T1]"), "詳情格式化應包含 [T1] 徽章")
+	_assert_true(eq_ui_v15.format_affix_entry({"name_zh": "鋒利", "value": 15, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 13, "tier_max": 17}).contains("13～17"), "詳情格式化應顯示數值範圍 13～17")
+	_assert_eq(eq_ui_v15.format_affix_entry({"name_zh": "鋒利", "value": 4, "is_ratio": false}), "鋒利 +4", "舊存檔無 tier 欄位詞綴應向下相容顯示")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

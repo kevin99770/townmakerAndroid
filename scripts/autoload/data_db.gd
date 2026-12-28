@@ -24,6 +24,7 @@ var sets_raw: Dictionary = {}
 var expeditions_raw: Dictionary = {}
 var gacha_data: Dictionary = {}
 var cosmetics_data: Dictionary = {}
+var realm_events_raw: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -37,6 +38,7 @@ var residents_by_id: Dictionary = {}
 var sets_by_id: Dictionary = {}
 var expeditions_by_id: Dictionary = {}
 var cosmetics_by_id: Dictionary = {}
+var realm_events_by_id: Dictionary = {}
 var tower_floors_by_number: Dictionary = {}
 
 
@@ -64,6 +66,7 @@ func load_all() -> bool:
 	expeditions_raw = _load_json("expeditions.json")
 	gacha_data = _load_json("gacha.json")
 	cosmetics_data = _load_json("cosmetics.json")
+	realm_events_raw = _load_json("realm_events.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
@@ -77,6 +80,7 @@ func load_all() -> bool:
 	sets_by_id = _index_array(sets_raw.get("sets", []))
 	expeditions_by_id = _index_array(expeditions_raw.get("expeditions", []))
 	cosmetics_by_id = _index_array(cosmetics_data.get("items", []))
+	realm_events_by_id = _index_array(realm_events_raw.get("events", []))
 	tower_floors_by_number = _load_tower_floors()
 
 	is_loaded = load_errors.is_empty()
@@ -186,6 +190,14 @@ func get_cosmetics_by_category(category: String) -> Array[Dictionary]:
 
 func get_cosmetic_rewards() -> Dictionary:
 	return cosmetics_data.get("rewards", {})
+
+
+func get_realm_event(event_id: String) -> Dictionary:
+	return realm_events_by_id.get(event_id, {})
+
+
+func get_all_realm_events() -> Array:
+	return realm_events_raw.get("events", [])
 
 
 func get_skill_upgrade_config() -> Dictionary:

@@ -59,6 +59,8 @@
 - [x] ✅ 完成 v1.2.0 免費可肝「星鑽」與純視覺外觀工坊：新增 `data/cosmetics.json`、`CosmeticVFX`、勇者光環／移動星屑拖尾（主塔＋秘境）、家園 4 種天色主題、拉霸攤 3 款造型、繁榮度里程碑與 Boss／小黃王／頭獎星鑽來源（零 Pay-to-Win；全 6 套無頭測試共 1,071 項檢查通過）
 - [x] ✅ 完成 v1.2.1 Android 閃退熱修復：修復 Godot `4.8.stable` OpenSL + `AudioStreamWAV.LOOP_FORWARD`（`loop_end = total`）在 Android 16 觸發 `AudioStreamPlaybackWAV::decode_samples` 越界讀取閃退（對齊上游 Issue `#126555`）；改用 `LOOP_DISABLED`＋`finished` 訊號主執行緒安全循環、32 樣本靜音保護尾段、淡入淡出及背景暫停恢復
 - [x] ✅ 完成 v1.3.0 鐵匠鋪升級與格狀裝備重構：三子分頁（裝備背包／鍛造裝備／符文鑲嵌）、穿戴 4 格與 5 欄格狀背包（點擊後右側顯示完整數值與差值）、分類篩選、單件與批次分解（普通／藍白，二次確認防誤刪）、鎖定 1 條詞綴洗鍊（`data/recipes.json` + `LootGenerator`；全 6 套無頭測試共 1,127 項檢查通過）
+- [x] ✅ 完成 v1.4.0 戰鬥儲物格狀檢視、地圖裝置詞條與秘境事件房：抽離共用 `EquipmentGridUI` 統一主塔／秘境儲物空間為方格＋右側詳情卡；新增 `RealmMapDevice` 與 6 種可選地圖裝置詞條（最多啟用 2 項）；新增 `data/realm_events.json` 5 種程序事件房（`run_buffs` 單局有效；全 6 套無頭測試共 1,157 項檢查通過）
+- [x] ✅ 完成 v1.5.0 PoE 式 `T1～T5` 詞綴階級區間與儲物空間閉包洩漏修復：`data/affixes.json`（`schema_version: 3`）新增 `affix_tiers`、`LootGenerator` 依 `item_level` 解鎖階級與區間、`EquipmentGridUI`/鐵匠鋪顯示 `[T1]～[T5]` 徽章與 `(min～max)` 範圍；修復 `CombatStorageModal`/`RealmStorageModal` `render_ref` 循環參照（`--verbose` 零洩漏）；彙整 [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)（全 6 套無頭測試共 1,600 項檢查通過）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---
@@ -77,6 +79,8 @@
 
 ## 待決定事項（Open Questions 彙整）
 
+> 詳細背景、選項與討論紀錄已獨立彙整至 **[OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)**。
+
 | 編號 | 議題 | 結論／狀態 | 影響文件 | 狀態 |
 | :--- | :--- | :--- | :--- | :--- |
 | Q1 | 屬性清單 | **木／水／火／土 ＋ 物理（無屬性）**（未來可擴充光／暗） | `COMBAT_MECHANICS.md` | ✅ 已定案 |
@@ -85,4 +89,6 @@
 | Q4 | 逆向掉落具體分布與保底 | **嚴格排除自身屬性**＋剩餘 3 元素平均隨機＋**基礎中立材料固定掉落** | `HOMELAND_AND_REALM.md` | ✅ 已定案 |
 | Q5 | 隨時回家園與秘境撤退界線 | **主塔非戰鬥**隨時免費回家保留進度；**秘境踏入後**不可暫存回家，僅靠出口／撤退／死亡結算 | `HOMELAND_AND_REALM.md` | ✅ 已定案 |
 | Q6 | 回合內「換裝」與「用道具」規則 | **戰鬥中禁換裝**（非戰鬥可換）；**用道具耗 1 回合** | `COMBAT_MECHANICS.md` | ✅ 已定案 |
-| Q7 | 技能與類 PoE 天賦樹的具體結構與數值 | 保留資料驅動骨架，試玩原型後反覆打磨 | `HOMELAND_AND_REALM.md` | ⏳ 待試玩後調整 |
+| Q7 | 技能與類 PoE 天賦樹的具體結構與數值 | 保留資料驅動骨架，試玩原型後反覆打磨 | `OPEN_QUESTIONS.md` | ⏳ 待試玩後調整 |
+| Q8 | 裝備調整卡片系統（低機率掉落） | 提案：鎖定詞綴重洗卡（無卡只能全洗）、數值重骰／升階卡；需與現有 `v1.3.0` 付費鎖洗鍊整合方式一併決定 | `OPEN_QUESTIONS.md` | ⏳ 待後續討論 |
+| Q9 | PoE 式詞綴階級（`T1～T5`） | **`v1.5.0` 已初版實作**（`affixes.json` v3、`[T1]～[T5]` 區間與層數解鎖權重）；門檻與角標待試玩微調 | `OPEN_QUESTIONS.md` / `data/affixes.json` | ✅ 已初版實作 |
