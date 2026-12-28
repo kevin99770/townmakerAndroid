@@ -1218,6 +1218,31 @@ func _run_all() -> void:
 	_assert_true(not game_state.is_tower_nightmare(), "舊存檔未解鎖惡夢時即使 difficulty 異常也應安全降回 normal")
 	_assert_true(game_state.tower.has("nightmare_floor_deltas") and game_state.tower.has("nightmare_unlocked_max_floor"), "舊存檔遷移後應補齊惡夢主塔欄位")
 
+	# ── 24. v1.11.0 家園 90° 四向視角旋轉座標可逆性與建築水平鏡像翻轉持久化 ──
+	var gs16 := Vector2i(16, 16)
+	for rot_i in range(4):
+		for sample_c: Vector2i in [Vector2i(0, 0), Vector2i(15, 0), Vector2i(0, 15), Vector2i(15, 15), Vector2i(3, 11), Vector2i(-1, 5), Vector2i(16, 8)]:
+			var vc: Vector2i = IsoGrid.rotate_grid_cell(sample_c, gs16, rot_i)
+			var back_c: Vector2i = IsoGrid.unrotate_grid_cell(vc, gs16, rot_i)
+			_assert_eq(back_c, sample_c, "家園旋轉 %d° 座標往返轉換應嚴格可逆" % (rot_i * 90))
+	_assert_eq(IsoGrid.rotate_grid_cell(Vector2i(0, 0), gs16, 1), Vector2i(15, 0), "90° 旋轉後 (0,0) 應轉至 (15,0)")
+	_assert_eq(IsoGrid.rotate_grid_cell(Vector2i(0, 0), gs16, 2), Vector2i(15, 15), "180° 旋轉後 (0,0) 應轉至 (15,15)")
+	_assert_eq(IsoGrid.rotate_grid_cell(Vector2i(0, 0), gs16, 3), Vector2i(0, 15), "270° 旋轉後 (0,0) 應轉至 (0,15)")
+
+	game_state.reset_new_game()
+	_assert_true(game_state.place_homeland_object("forge", Vector2i(4, 4), false), "應可放置鐵匠鋪並初始化 flip_h=false")
+	var flip1: Dictionary = game_state.toggle_homeland_object_flip_at(Vector2i(5, 5))
+	_assert_true(bool(flip1.get("ok", false)) and bool(flip1.get("flip_h", false)), "點擊 2×2 建築任意佔格應可翻轉朝向為 true")
+	var saved_flip: Dictionary = game_state.to_save_dict()
+	game_state.reset_new_game()
+	game_state.from_save_dict(saved_flip)
+	var loaded_forge: Dictionary = game_state.get_homeland_object_at(Vector2i(4, 4))
+	_assert_true(bool(loaded_forge.get("flip_h", false)), "建築 flip_h 朝向應正確寫入並還原自存檔")
+	var flip2: Dictionary = game_state.toggle_homeland_object_flip_at(Vector2i(4, 4))
+	_assert_true(bool(flip2.get("ok", false)) and not bool(flip2.get("flip_h", true)), "再次翻轉建築應切回 flip_h=false")
+	var flip_empty: Dictionary = game_state.toggle_homeland_object_flip_at(Vector2i(14, 14))
+	_assert_true(not bool(flip_empty.get("ok", true)), "空地呼叫翻轉應回傳 ok=false")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

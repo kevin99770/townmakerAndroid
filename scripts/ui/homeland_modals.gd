@@ -14,7 +14,7 @@ const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 
-const APP_VERSION_TEXT := "v1.10.0-test"
+const APP_VERSION_TEXT := "v1.11.0-test"
 
 signal message_emitted(text: String)
 

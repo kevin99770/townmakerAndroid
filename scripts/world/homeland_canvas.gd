@@ -8,6 +8,7 @@ signal tile_clicked(cell: Vector2i)
 signal road_painted(cell: Vector2i)
 signal building_moved(instance_id: String, new_cell: Vector2i)
 signal zoom_changed(new_zoom: float)
+signal rotation_changed(new_rotation: int)
 
 const TILE_W: float = 96.0
 const TILE_H: float = 48.0
@@ -22,6 +23,9 @@ var hover_cell := Vector2i(-1, -1)
 var selected_building_id: String = "env_fire_crystal"
 var build_mode: bool = false
 var remove_mode: bool = false
+var flip_mode: bool = false
+var xray_mode: bool = false
+var view_rotation: int = 0 # 0=0°, 1=90°, 2=180°, 3=270°
 var road_mode: String = "" # "", "paint", "erase"
 var _last_painted_cell := Vector2i(-1, -1)
 
@@ -51,7 +55,7 @@ var _anim_time: float = 0.0
 var _redraw_accum: float = 0.0
 var _motes: Array[Dictionary] = []
 
-# 每幀零配置渲染快取（於 state_changed 時重建）
+# 每幀零配置渲染快取（於 state_changed / 視角旋轉時重建）
 var _c_path_mask: PackedByteArray = PackedByteArray()
 var _c_draw_list: Array[Dictionary] = []
 var _c_road_points: PackedVector2Array = PackedVector2Array()
@@ -63,6 +67,18 @@ var _c_theme_style: String = "morning"
 var _c_slot_pal: Dictionary = {}
 var _pill_style: StyleBoxFlat
 var _bubble_style: StyleBoxFlat
+
+
+static func logical_to_view_vec(cell: Vector2, p_grid_size: Vector2i, rot: int) -> Vector2:
+	return IsoGridRef.rotate_grid_vec(cell, p_grid_size, rot)
+
+
+static func logical_to_view_cell(cell: Vector2i, p_grid_size: Vector2i, rot: int) -> Vector2i:
+	return IsoGridRef.rotate_grid_cell(cell, p_grid_size, rot)
+
+
+static func view_to_logical_cell(vcell: Vector2i, p_grid_size: Vector2i, rot: int) -> Vector2i:
+	return IsoGridRef.unrotate_grid_cell(vcell, p_grid_size, rot)
 
 
 func _ready() -> void:
@@ -191,14 +207,19 @@ func _rebuild_render_cache() -> void:
 			if rx >= 0 and rx < gw and ry >= 0 and ry < gh:
 				_c_path_mask[ry * gw + rx] = 1
 
-	# 預先合併外圍樹與已放置建築並排序，同時快取貼圖／色盤／標籤
+	# 預先合併外圍樹與已放置建築並依目前旋轉視角排序（旋轉 0°/90°/180°/270° 遮擋順序完全正確）
 	_c_draw_list.clear()
 	for tree: Dictionary in _border_tree_cache:
+		var v_tree: Vector2i = logical_to_view_cell(Vector2i(int(tree["x"]), int(tree["y"])), grid_size, view_rotation)
 		_c_draw_list.append({
 			"kind": "border_tree",
-			"depth": int(tree["depth"]),
+			"depth": v_tree.x + v_tree.y,
+			"vx": v_tree.x,
+			"vy": v_tree.y,
+			"is_front_border": (v_tree.x >= gw or v_tree.y >= gh),
 			"data": tree
 		})
+	var rot_odd: bool = (posmod(view_rotation, 2) == 1)
 	for obj_var: Variant in GameState.homeland.get("placed_objects", []):
 		if typeof(obj_var) != TYPE_DICTIONARY:
 			continue
@@ -228,15 +249,28 @@ func _rebuild_render_cache() -> void:
 				glow_col = Color(1.0, 0.58, 0.28)
 			"env_earth_pillar":
 				glow_col = Color(0.95, 0.78, 0.42)
-		var front_depth: int = cx + fw_i - 1 + cy + fh_i - 1
+		var corners: Array[Vector2i] = [
+			Vector2i(cx, cy),
+			Vector2i(cx + fw_i - 1, cy),
+			Vector2i(cx, cy + fh_i - 1),
+			Vector2i(cx + fw_i - 1, cy + fh_i - 1)
+		]
+		var front_depth: int = -9999
+		for co: Vector2i in corners:
+			var vc: Vector2i = logical_to_view_cell(co, grid_size, view_rotation)
+			front_depth = max(front_depth, vc.x + vc.y)
+		var logical_center := Vector2(float(cx) + (fw - 1.0) * 0.5, float(cy) + (fh - 1.0) * 0.5)
+		var view_center: Vector2 = logical_to_view_vec(logical_center, grid_size, view_rotation)
+		var eff_flip: bool = bool(obj.get("flip_h", false)) != rot_odd
 		_c_draw_list.append({
 			"kind": "building",
 			"depth": front_depth,
 			"bid": bid,
 			"cx": float(cx),
 			"cy": float(cy),
-			"center_cell": Vector2(float(cx) + (fw - 1.0) * 0.5, float(cy) + (fh - 1.0) * 0.5),
+			"center_cell": view_center,
 			"span": maxf(fw, fh),
+			"flip_h": eff_flip,
 			"is_decor": b_cat == "decor",
 			"is_func": b_cat == "functional",
 			"is_env": b_cat == "environment",
@@ -280,9 +314,29 @@ func zoom_by(factor: float, pivot: Vector2 = Vector2(-1, -1)) -> void:
 	queue_redraw()
 
 
+func rotate_view(step: int) -> int:
+	_cancel_building_drag()
+	view_rotation = posmod(view_rotation + step, 4)
+	_rebuild_render_cache()
+	rotation_changed.emit(view_rotation)
+	queue_redraw()
+	return view_rotation
+
+
+func set_xray_mode(enabled: bool) -> void:
+	if xray_mode == enabled:
+		return
+	xray_mode = enabled
+	queue_redraw()
+
+
 func reset_view() -> void:
 	zoom = 0.92
 	pan_offset = Vector2.ZERO
+	if view_rotation != 0:
+		view_rotation = 0
+		_rebuild_render_cache()
+		rotation_changed.emit(view_rotation)
 	zoom_changed.emit(zoom)
 	queue_redraw()
 
@@ -308,7 +362,8 @@ func _clamp_pan() -> void:
 
 
 func _screen_to_cell(screen_pos: Vector2) -> Vector2i:
-	return IsoGridRef.world_to_cell(screen_pos, _get_origin(), TILE_W * zoom, TILE_H * zoom)
+	var vcell: Vector2i = IsoGridRef.world_to_cell(screen_pos, _get_origin(), TILE_W * zoom, TILE_H * zoom)
+	return view_to_logical_cell(vcell, grid_size, view_rotation)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -327,7 +382,7 @@ func _gui_input(event: InputEvent) -> void:
 				_last_painted_cell = Vector2i(-1, -1)
 				if build_mode and not road_mode.is_empty():
 					_try_paint_road(event.position)
-				elif build_mode and not remove_mode:
+				elif build_mode and not remove_mode and not flip_mode:
 					_try_begin_building_drag(event.position)
 			elif _active_touches.size() == 2:
 				_cancel_building_drag()
@@ -413,7 +468,7 @@ func _gui_input(event: InputEvent) -> void:
 				_last_painted_cell = Vector2i(-1, -1)
 				if build_mode and not road_mode.is_empty():
 					_try_paint_road(event.position)
-				elif build_mode and not remove_mode:
+				elif build_mode and not remove_mode and not flip_mode:
 					_try_begin_building_drag(event.position)
 			else:
 				var was_tap: bool = _mouse_down and not _mouse_dragged
@@ -551,11 +606,12 @@ func _draw() -> void:
 	var cull_x: float = tw * 1.4
 	var cull_y: float = th * 2.2
 
-	# 1. 外圈森林底座草皮（含視口裁切）
+	# 1. 外圈森林底座草皮（含視角旋轉與視口裁切）
 	for entry: Dictionary in _border_tree_cache:
 		var bx: int = int(entry["x"])
 		var by: int = int(entry["y"])
-		var bpos: Vector2 = IsoGridRef.cell_to_world(Vector2i(bx, by), origin, tw, th)
+		var b_vc: Vector2i = logical_to_view_cell(Vector2i(bx, by), grid_size, view_rotation)
+		var bpos: Vector2 = IsoGridRef.cell_to_world(b_vc, origin, tw, th)
 		if bpos.x < -cull_x or bpos.x > vp_w + cull_x or bpos.y < -cull_y or bpos.y > vp_h + cull_y:
 			continue
 		if grass_tex != null:
@@ -563,12 +619,13 @@ func _draw() -> void:
 		else:
 			IsoGridRef.draw_diamond(self, bpos, Color(0.40, 0.56, 0.34), Color(0.28, 0.40, 0.24, 0.35), tw, th)
 
-	# 2. 中央 16×16 可建造區地板（O(1) 查表＋視口裁切）
+	# 2. 中央 16×16 可建造區地板（O(1) 查表＋視角旋轉＋視口裁切）
 	for y in range(gh):
 		var row_off: int = y * gw
 		for x in range(gw):
 			var c := Vector2i(x, y)
-			var pos: Vector2 = IsoGridRef.cell_to_world(c, origin, tw, th)
+			var vc: Vector2i = logical_to_view_cell(c, grid_size, view_rotation)
+			var pos: Vector2 = IsoGridRef.cell_to_world(vc, origin, tw, th)
 			if pos.x < -cull_x or pos.x > vp_w + cull_x or pos.y < -cull_y or pos.y > vp_h + cull_y:
 				continue
 			var even: bool = ((x + y) & 1) == 0
@@ -578,14 +635,19 @@ func _draw() -> void:
 			if active_tex != null:
 				var tile_tint: Color = Color(1.02, 1.01, 0.98) if even else Color(0.96, 0.98, 0.94)
 				if build_mode and c == hover_cell:
-					tile_tint = Color(1.06, 0.86, 0.66) if (remove_mode or road_mode == "erase") else Color(1.08, 1.12, 0.88)
+					if flip_mode:
+						tile_tint = Color(0.76, 1.04, 1.12)
+					elif remove_mode or road_mode == "erase":
+						tile_tint = Color(1.06, 0.86, 0.66)
+					else:
+						tile_tint = Color(1.08, 1.12, 0.88)
 				SpriteLibraryRef.draw_diamond_tile(self, active_tex, pos, tw, th, tile_tint)
 			else:
 				var fill: Color = Color(0.84, 0.76, 0.60) if has_paving else (Color(0.60, 0.78, 0.46) if even else Color(0.55, 0.73, 0.42))
 				IsoGridRef.draw_diamond(self, pos, fill, Color(0.32, 0.45, 0.25, 0.45), tw, th)
 
-			if build_mode:
-				IsoGridRef.draw_diamond(self, pos, Color(0, 0, 0, 0), Color(1.0, 0.98, 0.85, 0.22), tw, th)
+			if build_mode or xray_mode:
+				IsoGridRef.draw_diamond(self, pos, Color(0, 0, 0, 0), Color(1.0, 0.98, 0.85, 0.28 if xray_mode else 0.22), tw, th)
 			elif not has_paving:
 				# 空草地綴飾柔和野花與草叢（改用輕量矩形與線段降低頂點數）
 				var dhash: int = absi((x * 374761393) ^ (y * 668265263))
@@ -616,13 +678,18 @@ func _draw() -> void:
 			for dx in range(int(d_fp[0])):
 				var tc := Vector2i(_drag_target_cell.x + dx, _drag_target_cell.y + dy)
 				if IsoGridRef.is_in_bounds(tc, grid_size):
-					IsoGridRef.draw_diamond(self, IsoGridRef.cell_to_world(tc, origin, tw, th), m_fill, m_edge, tw, th)
+					var t_vc: Vector2i = logical_to_view_cell(tc, grid_size, view_rotation)
+					IsoGridRef.draw_diamond(self, IsoGridRef.cell_to_world(t_vc, origin, tw, th), m_fill, m_edge, tw, th)
 	elif build_mode and hover_cell != Vector2i(-1, -1):
+		var h_vc: Vector2i = logical_to_view_cell(hover_cell, grid_size, view_rotation)
 		if road_mode == "paint":
-			var ppos: Vector2 = IsoGridRef.cell_to_world(hover_cell, origin, tw, th)
+			var ppos: Vector2 = IsoGridRef.cell_to_world(h_vc, origin, tw, th)
 			IsoGridRef.draw_diamond(self, ppos, Color(0.95, 0.84, 0.50, 0.35), Color(1.0, 0.94, 0.72, 0.95), tw, th)
+		elif flip_mode:
+			var fpos: Vector2 = IsoGridRef.cell_to_world(h_vc, origin, tw, th)
+			IsoGridRef.draw_diamond(self, fpos, Color(0.36, 0.86, 1.0, 0.34), Color(0.74, 0.96, 1.0, 0.96), tw, th)
 		elif road_mode == "erase" or remove_mode:
-			var rpos: Vector2 = IsoGridRef.cell_to_world(hover_cell, origin, tw, th)
+			var rpos: Vector2 = IsoGridRef.cell_to_world(h_vc, origin, tw, th)
 			IsoGridRef.draw_diamond(self, rpos, Color(0.98, 0.36, 0.30, 0.35), Color(1.0, 0.72, 0.65, 0.92), tw, th)
 		else:
 			var b_def: Dictionary = DataDB.get_building(selected_building_id)
@@ -634,23 +701,33 @@ func _draw() -> void:
 				for dx in range(int(fp[0])):
 					var tc := Vector2i(hover_cell.x + dx, hover_cell.y + dy)
 					if IsoGridRef.is_in_bounds(tc, grid_size):
-						IsoGridRef.draw_diamond(self, IsoGridRef.cell_to_world(tc, origin, tw, th), fill_col, edge_col, tw, th)
+						var t_vc2: Vector2i = logical_to_view_cell(tc, grid_size, view_rotation)
+						IsoGridRef.draw_diamond(self, IsoGridRef.cell_to_world(t_vc2, origin, tw, th), fill_col, edge_col, tw, th)
 
-	# 3. 使用已預排好深度的外圈樹木與中央建築快取陣列（零排序、零查表、含視口裁切）
+	# 3. 使用已依視角預排好深度的外圈樹木與中央建築快取陣列（支援翻轉朝向與透視半透明）
 	var obj_cull_x: float = tw * 2.4
 	var obj_cull_y: float = th * 4.2
 	var font_sz: int = clampi(int(round(17.0 * sqrt(zoom))), 13, 24)
+	var bldg_alpha: float = 0.34 if xray_mode else 1.0
 	for item: Dictionary in _c_draw_list:
 		if str(item["kind"]) == "border_tree":
 			var tr: Dictionary = item["data"]
-			var tpos: Vector2 = IsoGridRef.cell_to_world(Vector2i(int(tr["x"]), int(tr["y"])), origin, tw, th)
+			var tpos: Vector2 = IsoGridRef.cell_to_world(Vector2i(int(item["vx"]), int(item["vy"])), origin, tw, th)
 			if tpos.x < -obj_cull_x or tpos.x > vp_w + obj_cull_x or tpos.y < -obj_cull_y or tpos.y > vp_h + obj_cull_y:
 				continue
 			var t_scale: float = float(tr["scale"])
+			var tree_alpha: float = 1.0
+			if bool(item.get("is_front_border", false)):
+				if xray_mode:
+					tree_alpha = 0.22
+				elif build_mode:
+					tree_alpha = 0.48
+			var t_col: Color = tr["tint"] as Color
+			t_col.a *= tree_alpha
 			if tree_tex != null:
-				SpriteLibraryRef.draw_bottom_aligned(self, tree_tex, tpos + Vector2(0.0, th * 0.42), tw * 1.18 * t_scale, tr["tint"] as Color, 0.06)
+				SpriteLibraryRef.draw_bottom_aligned(self, tree_tex, tpos + Vector2(0.0, th * 0.42), tw * 1.18 * t_scale, t_col, 0.06)
 			else:
-				IsoGridRef.draw_iso_box(self, tpos, tw * 0.55, th * 0.55, 36.0 * zoom, Color(0.32, 0.62, 0.34), Color(0.24, 0.48, 0.26), Color(0.18, 0.38, 0.20))
+				IsoGridRef.draw_iso_box(self, tpos, tw * 0.55, th * 0.55, 36.0 * zoom, Color(0.32, 0.62, 0.34, tree_alpha), Color(0.24, 0.48, 0.26, tree_alpha), Color(0.18, 0.38, 0.20, tree_alpha))
 		else:
 			var center_cell: Vector2 = item["center_cell"]
 			var center_pos := Vector2(
@@ -660,28 +737,38 @@ func _draw() -> void:
 			if center_pos.x < -obj_cull_x or center_pos.x > vp_w + obj_cull_x or center_pos.y < -obj_cull_y or center_pos.y > vp_h + obj_cull_y:
 				continue
 			var bid: String = str(item["bid"])
+			var eff_flip: bool = bool(item.get("flip_h", false))
 			if bool(item["is_decor"]):
-				_draw_decor_object(bid, center_pos, tw, th, float(item["cx"]) + float(item["cy"]))
+				_draw_decor_object(bid, center_pos, tw, th, float(item["cx"]) + float(item["cy"]), eff_flip, bldg_alpha)
 				continue
 			var footprint_span: float = float(item["span"])
 			if bool(item["is_env"]):
 				var pulse: float = 0.5 + 0.5 * sin(_anim_time * 2.2 + float(item["cx"]) * 1.1 + float(item["cy"]) * 0.7)
 				var glow_col: Color = item["glow_col"]
-				draw_circle(center_pos + Vector2(0.0, -18.0 * zoom), (28.0 + 10.0 * pulse) * zoom, Color(glow_col.r, glow_col.g, glow_col.b, 0.14 + 0.08 * pulse))
+				draw_circle(center_pos + Vector2(0.0, -18.0 * zoom), (28.0 + 10.0 * pulse) * zoom, Color(glow_col.r, glow_col.g, glow_col.b, (0.14 + 0.08 * pulse) * bldg_alpha))
 			if bid == "lucky_stall":
-				_draw_lucky_stall(center_pos, tw, th)
+				_draw_lucky_stall(center_pos, tw, th, eff_flip, bldg_alpha)
 			elif item["tex"] != null:
 				var anchor_pos: Vector2 = center_pos + Vector2(0.0, th * 0.5 * footprint_span)
 				var target_w: float = tw * (1.06 if footprint_span <= 1.0 else footprint_span * 1.05)
-				SpriteLibraryRef.draw_bottom_aligned(self, item["tex"] as Texture2D, anchor_pos, target_w, item["b_tint"] as Color, 0.04)
+				var b_col: Color = item["b_tint"] as Color
+				b_col.a *= bldg_alpha
+				SpriteLibraryRef.draw_bottom_aligned(self, item["tex"] as Texture2D, anchor_pos, target_w, b_col, 0.04, eff_flip)
 			else:
 				var colors: Dictionary = item["palette"]
-				IsoGridRef.draw_iso_box(self, center_pos, tw * 0.9 * footprint_span, th * 0.9 * footprint_span, 50.0 * zoom, colors["top"], colors["left"], colors["right"])
+				var ct: Color = colors["top"]
+				var cl: Color = colors["left"]
+				var cr: Color = colors["right"]
+				ct.a *= bldg_alpha
+				cl.a *= bldg_alpha
+				cr.a *= bldg_alpha
+				IsoGridRef.draw_iso_box(self, center_pos, tw * 0.9 * footprint_span, th * 0.9 * footprint_span, 50.0 * zoom, ct, cl, cr)
 
-			if bool(item["has_smoke"]):
-				_draw_chimney_smoke(center_pos + Vector2(18.0 * zoom, -th * 1.05 * footprint_span), float(item["cx"]) * 1.3 + float(item["cy"]), bool(item["tint_magic"]))
+			if bool(item["has_smoke"]) and not xray_mode:
+				var smk_x: float = (-18.0 if eff_flip else 18.0) * zoom
+				_draw_chimney_smoke(center_pos + Vector2(smk_x, -th * 1.05 * footprint_span), float(item["cx"]) * 1.3 + float(item["cy"]), bool(item["tint_magic"]))
 
-			if bool(item["is_func"]) and font != null:
+			if bool(item["is_func"]) and font != null and not xray_mode:
 				var label_text: String = str(item["label_text"])
 				var pill_w: float = maxf(76.0, float(label_text.length() * font_sz) + 22.0)
 				var pill_h: float = float(font_sz) + 12.0
@@ -692,7 +779,7 @@ func _draw() -> void:
 	_draw_villagers(origin, tw, th, font)
 	_draw_ambient_motes()
 
-	# 拖曳建築中的半透明跟手殘影
+	# 拖曳建築中的半透明跟手殘影（同步套用視角旋轉與左右朝向）
 	if build_mode and _drag_moving_building and not _drag_obj.is_empty():
 		var g_bid: String = str(_drag_obj.get("building_id", ""))
 		var g_inst: String = str(_drag_obj.get("instance_id", ""))
@@ -701,22 +788,24 @@ func _draw() -> void:
 		var g_fw: float = float(g_fp[0])
 		var g_fh: float = float(g_fp[1])
 		var g_span: float = maxf(g_fw, g_fh)
-		var g_center_cell := Vector2(float(_drag_target_cell.x) + (g_fw - 1.0) * 0.5, float(_drag_target_cell.y) + (g_fh - 1.0) * 0.5)
+		var g_log_center := Vector2(float(_drag_target_cell.x) + (g_fw - 1.0) * 0.5, float(_drag_target_cell.y) + (g_fh - 1.0) * 0.5)
+		var g_center_cell: Vector2 = logical_to_view_vec(g_log_center, grid_size, view_rotation)
 		var g_pos := Vector2(
 			origin.x + (g_center_cell.x - g_center_cell.y) * (tw * 0.5),
 			origin.y + (g_center_cell.x + g_center_cell.y) * (th * 0.5) - 10.0 * zoom
 		)
 		var g_ok: bool = GameState.can_move_homeland_object(g_inst, _drag_target_cell)
 		var g_tint: Color = Color(0.85, 1.0, 0.85, 0.72) if g_ok else Color(1.0, 0.55, 0.55, 0.72)
+		var g_flip: bool = bool(_drag_obj.get("flip_h", false)) != (posmod(view_rotation, 2) == 1)
 		var g_tex: Texture2D = SpriteLibraryRef.get_building(g_bid)
 		if g_tex != null:
-			SpriteLibraryRef.draw_bottom_aligned(self, g_tex, g_pos + Vector2(0.0, th * 0.5 * g_span), tw * (1.06 if g_span <= 1.0 else g_span * 1.05), g_tint, 0.04)
+			SpriteLibraryRef.draw_bottom_aligned(self, g_tex, g_pos + Vector2(0.0, th * 0.5 * g_span), tw * (1.06 if g_span <= 1.0 else g_span * 1.05), g_tint, 0.04, g_flip)
 		else:
 			var g_cols: Dictionary = _building_palette(g_bid, g_def)
 			IsoGridRef.draw_iso_box(self, g_pos, tw * 0.9 * g_span, th * 0.9 * g_span, 48.0 * zoom, g_cols["top"] * g_tint, g_cols["left"] * g_tint, g_cols["right"] * g_tint)
 
 
-func _draw_lucky_stall(pos: Vector2, tw: float, th: float) -> void:
+func _draw_lucky_stall(pos: Vector2, tw: float, th: float, flip_h: bool = false, alpha: float = 1.0) -> void:
 	var glow_c: Color = _c_slot_pal.get("glow", Color("#FFD647"))
 	var body_t: Color = _c_slot_pal.get("body_top", Color("#DB9E3D"))
 	var body_l: Color = _c_slot_pal.get("body_left", Color("#AD6B2E"))
@@ -729,15 +818,25 @@ func _draw_lucky_stall(pos: Vector2, tw: float, th: float) -> void:
 	var cap_r: Color = _c_slot_pal.get("cap_right", Color("#B38524"))
 	var bulb_a: Color = _c_slot_pal.get("bulb_a", Color("#FFF594"))
 	var bulb_b: Color = _c_slot_pal.get("bulb_b", Color("#FF854C"))
+	body_t.a *= alpha
+	body_l.a *= alpha
+	body_r.a *= alpha
+	awn_t.a *= alpha
+	awn_l.a *= alpha
+	awn_r.a *= alpha
+	cap_t.a *= alpha
+	cap_l.a *= alpha
+	cap_r.a *= alpha
+	bulb_a.a *= alpha
 	var pulse: float = 0.5 + 0.5 * sin(_anim_time * 4.5)
-	draw_circle(pos + Vector2(0, -18.0 * zoom), (46.0 + 10.0 * pulse) * zoom, Color(glow_c.r, glow_c.g, glow_c.b, 0.16 + 0.08 * pulse))
+	draw_circle(pos + Vector2(0, -18.0 * zoom), (46.0 + 10.0 * pulse) * zoom, Color(glow_c.r, glow_c.g, glow_c.b, (0.16 + 0.08 * pulse) * alpha))
 	IsoGridRef.draw_iso_box(self, pos, tw * 1.48, th * 1.48, 36.0 * zoom, body_t, body_l, body_r)
 	var win_w: float = 54.0 * zoom
 	var win_h: float = 22.0 * zoom
 	var win_rect := Rect2(pos + Vector2(-win_w * 0.5, -24.0 * zoom), Vector2(win_w, win_h))
-	draw_rect(win_rect, Color(0.14, 0.09, 0.12, 0.94))
+	draw_rect(win_rect, Color(0.14, 0.09, 0.12, 0.94 * alpha))
 	draw_rect(win_rect, cap_t, false, 2.2)
-	var reel_cols: Array[Color] = [Color(1.0, 0.78, 0.22), Color(0.38, 0.84, 1.0), Color(0.96, 0.46, 0.62)]
+	var reel_cols: Array[Color] = [Color(1.0, 0.78, 0.22, alpha), Color(0.38, 0.84, 1.0, alpha), Color(0.96, 0.46, 0.62, alpha)]
 	for ri in range(3):
 		var c_idx: int = (ri + int(floor(_anim_time * 2.2))) % 3
 		draw_rect(Rect2(win_rect.position + Vector2((4.0 + float(ri) * 16.5) * zoom, 4.0 * zoom), Vector2(13.0 * zoom, 14.0 * zoom)), reel_cols[c_idx])
@@ -746,46 +845,48 @@ func _draw_lucky_stall(pos: Vector2, tw: float, th: float) -> void:
 	for bi in range(6):
 		var bx: float = (-36.0 + float(bi) * 14.4) * zoom
 		var lit: bool = ((bi + int(floor(_anim_time * 5.0))) & 1) == 0
-		var bcol: Color = bulb_a if lit else Color(bulb_b.r, bulb_b.g, bulb_b.b, 0.80)
+		var bcol: Color = bulb_a if lit else Color(bulb_b.r, bulb_b.g, bulb_b.b, 0.80 * alpha)
 		var bs: float = 6.4 * zoom
 		draw_rect(Rect2(pos.x + bx - bs * 0.5, pos.y - 36.0 * zoom - bs * 0.5, bs, bs), bcol)
-	var lever_x: float = 38.0 * zoom
-	var knob_pos := pos + Vector2(lever_x + 8.0 * zoom, (-30.0 + sin(_anim_time * 3.0) * 6.0) * zoom)
-	draw_line(pos + Vector2(lever_x, -10.0 * zoom), knob_pos, Color(0.92, 0.84, 0.62), 3.0)
-	draw_circle(knob_pos, 5.0 * zoom, awn_t.lightened(0.15))
+	var dir_s: float = -1.0 if flip_h else 1.0
+	var lever_x: float = 38.0 * dir_s * zoom
+	var knob_pos := pos + Vector2(lever_x + 8.0 * dir_s * zoom, (-30.0 + sin(_anim_time * 3.0) * 6.0) * zoom)
+	draw_line(pos + Vector2(lever_x, -10.0 * zoom), knob_pos, Color(0.92, 0.84, 0.62, alpha), 3.0)
+	draw_circle(knob_pos, 5.0 * zoom, Color(awn_t.r, awn_t.g, awn_t.b, alpha).lightened(0.15))
 
 
-func _draw_decor_object(bid: String, pos: Vector2, tw: float, th: float, phase: float) -> void:
+func _draw_decor_object(bid: String, pos: Vector2, tw: float, th: float, phase: float, flip_h: bool = false, alpha: float = 1.0) -> void:
 	match bid:
 		"decor_flower_bed":
-			IsoGridRef.draw_diamond(self, pos, Color(0.42, 0.28, 0.16, 0.95), Color(0.68, 0.50, 0.30, 0.90), tw * 0.72, th * 0.72)
-			IsoGridRef.draw_diamond(self, pos + Vector2(0, -2.0 * zoom), Color(0.32, 0.62, 0.28, 0.92), Color(0, 0, 0, 0), tw * 0.58, th * 0.58)
+			IsoGridRef.draw_diamond(self, pos, Color(0.42, 0.28, 0.16, 0.95 * alpha), Color(0.68, 0.50, 0.30, 0.90 * alpha), tw * 0.72, th * 0.72)
+			IsoGridRef.draw_diamond(self, pos + Vector2(0, -2.0 * zoom), Color(0.32, 0.62, 0.28, 0.92 * alpha), Color(0, 0, 0, 0), tw * 0.58, th * 0.58)
 			var offsets: Array[Vector2] = [Vector2(-12, -4), Vector2(0, -8), Vector2(12, -3), Vector2(-5, 4), Vector2(7, 5)]
 			for idx in range(offsets.size()):
 				var fpos: Vector2 = pos + offsets[idx] * zoom + Vector2(sin(_anim_time * 1.8 + phase + float(idx)) * 1.2 * zoom, 0)
-				draw_circle(fpos, 5.2 * zoom, Color(1.0, 0.86, 0.22))
-				draw_circle(fpos, 2.2 * zoom, Color(0.48, 0.26, 0.12))
+				draw_circle(fpos, 5.2 * zoom, Color(1.0, 0.86, 0.22, alpha))
+				draw_circle(fpos, 2.2 * zoom, Color(0.48, 0.26, 0.12, alpha))
 		"decor_lantern":
 			var glow_p: float = 0.5 + 0.5 * sin(_anim_time * 3.1 + phase)
-			draw_circle(pos + Vector2(0, -24.0 * zoom), (28.0 + 6.0 * glow_p) * zoom, Color(1.0, 0.82, 0.38, 0.16 + 0.10 * glow_p))
-			draw_circle(pos + Vector2(0, 2.0 * zoom), 11.0 * zoom, Color(0, 0, 0, 0.24))
-			IsoGridRef.draw_iso_box(self, pos, 22.0 * zoom, 11.0 * zoom, 22.0 * zoom, Color(0.72, 0.70, 0.66), Color(0.56, 0.54, 0.50), Color(0.42, 0.40, 0.38))
-			draw_circle(pos + Vector2(0, -24.0 * zoom), 6.2 * zoom, Color(1.0, 0.88, 0.45))
-			IsoGridRef.draw_iso_box(self, pos + Vector2(0, -30.0 * zoom), 26.0 * zoom, 13.0 * zoom, 6.0 * zoom, Color(0.62, 0.58, 0.54), Color(0.48, 0.46, 0.42), Color(0.38, 0.36, 0.34))
+			draw_circle(pos + Vector2(0, -24.0 * zoom), (28.0 + 6.0 * glow_p) * zoom, Color(1.0, 0.82, 0.38, (0.16 + 0.10 * glow_p) * alpha))
+			draw_circle(pos + Vector2(0, 2.0 * zoom), 11.0 * zoom, Color(0, 0, 0, 0.24 * alpha))
+			IsoGridRef.draw_iso_box(self, pos, 22.0 * zoom, 11.0 * zoom, 22.0 * zoom, Color(0.72, 0.70, 0.66, alpha), Color(0.56, 0.54, 0.50, alpha), Color(0.42, 0.40, 0.38, alpha))
+			draw_circle(pos + Vector2(0, -24.0 * zoom), 6.2 * zoom, Color(1.0, 0.88, 0.45, alpha))
+			IsoGridRef.draw_iso_box(self, pos + Vector2(0, -30.0 * zoom), 26.0 * zoom, 13.0 * zoom, 6.0 * zoom, Color(0.62, 0.58, 0.54, alpha), Color(0.48, 0.46, 0.42, alpha), Color(0.38, 0.36, 0.34, alpha))
 		"decor_fountain":
 			var rip: float = fposmod(_anim_time * 0.9 + phase, 1.0)
-			IsoGridRef.draw_diamond(self, pos, Color(0.76, 0.76, 0.74), Color(0.52, 0.54, 0.58), tw * 0.78, th * 0.78)
-			IsoGridRef.draw_diamond(self, pos + Vector2(0, -3.0 * zoom), Color(0.34, 0.74, 0.94, 0.94), Color(0.76, 0.94, 1.0, 0.85), tw * 0.62, th * 0.62)
-			draw_arc(pos + Vector2(0, -4.0 * zoom), (6.0 + 15.0 * rip) * zoom, 0.0, TAU, 14, Color(0.88, 0.98, 1.0, (1.0 - rip) * 0.78), 1.8)
-			IsoGridRef.draw_iso_box(self, pos + Vector2(0, -4.0 * zoom), 16.0 * zoom, 8.0 * zoom, 18.0 * zoom, Color(0.82, 0.82, 0.84), Color(0.68, 0.68, 0.72), Color(0.54, 0.54, 0.58))
+			IsoGridRef.draw_diamond(self, pos, Color(0.76, 0.76, 0.74, alpha), Color(0.52, 0.54, 0.58, alpha), tw * 0.78, th * 0.78)
+			IsoGridRef.draw_diamond(self, pos + Vector2(0, -3.0 * zoom), Color(0.34, 0.74, 0.94, 0.94 * alpha), Color(0.76, 0.94, 1.0, 0.85 * alpha), tw * 0.62, th * 0.62)
+			draw_arc(pos + Vector2(0, -4.0 * zoom), (6.0 + 15.0 * rip) * zoom, 0.0, TAU, 14, Color(0.88, 0.98, 1.0, (1.0 - rip) * 0.78 * alpha), 1.8)
+			IsoGridRef.draw_iso_box(self, pos + Vector2(0, -4.0 * zoom), 16.0 * zoom, 8.0 * zoom, 18.0 * zoom, Color(0.82, 0.82, 0.84, alpha), Color(0.68, 0.68, 0.72, alpha), Color(0.54, 0.54, 0.58, alpha))
 			var sp_h: float = 8.0 + 5.0 * sin(_anim_time * 5.2 + phase)
-			draw_line(pos + Vector2(0, -20.0 * zoom), pos + Vector2(-8.0 * zoom, (-20.0 + sp_h * 0.5) * zoom), Color(0.76, 0.95, 1.0, 0.88), 2.0)
-			draw_line(pos + Vector2(0, -20.0 * zoom), pos + Vector2(8.0 * zoom, (-20.0 + sp_h * 0.5) * zoom), Color(0.76, 0.95, 1.0, 0.88), 2.0)
-			draw_circle(pos + Vector2(0, -24.0 * zoom - absf(sin(_anim_time * 4.5)) * 4.0 * zoom), 3.2 * zoom, Color(0.88, 0.98, 1.0, 0.95))
+			draw_line(pos + Vector2(0, -20.0 * zoom), pos + Vector2(-8.0 * zoom, (-20.0 + sp_h * 0.5) * zoom), Color(0.76, 0.95, 1.0, 0.88 * alpha), 2.0)
+			draw_line(pos + Vector2(0, -20.0 * zoom), pos + Vector2(8.0 * zoom, (-20.0 + sp_h * 0.5) * zoom), Color(0.76, 0.95, 1.0, 0.88 * alpha), 2.0)
+			draw_circle(pos + Vector2(0, -24.0 * zoom - absf(sin(_anim_time * 4.5)) * 4.0 * zoom), 3.2 * zoom, Color(0.88, 0.98, 1.0, 0.95 * alpha))
 		"decor_bench":
-			draw_circle(pos + Vector2(0, 3.0 * zoom), 16.0 * zoom, Color(0, 0, 0, 0.20))
-			IsoGridRef.draw_iso_box(self, pos + Vector2(-6.0 * zoom, 0), 34.0 * zoom, 12.0 * zoom, 8.0 * zoom, Color(0.72, 0.48, 0.28), Color(0.56, 0.36, 0.20), Color(0.42, 0.28, 0.16))
-			IsoGridRef.draw_iso_box(self, pos + Vector2(-8.0 * zoom, -8.0 * zoom), 34.0 * zoom, 5.0 * zoom, 10.0 * zoom, Color(0.78, 0.54, 0.32), Color(0.60, 0.40, 0.22), Color(0.46, 0.30, 0.18))
+			var ds: float = -1.0 if flip_h else 1.0
+			draw_circle(pos + Vector2(0, 3.0 * zoom), 16.0 * zoom, Color(0, 0, 0, 0.20 * alpha))
+			IsoGridRef.draw_iso_box(self, pos + Vector2(-6.0 * ds * zoom, 0), 34.0 * zoom, 12.0 * zoom, 8.0 * zoom, Color(0.72, 0.48, 0.28, alpha), Color(0.56, 0.36, 0.20, alpha), Color(0.42, 0.28, 0.16, alpha))
+			IsoGridRef.draw_iso_box(self, pos + Vector2(-8.0 * ds * zoom, -8.0 * zoom), 34.0 * zoom, 5.0 * zoom, 10.0 * zoom, Color(0.78, 0.54, 0.32, alpha), Color(0.60, 0.40, 0.22, alpha), Color(0.46, 0.30, 0.18, alpha))
 
 
 func _draw_chimney_smoke(base_pos: Vector2, seed_phase: float, tint_magic: bool) -> void:
@@ -835,7 +936,7 @@ func _draw_villagers(origin: Vector2, tw: float, th: float, font: Font) -> void:
 	var vp_w: float = size.x
 	var vp_h: float = size.y
 	for i in range(_c_residents_meta.size()):
-		var cell_f: Vector2 = get_villager_cell(i)
+		var cell_f: Vector2 = logical_to_view_vec(get_villager_cell(i), grid_size, view_rotation)
 		var pos := Vector2(
 			origin.x + (cell_f.x - cell_f.y) * (tw * 0.5),
 			origin.y + (cell_f.x + cell_f.y) * (th * 0.5)

@@ -4,6 +4,18 @@
 
 ---
 
+## v1.11.0（2026-12-28）
+
+- **家園 90° 四向視角旋轉（`0° / 90° / 180° / 270°`）**（[iso_grid.gd](../scripts/world/iso_grid.gd)、[homeland_canvas.gd](../scripts/world/homeland_canvas.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)）：
+  - 無頭幾何核心 `IsoGrid` 新增 `rotate_grid_vec()` / `rotate_grid_cell()` / `unrotate_grid_cell()` 嚴格可逆雙射轉換，並由 `HomelandCanvas` 委派使用；重寫繪製深度排序、圍界樹木前排標記、建築／道路／居民座標渲染與 `_screen_to_cell()` 螢幕點擊反算，確保任意角度皆可精準點擊、建造、鋪路與拖曳換位。
+  - 家園右下角新增獨立視角控制列（`⟲` / 當前角度 `0°～270°` / `⟳`），點擊 `重設` 可一鍵復位縮放與 `0°` 視角。
+- **家園建築水平鏡像翻轉（`flip_h`）與存檔持久化**（[sprite_library.gd](../scripts/world/sprite_library.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_canvas.gd](../scripts/world/homeland_canvas.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)）：
+  - `SpriteLibrary.draw_bottom_aligned()` 新增 `flip_h: bool = false` 支援以底座中心水平鏡像繪製立繪（含炊煙與裝飾偏移同步鏡像）；`GameState` 擴充 `place_homeland_object(..., flip_h)`、`toggle_homeland_object_flip()` 與 `toggle_homeland_object_flip_at()`，並將 `flip_h` 持久化於 `homeland.placed_objects`（舊存檔無欄位預設 `false` 向下相容）。
+  - 建造模式工具列新增 **`⇄ 翻轉建築朝向`**（青色選取框高亮，點擊既有建築任意佔格即時切換朝向並防誤觸拖曳）；奇數次 `90° / 270°` 視角旋轉時自動連動異或（XOR）翻轉，使門面自然順應旋轉後的街道方向。
+- **家園「透視（X-Ray）」半透明建造輔助**（[homeland_canvas.gd](../scripts/world/homeland_canvas.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)）：
+  - 右下角視角列新增 **`透視`** 切換鈕，開啟後既有建築淡化為半透明（`alpha 0.34`）、前方外圈圍界樹淡化（`alpha 0.22`），即使不旋轉視角也能看清建築後方與角落空地；一般進入建造模式亦會自動微幅淡化前排圍界樹（`alpha 0.48`）減少邊角遮擋。
+- 驗證：40 份 JSON、無頭匯入、全 6 套測試共 **`1,840`** 項檢查通過（`test_polish_v1.gd` **`1,097`** 項）；`V1110_SMOKE_OK` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.10.0（2026-12-28）
 
 - **主塔 4 大頭目半血第二階段機制**（[enemies.json](../data/enemies.json) `schema_version: 2`、[combat_engine.gd](../scripts/core/combat_engine.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)）：

@@ -102,14 +102,15 @@ static func clear_cache() -> void:
 	_cache.clear()
 
 
-## 以地塊底座中心點對齊繪製 2.5D 等角立體物件精靈圖（含等比縮放與底部留白補償）。
+## 以地塊底座中心點對齊繪製 2.5D 等角立體物件精靈圖（含等比縮放、底部留白補償與選用水平鏡像翻轉）。
 static func draw_bottom_aligned(
 	canvas: CanvasItem,
 	tex: Texture2D,
 	anchor_bottom_center: Vector2,
 	target_width: float,
 	tint: Color = Color(1, 1, 1, 1),
-	bottom_offset_ratio: float = 0.04
+	bottom_offset_ratio: float = 0.04,
+	flip_h: bool = false
 ) -> void:
 	if tex == null:
 		return
@@ -118,6 +119,17 @@ static func draw_bottom_aligned(
 		return
 	var draw_w: float = target_width
 	var draw_h: float = target_width * (ts.y / ts.x)
+	if flip_h:
+		canvas.draw_set_transform(anchor_bottom_center, 0.0, Vector2(-1.0, 1.0))
+		var local_dest := Rect2(
+			-draw_w * 0.5,
+			-draw_h * (1.0 - bottom_offset_ratio),
+			draw_w,
+			draw_h
+		)
+		canvas.draw_texture_rect(tex, local_dest, false, tint)
+		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	var dest := Rect2(
 		anchor_bottom_center.x - draw_w * 0.5,
 		anchor_bottom_center.y - draw_h * (1.0 - bottom_offset_ratio),

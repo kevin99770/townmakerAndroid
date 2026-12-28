@@ -161,3 +161,40 @@ static func has_line_of_sight(from: Vector2i, to: Vector2i, is_blocking: Callabl
 			return false
 	return true
 
+
+## 90° 四向等角視角邏輯座標 → 檢視座標（支援浮點中心與格點座標，rot = 0/1/2/3 分別為 0°/90°/180°/270°）。
+static func rotate_grid_vec(cell: Vector2, p_grid_size: Vector2i, rot: int) -> Vector2:
+	var r: int = posmod(rot, 4)
+	var mx: float = float(p_grid_size.x - 1)
+	var my: float = float(p_grid_size.y - 1)
+	match r:
+		1:
+			return Vector2(my - cell.y, cell.x)
+		2:
+			return Vector2(mx - cell.x, my - cell.y)
+		3:
+			return Vector2(cell.y, mx - cell.x)
+		_:
+			return cell
+
+
+static func rotate_grid_cell(cell: Vector2i, p_grid_size: Vector2i, rot: int) -> Vector2i:
+	var v: Vector2 = rotate_grid_vec(Vector2(float(cell.x), float(cell.y)), p_grid_size, rot)
+	return Vector2i(int(round(v.x)), int(round(v.y)))
+
+
+static func unrotate_grid_cell(vcell: Vector2i, p_grid_size: Vector2i, rot: int) -> Vector2i:
+	var r: int = posmod(rot, 4)
+	var mx: int = p_grid_size.x - 1
+	var my: int = p_grid_size.y - 1
+	match r:
+		1:
+			return Vector2i(vcell.y, my - vcell.x)
+		2:
+			return Vector2i(mx - vcell.x, my - vcell.y)
+		3:
+			return Vector2i(mx - vcell.y, vcell.x)
+		_:
+			return vcell
+
+

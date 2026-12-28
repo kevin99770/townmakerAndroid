@@ -17,6 +17,8 @@ var icon_count_labels: Dictionary = {}
 var env_badge: PanelContainer
 var env_summary_label: Label
 var zoom_label: Label
+var rot_label: Label
+var xray_btn: Button
 var toast_panel: PanelContainer
 var toast_label: Label
 var toast_timer: Timer
@@ -33,6 +35,7 @@ var build_mode: bool = false
 var selected_map_mods: Array[String] = []
 var selected_id: String = "env_fire_crystal"
 var remove_mode: bool = false
+var flip_mode: bool = false
 var road_mode: String = "" # "", "paint", "erase"
 
 
@@ -92,6 +95,10 @@ func _build_ui() -> void:
 	canvas.zoom_changed.connect(func(z: float) -> void:
 		if zoom_label != null:
 			zoom_label.text = "%d%%" % int(round(z * 100.0))
+	)
+	canvas.rotation_changed.connect(func(rot: int) -> void:
+		if rot_label != null:
+			rot_label.text = "%d°" % (rot * 90)
 	)
 	add_child(canvas)
 
@@ -255,7 +262,7 @@ func _build_ui() -> void:
 	tut_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tut_lbl.add_theme_font_size_override("font_size", 17)
 	tut_lbl.modulate = Color(1.0, 0.96, 0.86)
-	tut_lbl.text = "歡迎來到你的家園！\n• 點擊建築進入鐵匠鋪／煉金屋／商店／天賦碑／市民房屋（可派委託！）　• 點居民打招呼\n• 擺放木／水／火／土環境設施只會強化「秘境怪」並觸發逆向掉落，可用「預設」快速切換！"
+	tut_lbl.text = "歡迎來到你的家園！\n• 點擊建築進入鐵匠鋪／煉金屋／商店／天賦碑／市民房屋（可派委託！）　• 點居民打招呼\n• 擺放木／水／火／土環境設施只會強化「秘境怪」並觸發逆向掉落，可用右下「⟲/⟳」旋轉視角與「透視」輔助建造！"
 	tut_row.add_child(tut_lbl)
 	var tut_ok := Button.new()
 	tut_ok.text = "知道了"
@@ -290,7 +297,7 @@ func _build_ui() -> void:
 	toast_timer.timeout.connect(func() -> void: toast_panel.visible = false)
 	add_child(toast_timer)
 
-	# 4. 右下角浮動控制群：縮放＋「環境預設」＋「建造模式」
+	# 4. 右下角浮動控制群：視角旋轉＋透視＋縮放＋「外觀／拉霸／預設／建造模式」
 	br_anchor = MarginContainer.new()
 	br_anchor.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	br_anchor.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -301,9 +308,50 @@ func _build_ui() -> void:
 	add_child(br_anchor)
 
 	var br_vbox := VBoxContainer.new()
-	br_vbox.add_theme_constant_override("separation", 10)
+	br_vbox.add_theme_constant_override("separation", 8)
 	br_vbox.alignment = BoxContainer.ALIGNMENT_END
 	br_anchor.add_child(br_vbox)
+
+	var view_panel := PanelContainer.new()
+	view_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.84, 16, 10, 7))
+	br_vbox.add_child(view_panel)
+
+	var view_row := HBoxContainer.new()
+	view_row.add_theme_constant_override("separation", 6)
+	view_panel.add_child(view_row)
+
+	var rot_l_btn := Button.new()
+	rot_l_btn.text = "⟲"
+	rot_l_btn.custom_minimum_size = Vector2(52, 46)
+	rot_l_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		var r: int = canvas.rotate_view(-1)
+		_show_toast("家園視角已旋轉至 %d°" % (r * 90), 1.4)
+	)
+	view_row.add_child(rot_l_btn)
+
+	rot_label = Label.new()
+	rot_label.text = "0°"
+	rot_label.custom_minimum_size = Vector2(52, 0)
+	rot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rot_label.add_theme_font_size_override("font_size", 18)
+	view_row.add_child(rot_label)
+
+	var rot_r_btn := Button.new()
+	rot_r_btn.text = "⟳"
+	rot_r_btn.custom_minimum_size = Vector2(52, 46)
+	rot_r_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		var r: int = canvas.rotate_view(1)
+		_show_toast("家園視角已旋轉至 %d°" % (r * 90), 1.4)
+	)
+	view_row.add_child(rot_r_btn)
+
+	xray_btn = Button.new()
+	xray_btn.text = "透視"
+	xray_btn.custom_minimum_size = Vector2(72, 46)
+	xray_btn.pressed.connect(_toggle_xray_mode)
+	view_row.add_child(xray_btn)
 
 	var zoom_panel := PanelContainer.new()
 	zoom_panel.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.84, 16, 12, 8))
@@ -384,7 +432,7 @@ func _build_ui() -> void:
 	build_toggle_btn.pressed.connect(_toggle_build_mode)
 	preset_row.add_child(build_toggle_btn)
 
-	# 5. 底部可收合建造列（鋪路／拆路／4 溫馨裝飾／市民房屋／拉霸攤／4 環境設施／4 主要建築／免費收回）
+	# 5. 底部可收合建造列（鋪路／拆路／翻轉建築／4 溫馨裝飾／市民房屋／拉霸攤／4 環境設施／4 主要建築／免費收回）
 	drawer_margin = MarginContainer.new()
 	drawer_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	drawer_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -417,8 +465,10 @@ func _build_ui() -> void:
 	road_add_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		remove_mode = false
+		flip_mode = false
 		road_mode = "paint"
 		canvas.remove_mode = false
+		canvas.flip_mode = false
 		canvas.road_mode = "paint"
 		_show_toast("鋪路模式：點擊或滑動地塊即可連續鋪設石板路（免費）")
 		_highlight_tools()
@@ -432,14 +482,33 @@ func _build_ui() -> void:
 	road_rm_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		remove_mode = false
+		flip_mode = false
 		road_mode = "erase"
 		canvas.remove_mode = false
+		canvas.flip_mode = false
 		canvas.road_mode = "erase"
 		_show_toast("拆路模式：點擊或滑動即可移除石板路（免費）")
 		_highlight_tools()
 	)
 	palette.add_child(road_rm_btn)
 	tool_buttons["__road_erase__"] = road_rm_btn
+
+	var flip_btn := Button.new()
+	flip_btn.text = "⇄ 翻轉\n建築朝向"
+	flip_btn.custom_minimum_size = Vector2(124, 66)
+	flip_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		remove_mode = false
+		flip_mode = true
+		road_mode = ""
+		canvas.remove_mode = false
+		canvas.flip_mode = true
+		canvas.road_mode = ""
+		_show_toast("翻轉模式：點擊已擺放的房屋或設施即可左右鏡像翻轉門面朝向（↙ ⇄ ↘）")
+		_highlight_tools()
+	)
+	palette.add_child(flip_btn)
+	tool_buttons["__flip__"] = flip_btn
 
 	for bid: String in [
 		"decor_flower_bed", "decor_lantern", "decor_fountain", "decor_bench",
@@ -457,9 +526,11 @@ func _build_ui() -> void:
 		btn.pressed.connect(func() -> void:
 			AudioManager.play("tap")
 			remove_mode = false
+			flip_mode = false
 			road_mode = ""
 			selected_id = bid
 			canvas.remove_mode = false
+			canvas.flip_mode = false
 			canvas.road_mode = ""
 			canvas.selected_building_id = bid
 			var tag: String = "裝飾・繁榮+" + str(int(b_def.get("prosperity", 10))) if str(b_def.get("category", "")) == "decor" else str(b_def.get("name_zh", bid)).split("／")[0]
@@ -475,8 +546,10 @@ func _build_ui() -> void:
 	rm_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		remove_mode = true
+		flip_mode = false
 		road_mode = ""
 		canvas.remove_mode = true
+		canvas.flip_mode = false
 		canvas.road_mode = ""
 		_show_toast("收回模式：點擊已放置建築或設施即可免費收回")
 		_highlight_tools()
@@ -490,12 +563,27 @@ func _build_ui() -> void:
 	_highlight_tools()
 
 
+func _toggle_xray_mode() -> void:
+	AudioManager.play("tap")
+	var next_on: bool = not canvas.xray_mode
+	canvas.set_xray_mode(next_on)
+	if xray_btn != null:
+		xray_btn.text = "透視開" if next_on else "透視"
+		xray_btn.modulate = Color(0.55, 0.96, 1.0) if next_on else Color(1, 1, 1)
+	_show_toast("透視模式已%s（%s）" % [
+		"開啟" if next_on else "關閉",
+		"建築與前排樹木半透明，方便看到後方格子" if next_on else "恢復正常建築顯示"
+	], 2.2)
+
+
 func _toggle_build_mode() -> void:
 	AudioManager.play("tap")
 	build_mode = not build_mode
 	if not build_mode:
 		road_mode = ""
+		flip_mode = false
 		canvas.road_mode = ""
+		canvas.flip_mode = false
 	if tutorial_banner != null and build_mode:
 		tutorial_banner.visible = false
 	build_drawer.visible = build_mode
@@ -504,7 +592,7 @@ func _toggle_build_mode() -> void:
 	build_toggle_btn.text = "完成建造" if build_mode else "建造模式"
 	build_toggle_btn.modulate = Color(1.0, 0.90, 0.52) if build_mode else Color(1, 1, 1)
 	if build_mode:
-		_show_toast("建造模式：點空地放置、直接拉動既有建築換位，或滑動鋪路；再按完成")
+		_show_toast("建造模式：點空地放置、直接拉動既有建築換位、點「翻轉建築」轉向，或用右下「⟲/⟳・透視」查看死角！")
 	else:
 		_show_toast("瀏覽模式：點擊功能建築進入面板，或點擊居民打招呼")
 	_highlight_tools()
@@ -567,6 +655,19 @@ func _on_tile_clicked(cell: Vector2i) -> void:
 
 	if not road_mode.is_empty():
 		_on_road_painted(cell)
+		return
+
+	if flip_mode:
+		var flip_res: Dictionary = GameState.toggle_homeland_object_flip_at(cell)
+		if bool(flip_res.get("ok", false)):
+			AudioManager.play("build")
+			SaveManager.save_game()
+			var fb_name: String = str(DataDB.get_building(str(flip_res.get("building_id", ""))).get("name_zh", "建築")).split("／")[0]
+			var dir_tag: String = "↙ 左向" if bool(flip_res.get("flip_h", false)) else "↘ 右向"
+			_show_toast("已翻轉【%s】朝向（%s）！" % [fb_name, dir_tag])
+		else:
+			AudioManager.play("error")
+			_show_toast("該格沒有建築可翻轉。")
 		return
 
 	if remove_mode:
@@ -951,7 +1052,10 @@ func _highlight_tools() -> void:
 	for k: String in tool_buttons.keys():
 		var btn: Button = tool_buttons[k]
 		if k == "__remove__":
-			btn.modulate = Color(1.0, 0.72, 0.62) if (remove_mode and road_mode.is_empty()) else Color(1, 1, 1)
+			btn.modulate = Color(1.0, 0.72, 0.62) if (remove_mode and not flip_mode and road_mode.is_empty()) else Color(1, 1, 1)
+			continue
+		if k == "__flip__":
+			btn.modulate = Color(0.55, 0.96, 1.0) if (flip_mode and road_mode.is_empty()) else Color(1, 1, 1)
 			continue
 		if k == "__road_paint__":
 			btn.modulate = Color(1.0, 0.92, 0.55) if road_mode == "paint" else Color(1, 1, 1)
@@ -967,7 +1071,7 @@ func _highlight_tools() -> void:
 			btn.text = "%s\n%d/%d" % [short_name, cur_cnt, max_cnt]
 		else:
 			btn.text = "%s\n已放%d" % [short_name, GameState.count_homeland_building(k)]
-		var active: bool = (not remove_mode and road_mode.is_empty() and k == selected_id)
+		var active: bool = (not remove_mode and not flip_mode and road_mode.is_empty() and k == selected_id)
 		btn.modulate = Color(1.0, 0.92, 0.55) if active else Color(1, 1, 1)
 
 

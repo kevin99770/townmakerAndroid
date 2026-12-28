@@ -158,7 +158,7 @@ func recompute_env_weights() -> Dictionary:
 	return weights
 
 
-func place_homeland_object(building_id: String, cell: Vector2i) -> bool:
+func place_homeland_object(building_id: String, cell: Vector2i, flip_h: bool = false) -> bool:
 	var building_def: Dictionary = DataDB.get_building(building_id)
 	if building_def.is_empty():
 		return false
@@ -167,12 +167,42 @@ func place_homeland_object(building_id: String, cell: Vector2i) -> bool:
 	placed.append({
 		"instance_id": "%s_%d" % [building_id, Time.get_ticks_usec()],
 		"building_id": building_id,
-		"cell": [cell.x, cell.y]
+		"cell": [cell.x, cell.y],
+		"flip_h": flip_h
 	})
 	homeland["placed_objects"] = placed
 	recompute_env_weights()
 	state_changed.emit()
 	return true
+
+
+func toggle_homeland_object_flip(instance_id: String) -> bool:
+	var placed: Array = homeland.get("placed_objects", [])
+	for i in range(placed.size()):
+		var obj: Dictionary = placed[i]
+		if str(obj.get("instance_id", "")) == instance_id:
+			obj["flip_h"] = not bool(obj.get("flip_h", false))
+			placed[i] = obj
+			homeland["placed_objects"] = placed
+			state_changed.emit()
+			return true
+	return false
+
+
+func toggle_homeland_object_flip_at(cell: Vector2i) -> Dictionary:
+	var target: Dictionary = get_homeland_object_at(cell)
+	if target.is_empty():
+		return {"ok": false}
+	var inst_id: String = str(target.get("instance_id", ""))
+	if inst_id.is_empty() or not toggle_homeland_object_flip(inst_id):
+		return {"ok": false}
+	var updated: Dictionary = get_homeland_object_at(cell)
+	return {
+		"ok": true,
+		"instance_id": inst_id,
+		"building_id": str(updated.get("building_id", "")),
+		"flip_h": bool(updated.get("flip_h", false))
+	}
 
 
 func remove_last_building_of_type(building_id: String) -> bool:
