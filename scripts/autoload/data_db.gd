@@ -265,7 +265,11 @@ func get_stat_display_name(stat_key: String) -> String:
 		"res_wood": "木抗性",
 		"res_water": "水抗性",
 		"res_fire": "火抗性",
-		"res_earth": "土抗性"
+		"res_earth": "土抗性",
+		"elem_dmg_wood": "木傷加成",
+		"elem_dmg_water": "水傷加成",
+		"elem_dmg_fire": "火傷加成",
+		"elem_dmg_earth": "土傷加成"
 	}
 	return str(map.get(stat_key, stat_key))
 
@@ -275,7 +279,8 @@ func is_ratio_stat(stat_key: String) -> bool:
 		"base_crit_chance", "crit_chance_bonus", "crit_chance_increased_ratio", "crit_vs_burn_bonus", "crit_multiplier_bonus",
 		"dodge_chance", "physical_lifesteal", "elemental_lifesteal",
 		"damage_bonus_ratio", "damage_reduction_ratio",
-		"res_wood", "res_water", "res_fire", "res_earth"
+		"res_wood", "res_water", "res_fire", "res_earth",
+		"elem_dmg_wood", "elem_dmg_water", "elem_dmg_fire", "elem_dmg_earth"
 	]
 
 

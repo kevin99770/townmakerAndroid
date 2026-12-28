@@ -135,7 +135,7 @@ func _run_all() -> void:
 		var e_tex: Texture2D = load("res://assets/characters/%s.png" % hint)
 		_assert_true(e_tex != null, "怪物 %s 的立繪 %s.png 應可載入" % [str(eid_k), hint])
 
-	_assert_eq((data_db.affixes_data.get("equipment_bases", []) as Array).size(), 11, "裝備底材應為 11 件")
+	_assert_eq((data_db.affixes_data.get("equipment_bases", []) as Array).size(), 16, "裝備底材應為 16 件（含 5 種自由元素武器）")
 	_assert_eq((data_db.affixes_data.get("uniques", []) as Array).size(), 6, "傳說裝備應為 6 件")
 	_assert_eq((data_db.affixes_data.get("affixes", []) as Array).size(), 19, "裝備詞綴池應為 19 種（含閃避／回血／物吸／元吸／暴傷）")
 	_assert_eq(data_db.skills_by_id.size(), 9, "技能總數應為 9 招（5 基礎＋4 裝備專屬）")
@@ -803,6 +803,63 @@ func _run_all() -> void:
 	_assert_true(eq_ui_v15.format_affix_entry({"name_zh": "鋒利", "value": 15, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 13, "tier_max": 17}).contains("[T1]"), "詳情格式化應包含 [T1] 徽章")
 	_assert_true(eq_ui_v15.format_affix_entry({"name_zh": "鋒利", "value": 15, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 13, "tier_max": 17}).contains("13～17"), "詳情格式化應顯示數值範圍 13～17")
 	_assert_eq(eq_ui_v15.format_affix_entry({"name_zh": "鋒利", "value": 4, "is_ratio": false}), "鋒利 +4", "舊存檔無 tier 欄位詞綴應向下相容顯示")
+
+	# 19. v1.6.0 武器擴充（5 把自由元素武器、長弓改為高傷／高暴／閃避）、多元素碎片風險注入與元素傷害計算
+	for new_wid: String in ["arcane_staff", "hunter_longbow", "twin_daggers", "berserker_axe", "bastion_hammer"]:
+		var w_def: Dictionary = data_db.get_item(new_wid)
+		_assert_true(not w_def.is_empty() and str(w_def.get("slot", "")) == "weapon", "items.json 應包含新武器: " + new_wid)
+	var bow_bs: Dictionary = data_db.get_item("hunter_longbow").get("base_stats", {})
+	_assert_true(not bow_bs.has("speed") and bow_bs.has("dodge_chance") and bow_bs.has("base_crit_chance"), "獵影長弓應改為高傷／高暴／閃避而非速度")
+
+	var inf_mod := load("res://scripts/core/element_infusion.gd") as GDScript
+	var inf_rules_t: Dictionary = (data_db.recipes_data.get("forge", {}) as Dictionary).get("infusion_rules", {})
+	_assert_true(inf_mod.get_fail_chance(inf_rules_t, 0) == 0.0, "0 種碎片失敗率應為 0%")
+	_assert_true(inf_mod.get_fail_chance(inf_rules_t, 1) < inf_mod.get_fail_chance(inf_rules_t, 2), "注入 2 種失敗率應高於 1 種")
+	_assert_true(inf_mod.get_fail_chance(inf_rules_t, 2) < inf_mod.get_fail_chance(inf_rules_t, 3), "注入 3 種失敗率應高於 2 種")
+	_assert_true(inf_mod.get_fail_chance(inf_rules_t, 3) < inf_mod.get_fail_chance(inf_rules_t, 4), "注入 4 種失敗率應高於 3 種")
+
+	var tot_c2: Dictionary = inf_mod.build_total_cost({"stone_chunk": 6, "gold": 50}, inf_rules_t, ["wood", "fire", "fire", "bogus"])
+	_assert_eq(int(tot_c2.get("wood_shard", 0)), 2, "注入木碎應額外消耗 2 顆")
+	_assert_eq(int(tot_c2.get("fire_shard", 0)), 2, "注入重複火碎應去重僅消耗 2 顆")
+	_assert_true(not tot_c2.has("bogus_shard"), "無效元素不應計入消耗")
+
+	var inf_rng := RandomNumberGenerator.new()
+	inf_rng.seed = 202606
+	var seen_ok: bool = false
+	var seen_fail: bool = false
+	var infused_staff := {}
+	for _k in range(60):
+		var raw_s: Dictionary = lg_t.generate_equipment("arcane_staff", 0.0, inf_rng, "magic", 4)
+		var r_s: Dictionary = inf_mod.resolve_craft_attempt(raw_s, "weapon", inf_rules_t, ["wood", "fire", "water"], {"stone_chunk": 4, "wood_log": 6, "gold": 50}, inf_rng)
+		if bool(r_s.get("success", false)):
+			seen_ok = true
+			if infused_staff.is_empty():
+				infused_staff = r_s["equipment"]
+		else:
+			seen_fail = true
+			_assert_true(int((r_s.get("refund", {}) as Dictionary).get("stone_chunk", 0)) >= 1, "鍛造失敗應退回部分石材")
+	_assert_true(seen_ok and seen_fail, "3 種碎片風險鍛造在 60 次內應同時出現成功與失敗")
+	var inf_armor_afs: Array = inf_mod.build_infused_affixes("armor", inf_rules_t, ["water", "earth"])
+	_assert_eq(inf_armor_afs.size(), 2, "防具雙元素注入應產生 2 條抗性詞綴")
+	_assert_eq(str((inf_armor_afs[0] as Dictionary).get("stat", "")), "res_water", "防具水碎注入應給水抗性")
+	var inf_acc_afs: Array = inf_mod.build_infused_affixes("accessory", inf_rules_t, ["wood", "fire"])
+	_assert_eq(inf_acc_afs.size(), 2, "飾品雙元素注入應產生 2 條功能詞綴")
+
+	# 驗證注入元素傷詞綴實際影響 CombatEngine 傷害計算
+	game_state.reset_new_game()
+	var base_u: Dictionary = game_state.build_player_combat_unit()
+	game_state.player["equipment"]["weapon"] = infused_staff
+	var inf_u: Dictionary = game_state.build_player_combat_unit()
+	_assert_true(float((inf_u.get("element_damage_bonus", {}) as Dictionary).get("fire", 0.0)) >= 0.14, "3 元素法杖應賦予火傷加成 +15%")
+	var dummy_def := {"def": 4, "element": "physical", "resistances": {}, "statuses": {}, "damage_reduction_ratio": 0.0}
+	var ce_v16: Variant = CombatEngineRef.new(data_db.elements_raw, data_db.statuses_by_id, data_db.combat_balance, data_db.skills_by_id, data_db.items_by_id, inf_rng)
+	var u_plain := {"atk": 30, "damage_bonus_ratio": 0.0, "element_damage_bonus": {}}
+	var u_fire := {"atk": 30, "damage_bonus_ratio": 0.0, "element_damage_bonus": {"fire": 0.25}}
+	var d_fire_base: int = int(ce_v16.calculate_damage(u_plain, dummy_def, "fire", 1.0, false, false)["final_damage"])
+	var d_fire_boost: int = int(ce_v16.calculate_damage(u_fire, dummy_def, "fire", 1.0, false, false)["final_damage"])
+	var d_water_same: int = int(ce_v16.calculate_damage(u_fire, dummy_def, "water", 1.0, false, false)["final_damage"])
+	_assert_true(d_fire_boost > d_fire_base, "火傷加成應提高火屬性攻擊傷害")
+	_assert_eq(d_water_same, d_fire_base, "火傷加成不應影響水屬性攻擊傷害")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

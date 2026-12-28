@@ -618,7 +618,11 @@ func build_player_combat_unit() -> Dictionary:
 		"res_wood": 0.0,
 		"res_water": 0.0,
 		"res_fire": 0.0,
-		"res_earth": 0.0
+		"res_earth": 0.0,
+		"elem_dmg_wood": 0.0,
+		"elem_dmg_water": 0.0,
+		"elem_dmg_fire": 0.0,
+		"elem_dmg_earth": 0.0
 	}
 	var raw_attrs: Dictionary = player.get("attributes", {"str": 10, "agi": 10, "int": 10, "vit": 10})
 	for ak: String in ["str", "agi", "int", "vit"]:
@@ -752,6 +756,12 @@ func build_player_combat_unit() -> Dictionary:
 		"element": "physical",
 		"attack_element": "physical",
 		"resistances": resistances,
+		"element_damage_bonus": {
+			"wood": float(bonus_acc["elem_dmg_wood"]),
+			"water": float(bonus_acc["elem_dmg_water"]),
+			"fire": float(bonus_acc["elem_dmg_fire"]),
+			"earth": float(bonus_acc["elem_dmg_earth"])
+		},
 		"skill_levels": (player.get("skill_levels", {}) as Dictionary).duplicate(true),
 		"active_sets": active_set_ids,
 		"statuses": {},
@@ -770,7 +780,7 @@ func _accumulate_single_stat(acc: Dictionary, stat_key: String, val: float) -> v
 	match stat_key:
 		"str", "agi", "int", "vit", "atk", "def", "max_hp", "max_mp", "speed", "first_turn_shield", "start_mp_bonus", "hp_regen_per_turn", "mp_regen_per_turn", "disable_hp_regen":
 			acc[stat_key] = int(acc.get(stat_key, 0)) + int(round(val))
-		"crit_chance_bonus", "crit_chance_increased_ratio", "crit_vs_burn_bonus", "crit_multiplier_bonus", "dodge_chance", "physical_lifesteal", "elemental_lifesteal", "damage_bonus_ratio", "damage_reduction_ratio", "res_wood", "res_water", "res_fire", "res_earth":
+		"crit_chance_bonus", "crit_chance_increased_ratio", "crit_vs_burn_bonus", "crit_multiplier_bonus", "dodge_chance", "physical_lifesteal", "elemental_lifesteal", "damage_bonus_ratio", "damage_reduction_ratio", "res_wood", "res_water", "res_fire", "res_earth", "elem_dmg_wood", "elem_dmg_water", "elem_dmg_fire", "elem_dmg_earth":
 			acc[stat_key] = float(acc.get(stat_key, 0.0)) + val
 		"base_crit_chance":
 			# 武器基礎暴率已獨立處理，避免重複加到 bonus

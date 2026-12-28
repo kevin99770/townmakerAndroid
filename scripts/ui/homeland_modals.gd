@@ -9,8 +9,9 @@ const UIThemeHelperRef = preload("res://scripts/ui/ui_theme_helper.gd")
 const SpriteLibraryRef = preload("res://scripts/world/sprite_library.gd")
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
 const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
+const ElementInfusionRef = preload("res://scripts/core/element_infusion.gd")
 
-const APP_VERSION_TEXT := "v1.5.0-test"
+const APP_VERSION_TEXT := "v1.6.0-test"
 
 signal message_emitted(text: String)
 
@@ -27,6 +28,7 @@ var forge_selected_inv_index: int = -1
 var forge_locked_affix_index: int = -1
 var forge_bag_filter: String = "all" # "all", "weapon", "armor", "accessory"
 var forge_confirm_salvage_mode: String = "" # "", "common", "magic"
+var forge_infusion_elements: Array[String] = []
 var selected_skill_slot: int = 0
 var selected_talent_node_id: String = ""
 var confirm_new_game_armed: bool = false
@@ -1018,9 +1020,83 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 
 
 func _build_forge_craft_view(forge_cfg: Dictionary) -> void:
+	var inf_rules: Dictionary = forge_cfg.get("infusion_rules", {})
+	forge_infusion_elements = ElementInfusionRef.sanitize_elements(forge_infusion_elements)
+	var sel_cnt: int = forge_infusion_elements.size()
+	var fail_pct: int = int(round(ElementInfusionRef.get_fail_chance(inf_rules, sel_cnt) * 100.0))
+	var ok_pct: int = 100 - fail_pct
+	var per_elem: int = max(1, int(inf_rules.get("shards_per_element", 2)))
+	var mats: Dictionary = GameState.player.get("materials", {})
+
+	# ── 自由多元素碎片注入面板（0～4 種，注入越多加成越強、失敗率越高） ──
+	var inf_card := PanelContainer.new()
+	inf_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.84, 0.68, 0.98, 0.85), 0.86, 16, 12))
+	body_container.add_child(inf_card)
+
+	var inf_vbox := VBoxContainer.new()
+	inf_vbox.add_theme_constant_override("separation", 8)
+	inf_card.add_child(inf_vbox)
+
+	var inf_hdr := Label.new()
+	inf_hdr.text = "【自由元素碎片注入（可多選 0～4 種｜每種額外消耗 %d 碎）】" % per_elem
+	inf_hdr.add_theme_font_size_override("font_size", 19)
+	inf_hdr.modulate = Color(0.92, 0.82, 1.0)
+	inf_vbox.add_child(inf_hdr)
+
+	var chip_row := HBoxContainer.new()
+	chip_row.add_theme_constant_override("separation", 10)
+	inf_vbox.add_child(chip_row)
+
+	var elem_meta := [
+		["wood", "木靈碎片", Color(0.42, 0.88, 0.48)],
+		["water", "水靈碎片", Color(0.40, 0.78, 1.0)],
+		["fire", "火靈碎片", Color(1.0, 0.52, 0.34)],
+		["earth", "土靈碎片", Color(0.94, 0.76, 0.38)]
+	]
+	for em: Array in elem_meta:
+		var ek: String = str(em[0])
+		var ename: String = str(em[1])
+		var ecol: Color = em[2]
+		var owned: int = int(mats.get(ek + "_shard", 0))
+		var is_on: bool = forge_infusion_elements.has(ek)
+		var cb := Button.new()
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.custom_minimum_size = Vector2(0, 48)
+		cb.text = "%s %s ×%d（持有 %d）" % ["☑" if is_on else "☐", ename.left(2) + "碎", per_elem, owned]
+		var cst := StyleBoxFlat.new()
+		cst.bg_color = Color(ecol.r * 0.28 + 0.06, ecol.g * 0.26 + 0.06, ecol.b * 0.26 + 0.06, 0.94) if is_on else Color(0.11, 0.10, 0.16, 0.86)
+		cst.border_color = ecol if is_on else Color(0.45, 0.44, 0.50, 0.72)
+		cst.set_border_width_all(3 if is_on else 1)
+		cst.set_corner_radius_all(8)
+		for sn: String in ["normal", "hover", "pressed", "focus"]:
+			cb.add_theme_stylebox_override(sn, cst)
+		cb.pressed.connect(func() -> void:
+			AudioManager.play("tap")
+			if forge_infusion_elements.has(ek):
+				forge_infusion_elements.erase(ek)
+			else:
+				forge_infusion_elements.append(ek)
+			_rebuild_content()
+		)
+		chip_row.add_child(cb)
+
+	var inf_desc := Label.new()
+	inf_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	inf_desc.add_theme_font_size_override("font_size", 16)
+	if sel_cnt == 0:
+		inf_desc.text = "未注入碎片：穩定鍛造（成功率 100%）。勾選碎片可注入武器元素傷／防具抗性／飾品對應功能！"
+		inf_desc.modulate = Color(0.76, 0.96, 0.80)
+	else:
+		var ck: String = str(sel_cnt)
+		var wd_pct: int = int(round(float((inf_rules.get("weapon_elem_dmg_by_count", {}) as Dictionary).get(ck, 0.10)) * 100.0))
+		var ar_pct: int = int(round(float((inf_rules.get("armor_res_by_count", {}) as Dictionary).get(ck, 0.12)) * 100.0))
+		inf_desc.text = "已注入 %d 種｜成功率 %d%%（失敗率 %d%%，失敗退回 50%% 石材）\n武器：各元素傷 +%d%%｜防具：各元素抗性 +%d%%｜飾品：附對應回血／回魔／暴率／減傷" % [sel_cnt, ok_pct, fail_pct, wd_pct, ar_pct]
+		inf_desc.modulate = Color(0.98, 0.88, 0.44) if fail_pct <= 30 else Color(1.0, 0.56, 0.48)
+	inf_vbox.add_child(inf_desc)
+
 	var craft_header := Label.new()
-	craft_header.text = "【鍛造隨機詞綴裝備（成品直接放入背包並自動選取）】"
-	craft_header.add_theme_font_size_override("font_size", 21)
+	craft_header.text = "【鍛造隨機詞綴裝備（成品自動選取｜目前成功率 %d%%）】" % ok_pct
+	craft_header.add_theme_font_size_override("font_size", 20)
 	craft_header.modulate = Color(1.0, 0.90, 0.62)
 	body_container.add_child(craft_header)
 
@@ -1033,8 +1109,10 @@ func _build_forge_craft_view(forge_cfg: Dictionary) -> void:
 
 	for r_var: Variant in forge_cfg.get("craft_recipes", []):
 		var r: Dictionary = r_var
-		var cost: Dictionary = GameState.get_discounted_cost(r.get("cost", {}), "forge_discount")
+		var base_cost_disc: Dictionary = GameState.get_discounted_cost(r.get("cost", {}), "forge_discount")
+		var total_cost: Dictionary = ElementInfusionRef.build_total_cost(base_cost_disc, inf_rules, forge_infusion_elements)
 		var base_def: Dictionary = DataDB.get_item(str(r.get("base_item_id", "element_blade")))
+		var r_slot: String = str(base_def.get("slot", "weapon"))
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1055,22 +1133,39 @@ func _build_forge_craft_view(forge_cfg: Dictionary) -> void:
 			row.add_child(ir)
 
 		var lbl := Label.new()
-		lbl.text = "%s\n消耗：%s" % [str(r.get("name_zh", "")), _format_cost(cost)]
+		lbl.text = "%s\n消耗：%s" % [str(r.get("name_zh", "")), _format_cost(total_cost)]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 17)
+		lbl.add_theme_font_size_override("font_size", 16)
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(lbl)
 
 		var btn := Button.new()
-		btn.text = "鍛造"
-		btn.custom_minimum_size = Vector2(106, 52)
-		btn.disabled = not GameState.has_materials(cost)
+		btn.text = ("鍛造\n%d%%" % ok_pct) if sel_cnt > 0 else "鍛造"
+		btn.custom_minimum_size = Vector2(106, 54)
+		btn.disabled = not GameState.has_materials(total_cost)
+		btn.modulate = Color(1.0, 0.88, 0.48) if sel_cnt > 0 else Color(1, 1, 1)
 		btn.pressed.connect(func() -> void:
-			if not GameState.spend_materials(cost):
+			if not GameState.spend_materials(total_cost):
 				return
 			var env_bonus: float = EnvCalcRef.new(DataDB.realm_rules).get_rarity_bonus(GameState.homeland.get("computed_env_weights", {}))
 			var craft_ilvl: int = max(1, int(GameState.player.get("level", 1)))
-			var eq: Dictionary = loot_gen.generate_equipment(str(r.get("base_item_id", "element_blade")), env_bonus, rng, "", craft_ilvl)
+			var raw_eq: Dictionary = loot_gen.generate_equipment(str(r.get("base_item_id", "element_blade")), env_bonus, rng, "", craft_ilvl)
+			var inf_res: Dictionary = ElementInfusionRef.resolve_craft_attempt(raw_eq, r_slot, inf_rules, forge_infusion_elements, base_cost_disc, rng)
+			if not bool(inf_res.get("success", false)):
+				var refund: Dictionary = inf_res.get("refund", {})
+				for rk_v: Variant in refund.keys():
+					GameState.add_material(str(rk_v), int(refund[rk_v]))
+				SaveManager.save_game()
+				AudioManager.play("error")
+				var fail_msg: String = "鍛造失敗！多元素失控碎裂（失敗率 %d%%）%s" % [
+					fail_pct,
+					("，退回：%s" % DataDB.format_materials(refund)) if not refund.is_empty() else ""
+				]
+				feedback_label.text = fail_msg
+				message_emitted.emit(fail_msg)
+				_rebuild_content()
+				return
+			var eq: Dictionary = inf_res["equipment"]
 			var inv: Array = GameState.player.get("inventory_equipment", [])
 			inv.append(eq)
 			GameState.player["inventory_equipment"] = inv
@@ -1081,7 +1176,7 @@ func _build_forge_craft_view(forge_cfg: Dictionary) -> void:
 			SaveManager.save_game()
 			AudioManager.play("build")
 			var r_name: String = DataDB.get_rarity_display_name(str(eq.get("rarity", "common")))
-			var msg: String = "鍛造完成：[Lv.%d %s] %s（已於右側顯示詳情）" % [craft_ilvl, r_name, str(eq["name_zh"])]
+			var msg: String = "鍛造成功：[Lv.%d %s] %s（已於右側顯示詳情）" % [craft_ilvl, r_name, str(eq["name_zh"])]
 			feedback_label.text = msg
 			message_emitted.emit(msg)
 			_rebuild_content()

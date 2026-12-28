@@ -31,7 +31,12 @@
     { "id": "obsidian_plate", "name_zh": "黑曜重甲", "slot": "armor", "base_stats": { "def": 13, "max_hp": 65 } },
     { "id": "copper_ring", "name_zh": "古銅戒", "slot": "accessory", "base_stats": { "max_hp": 12 } },
     { "id": "emerald_pendant", "name_zh": "翡翠護符", "slot": "accessory", "base_stats": { "max_hp": 24, "max_mp": 18 } },
-    { "id": "ruby_signet", "name_zh": "紅玉徽戒", "slot": "accessory", "base_stats": { "atk": 6, "speed": 2 } }
+    { "id": "ruby_signet", "name_zh": "紅玉徽戒", "slot": "accessory", "base_stats": { "atk": 6, "speed": 2 } },
+    { "id": "arcane_staff", "name_zh": "奧術法杖", "slot": "weapon", "base_stats": { "atk": 13, "max_mp": 35, "elemental_lifesteal": 0.08, "base_crit_chance": 0.10 } },
+    { "id": "hunter_longbow", "name_zh": "獵影長弓", "slot": "weapon", "base_stats": { "atk": 19, "base_crit_chance": 0.14, "dodge_chance": 0.08 } },
+    { "id": "twin_daggers", "name_zh": "雙影匕首", "slot": "weapon", "base_stats": { "atk": 14, "base_crit_chance": 0.16, "physical_lifesteal": 0.08 } },
+    { "id": "berserker_axe", "name_zh": "狂戰巨斧", "slot": "weapon", "base_stats": { "atk": 22, "base_crit_chance": 0.07, "crit_multiplier_bonus": 0.25 } },
+    { "id": "bastion_hammer", "name_zh": "堡壘戰鎚", "slot": "weapon", "base_stats": { "atk": 20, "def": 3, "first_turn_shield": 22, "base_crit_chance": 0.06 } }
   ],
   "affixes": [
     { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "min": 3, "max": 8, "slots": ["weapon", "accessory"], "is_ratio": false },

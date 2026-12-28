@@ -110,7 +110,9 @@ func calculate_damage(
 	var res_mult: float = 1.0 - clamped_res
 
 	var shatter_mult: float = status_system.get_shatter_multiplier(defender)
-	var bonus_dmg_mult: float = 1.0 + float(attacker.get("damage_bonus_ratio", 0.0))
+	var elem_dmg_map: Dictionary = attacker.get("element_damage_bonus", {})
+	var elem_dmg_bonus: float = float(elem_dmg_map.get(attack_element, 0.0))
+	var bonus_dmg_mult: float = 1.0 + float(attacker.get("damage_bonus_ratio", 0.0)) + elem_dmg_bonus
 	var dmg_reduction_mult: float = max(0.1, 1.0 - float(defender.get("damage_reduction_ratio", 0.0)))
 
 	var final_float: float = base_damage * matchup_mult * res_mult * crit_mult * shatter_mult * bonus_dmg_mult * dmg_reduction_mult * guard_mult

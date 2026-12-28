@@ -61,6 +61,7 @@
 - [x] ✅ 完成 v1.3.0 鐵匠鋪升級與格狀裝備重構：三子分頁（裝備背包／鍛造裝備／符文鑲嵌）、穿戴 4 格與 5 欄格狀背包（點擊後右側顯示完整數值與差值）、分類篩選、單件與批次分解（普通／藍白，二次確認防誤刪）、鎖定 1 條詞綴洗鍊（`data/recipes.json` + `LootGenerator`；全 6 套無頭測試共 1,127 項檢查通過）
 - [x] ✅ 完成 v1.4.0 戰鬥儲物格狀檢視、地圖裝置詞條與秘境事件房：抽離共用 `EquipmentGridUI` 統一主塔／秘境儲物空間為方格＋右側詳情卡；新增 `RealmMapDevice` 與 6 種可選地圖裝置詞條（最多啟用 2 項）；新增 `data/realm_events.json` 5 種程序事件房（`run_buffs` 單局有效；全 6 套無頭測試共 1,157 項檢查通過）
 - [x] ✅ 完成 v1.5.0 PoE 式 `T1～T5` 詞綴階級區間與儲物空間閉包洩漏修復：`data/affixes.json`（`schema_version: 3`）新增 `affix_tiers`、`LootGenerator` 依 `item_level` 解鎖階級與區間、`EquipmentGridUI`/鐵匠鋪顯示 `[T1]～[T5]` 徽章與 `(min～max)` 範圍；修復 `CombatStorageModal`/`RealmStorageModal` `render_ref` 循環參照（`--verbose` 零洩漏）；彙整 [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)（全 6 套無頭測試共 1,600 項檢查通過）
+- [x] ✅ 完成 v1.6.0 武器擴充與自由多元素碎片注入鍛造：新增 5 種武器（奧術法杖、獵影長弓［高傷／高暴／閃避］、雙影匕首、狂戰巨斧、堡壘戰鎚）、`ElementInfusion` 支援 0～4 種碎片風險注入（武器元素傷害／防具抗性／飾品功能）、`CombatEngine` 套用 `element_damage_bonus`；建立 [EQUIPMENT_AND_AFFIXES.md](EQUIPMENT_AND_AFFIXES.md)（全 6 套無頭測試共 1,646 項檢查通過）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

@@ -56,6 +56,36 @@
         "name_zh": "鑄造紅玉徽戒（攻速飾品）",
         "base_item_id": "ruby_signet",
         "cost": { "fire_shard": 2, "earth_shard": 2, "gold": 55 }
+      },
+      {
+        "id": "craft_arcane_staff",
+        "name_zh": "鍛造奧術法杖（高MP／元吸／自由注入）",
+        "base_item_id": "arcane_staff",
+        "cost": { "wood_log": 6, "stone_chunk": 4, "gold": 50 }
+      },
+      {
+        "id": "craft_hunter_longbow",
+        "name_zh": "製作獵影長弓（高傷／高暴／閃避）",
+        "base_item_id": "hunter_longbow",
+        "cost": { "wood_log": 8, "stone_chunk": 4, "gold": 55 }
+      },
+      {
+        "id": "craft_twin_daggers",
+        "name_zh": "鍛造雙影匕首（高暴率／物吸）",
+        "base_item_id": "twin_daggers",
+        "cost": { "stone_chunk": 7, "wood_log": 3, "gold": 52 }
+      },
+      {
+        "id": "craft_berserker_axe",
+        "name_zh": "鍛造狂戰巨斧（高攻／高暴傷）",
+        "base_item_id": "berserker_axe",
+        "cost": { "stone_chunk": 10, "wood_log": 4, "gold": 60 }
+      },
+      {
+        "id": "craft_bastion_hammer",
+        "name_zh": "鍛造堡壘戰鎚（高攻／開戰護盾）",
+        "base_item_id": "bastion_hammer",
+        "cost": { "stone_chunk": 12, "wood_log": 3, "gold": 60 }
       }
     ],
     "reroll_cost": { "gold": 30, "stone_chunk": 3 },
@@ -66,6 +96,41 @@
       "magic": { "stone_chunk": 3, "gold": 18, "random_shards": 1 },
       "rare": { "stone_chunk": 5, "gold": 40, "random_shards": 2 },
       "unique": { "stone_chunk": 8, "gold": 85, "random_shards": 4 }
+    },
+    "infusion_rules": {
+      "shards_per_element": 2,
+      "shard_item_map": {
+        "wood": "wood_shard",
+        "water": "water_shard",
+        "fire": "fire_shard",
+        "earth": "earth_shard"
+      },
+      "fail_chance_by_count": {
+        "0": 0.0,
+        "1": 0.12,
+        "2": 0.28,
+        "3": 0.45,
+        "4": 0.62
+      },
+      "weapon_elem_dmg_by_count": {
+        "1": 0.10,
+        "2": 0.12,
+        "3": 0.15,
+        "4": 0.18
+      },
+      "armor_res_by_count": {
+        "1": 0.12,
+        "2": 0.14,
+        "3": 0.16,
+        "4": 0.18
+      },
+      "accessory_secondary_bonus": {
+        "wood": { "id": "inf_wood_regen", "name_zh": "森息", "stat": "hp_regen_per_turn", "value": 5, "is_ratio": false },
+        "water": { "id": "inf_water_mp", "name_zh": "潮湧", "stat": "mp_regen_per_turn", "value": 2, "is_ratio": false },
+        "fire": { "id": "inf_fire_crit", "name_zh": "熾芒", "stat": "crit_chance_bonus", "value": 0.06, "is_ratio": true },
+        "earth": { "id": "inf_earth_def", "name_zh": "岩護", "stat": "damage_reduction_ratio", "value": 0.05, "is_ratio": true }
+      },
+      "fail_refund_stone_ratio": 0.5
     }
   },
   "alchemy": [
