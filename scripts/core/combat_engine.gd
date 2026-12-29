@@ -11,6 +11,8 @@ var skills_by_id: Dictionary
 var items_by_id: Dictionary
 var status_system: StatusSystemRef
 var rng: RandomNumberGenerator
+var _elements_raw: Dictionary
+var _statuses_by_id: Dictionary
 
 
 func _init(
@@ -21,6 +23,8 @@ func _init(
 	p_items_by_id: Dictionary = {},
 	p_rng: RandomNumberGenerator = null
 ) -> void:
+	_elements_raw = p_elements_raw
+	_statuses_by_id = p_statuses_by_id
 	elements_by_id = {}
 	for elem_variant: Variant in p_elements_raw.get("elements", []):
 		if typeof(elem_variant) == TYPE_DICTIONARY:
@@ -631,3 +635,120 @@ func _roll_crit(actor: Dictionary, target: Dictionary = {}, extra_flat_crit: flo
 	# 相對暴擊公式：基本暴擊率 + 基本暴擊率 × 增加% + 固定加成
 	var crit_chance: float = clampf(base_crit * (1.0 + inc_ratio) + flat_bonus, 0.0, max_crit)
 	return rng.randf() < crit_chance
+
+
+## 無頭預估單次行動（普攻或技能）的非暴擊／暴擊傷害與回復／護盾數值，供主塔戰鬥按鈕即時預覽共用。
+func preview_action_damage(attacker: Dictionary, defender: Dictionary, action: Dictionary) -> Dictionary:
+	var atype: String = str(action.get("type", "attack"))
+	if atype == "attack":
+		var atk_elem: String = str(attacker.get("attack_element", attacker.get("element", "physical")))
+		var calc: Dictionary = calculate_damage(attacker, defender, atk_elem, 1.0, false, bool(defender.get("is_guarding", false)))
+		var crit_calc: Dictionary = calculate_damage(attacker, defender, atk_elem, 1.0, true, bool(defender.get("is_guarding", false)))
+		return {
+			"kind": "damage",
+			"hits": 1,
+			"per_hit": int(calc["final_damage"]),
+			"total": int(calc["final_damage"]),
+			"crit_total": int(crit_calc["final_damage"]),
+			"matchup_multiplier": float(calc["matchup_multiplier"]),
+			"bonus_triggered": false
+		}
+	if atype == "skill":
+		var sid: String = str(action.get("skill_id", ""))
+		var sk: Dictionary = skills_by_id.get(sid, {})
+		if sk.is_empty():
+			return {"kind": "none"}
+		var sk_lv: int = int((attacker.get("skill_levels", {}) as Dictionary).get(sid, 1))
+		var eff: Dictionary = CombatEngine.get_effective_skill_stats(sk, sk_lv, combat_balance)
+		if str(sk.get("target", "enemy")) == "self":
+			var heal_v: int = int(eff.get("heal_hp", 0))
+			if heal_v > 0 and bool(attacker.get("disable_hp_regen", false)):
+				heal_v = 0
+			return {
+				"kind": "support",
+				"heal_hp": heal_v,
+				"shield_amount": int(eff.get("shield_amount", 0))
+			}
+		var mult: float = float(eff.get("damage_multiplier", 1.0))
+		var bonus_triggered: bool = false
+		var bonus_cfg: Variant = sk.get("bonus_vs_status", null)
+		if typeof(bonus_cfg) == TYPE_DICTIONARY:
+			var bdict: Dictionary = bonus_cfg
+			var need_st: String = str(bdict.get("status_id", ""))
+			if not need_st.is_empty() and status_system.has_status(defender, need_st):
+				mult += float(bdict.get("extra_multiplier", 0.0))
+				bonus_triggered = true
+		var any_debuff_bonus: float = float(sk.get("bonus_vs_any_debuff", 0.0))
+		if any_debuff_bonus > 0.0 and _has_any_debuff(defender):
+			mult += any_debuff_bonus
+			bonus_triggered = true
+		var sk_elem: String = str(sk.get("element", "physical"))
+		var hits: int = max(1, int(eff.get("hits", 1)))
+		var calc_s: Dictionary = calculate_damage(attacker, defender, sk_elem, mult, false, bool(defender.get("is_guarding", false)))
+		var crit_s: Dictionary = calculate_damage(attacker, defender, sk_elem, mult, true, bool(defender.get("is_guarding", false)))
+		return {
+			"kind": "damage",
+			"hits": hits,
+			"per_hit": int(calc_s["final_damage"]),
+			"total": int(calc_s["final_damage"]) * hits,
+			"crit_total": int(crit_s["final_damage"]) * hits,
+			"matchup_multiplier": float(calc_s["matchup_multiplier"]),
+			"bonus_triggered": bonus_triggered,
+			"shield_on_hit": int(eff.get("shield_on_hit", 0))
+		}
+	return {"kind": "none"}
+
+
+## 固定主塔弱怪一鍵掃蕩無頭模擬（禁頭目，以確定性普攻互毆模擬並要求勝後剩餘血量 >= 65%）。
+func simulate_quick_sweep(
+	hero_unit: Dictionary,
+	enemy_unit: Dictionary,
+	mode: String = "tower",
+	max_turns: int = 40,
+	min_hp_ratio: float = 0.65
+) -> Dictionary:
+	var e_def: Dictionary = enemy_unit.get("_def", {})
+	if bool(enemy_unit.get("is_boss", false)) or bool(e_def.get("is_boss", false)):
+		return {"eligible": false, "can_win": false, "reason": "boss"}
+	var orig_hp: int = max(1, int(hero_unit.get("hp", 1)))
+	var max_hp: int = max(1, int(hero_unit.get("max_hp", orig_hp)))
+	var h_copy: Dictionary = hero_unit.duplicate(true)
+	var e_copy: Dictionary = enemy_unit.duplicate(true)
+	# 確定性保守模擬：固定種子，且讓勇者不依賴運氣暴擊與閃避（敵方則照常計算），確保玩家實戰絕不因掃蕩暴斃
+	h_copy["disable_crit"] = true
+	h_copy["dodge_chance"] = 0.0
+	var sim_rng := RandomNumberGenerator.new()
+	sim_rng.seed = 424242
+	var sim_eng := CombatEngine.new(_elements_raw, _statuses_by_id, combat_balance, skills_by_id, items_by_id, sim_rng)
+	sim_eng.apply_battle_start_relics(h_copy)
+	var turns: int = 0
+	for _t in range(max(1, max_turns)):
+		turns += 1
+		sim_eng.execute_action(h_copy, e_copy, {"type": "attack"}, mode)
+		if int(e_copy.get("hp", 0)) <= 0 or int(h_copy.get("hp", 0)) <= 0:
+			break
+		sim_eng.execute_action(e_copy, h_copy, {"type": "attack"}, mode)
+		if int(e_copy.get("hp", 0)) <= 0 or int(h_copy.get("hp", 0)) <= 0:
+			break
+	var rem_hp: int = max(0, int(h_copy.get("hp", 0)))
+	var rem_mp: int = clampi(int(h_copy.get("mp", int(hero_unit.get("mp", 0)))), 0, int(h_copy.get("max_mp", 50)))
+	var can_win: bool = (int(e_copy.get("hp", 0)) <= 0 and rem_hp > 0)
+	var hp_ratio: float = float(rem_hp) / float(max_hp)
+	var hp_cost: int = max(0, orig_hp - rem_hp)
+	var eligible: bool = can_win and hp_ratio >= min_hp_ratio
+	var reason: String = "ok"
+	if not can_win:
+		reason = "cannot_win_basic"
+	elif not eligible:
+		reason = "hp_below_threshold"
+	return {
+		"eligible": eligible,
+		"can_win": can_win,
+		"turns": turns,
+		"remaining_hp": rem_hp,
+		"remaining_mp": rem_mp,
+		"hp_cost": hp_cost,
+		"hp_ratio": hp_ratio,
+		"reason": reason
+	}
+

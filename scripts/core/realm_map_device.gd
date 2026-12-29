@@ -67,7 +67,9 @@ static func aggregate_effects(realm_rules: Dictionary, selected_ids: Array) -> D
 		"gold_boss_gem_bonus": 0,
 		"extra_events": 0,
 		"extra_chests": 0,
-		"hero_crit_mult_bonus": 0.0
+		"hero_crit_mult_bonus": 0.0,
+		"set_drop_bonus": 0.0,
+		"extra_card_drop_bonus": 0.0
 	}
 	for mid: String in sanitize_selected_ids(realm_rules, selected_ids):
 		var def: Dictionary = get_modifier_by_id(realm_rules, mid)
@@ -89,6 +91,8 @@ static func aggregate_effects(realm_rules: Dictionary, selected_ids: Array) -> D
 		eff["extra_events"] = int(eff["extra_events"]) + int(m.get("extra_events", 0))
 		eff["extra_chests"] = int(eff["extra_chests"]) + int(m.get("extra_chests", 0))
 		eff["hero_crit_mult_bonus"] = float(eff["hero_crit_mult_bonus"]) + float(m.get("hero_crit_mult_bonus", 0.0))
+		eff["set_drop_bonus"] = float(eff["set_drop_bonus"]) + float(m.get("set_drop_bonus", 0.0))
+		eff["extra_card_drop_bonus"] = float(eff["extra_card_drop_bonus"]) + float(m.get("extra_card_drop_bonus", 0.0))
 	return eff
 
 

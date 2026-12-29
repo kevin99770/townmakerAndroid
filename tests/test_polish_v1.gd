@@ -685,12 +685,12 @@ func _run_all() -> void:
 
 	# 17. v1.4.0 戰鬥儲物共用格狀工具、地圖裝置詞條、秘境事件房生成與結算、舊存檔遷移
 	_assert_true(int(data_db.realm_rules.get("schema_version", 0)) >= 4, "realm_rules.json schema_version 應至少為 4")
-	_assert_eq((data_db.get_all_realm_events() as Array).size(), 5, "realm_events.json 應定義 5 種奇遇事件房")
+	_assert_eq((data_db.get_all_realm_events() as Array).size(), 8, "realm_events.json 應定義 8 種奇遇事件房")
 	var eq_ui_scr := load("res://scripts/ui/equipment_grid_ui.gd") as GDScript
 	_assert_true(eq_ui_scr != null, "EquipmentGridUI 共用腳本應可載入")
 
 	var map_dev := load("res://scripts/core/realm_map_device.gd") as GDScript
-	_assert_eq((map_dev.get_modifiers(data_db.realm_rules) as Array).size(), 6, "應定義 6 種地圖裝置詞條")
+	_assert_eq((map_dev.get_modifiers(data_db.realm_rules) as Array).size(), 8, "應定義 8 種地圖裝置詞條")
 	var sanitized_mods: Array[String] = map_dev.sanitize_selected_ids(data_db.realm_rules, ["blood_bounty", "blood_bounty", "bogus_id", "golden_hunt", "event_convergence"])
 	_assert_eq(sanitized_mods.size(), 2, "地圖裝置詞條最多應限制為 2 項且去除重複與無效 ID")
 	_assert_eq(sanitized_mods[0], "blood_bounty", "sanitized 第 1 項應保留 blood_bounty")
@@ -881,7 +881,7 @@ func _run_all() -> void:
 	_assert_eq(str(pros_max["rank_zh"]), "奇蹟領地", "繁榮度達 500 稱號應對齊 cosmetics.json 為奇蹟領地")
 
 	# ─── v1.7.0 家園線性係數、雙屬性混搭菁英、逆向雙排除與秘境遠程射程驗證 ───
-	_assert_eq(int(data_db.realm_rules.get("schema_version", 0)), 5, "realm_rules.json schema_version 應為 5")
+	_assert_true(int(data_db.realm_rules.get("schema_version", 0)) >= 5, "realm_rules.json schema_version 應為 5 以上")
 	var env_sc: Dictionary = data_db.realm_rules.get("environment_scaling", {})
 	_assert_true(absf(float(env_sc.get("enemy_hp_per_weight", 0.0)) - 0.018) < 0.0001, "環境 HP 線性係數應微調為 0.018")
 	_assert_true(absf(float(env_sc.get("enemy_atk_per_weight", 0.0)) - 0.012) < 0.0001, "環境 ATK 線性係數應微調為 0.012")
@@ -1456,6 +1456,85 @@ func _run_all() -> void:
 	var ab_res: Dictionary = eng13.execute_action(sk_actor, {"hp": 500, "max_hp": 500, "def": 0, "dodge_chance": 0.0, "element": "physical", "resistances": {}, "statuses": {}, "shield": 0, "is_guarding": false}, {"type": "skill", "skill_id": "aegis_bash"}, "tower")
 	_assert_eq(int(ab_res.get("skill_shield_added", 0)), 28, "壁壘盾擊 Lv.1 命中應額外獲得 28 點護盾")
 	_assert_eq(int(sk_actor.get("shield", 0)), 28, "壁壘盾擊施放後勇者護盾應增加至 28")
+
+	# ── 27. v1.14.0 戰鬥倍速 1×/2×、固定主塔弱怪一鍵掃蕩、即時傷害預覽與 3 新奇遇／2 新詞條 ──
+	game_state.reset_new_game()
+	_assert_eq(game_state.get_combat_speed(), 1, "新遊戲預設戰鬥倍速應為 1×")
+	_assert_eq(game_state.get_combat_speed_scale(), 1.0, "1× 戰鬥倍速係數應為 1.0")
+	_assert_eq(game_state.toggle_combat_speed(), 2, "切換一次後應變為 2× 疾速")
+	_assert_eq(game_state.get_combat_speed_scale(), 0.5, "2× 戰鬥倍速係數應為 0.5")
+	var spd_save: Dictionary = game_state.to_save_dict()
+	game_state.reset_new_game()
+	game_state.from_save_dict(spd_save)
+	_assert_eq(game_state.get_combat_speed(), 2, "2× 倍速設定應完整持久化與還原")
+	var legacy_no_set: Dictionary = game_state.to_save_dict()
+	(legacy_no_set["player"] as Dictionary).erase("settings")
+	game_state.from_save_dict(legacy_no_set)
+	_assert_eq(game_state.get_combat_speed(), 1, "舊存檔缺少 settings 時應安全遷移回 1×")
+
+	# 無頭傷害預覽 preview_action_damage 測試
+	var prev_atk: Dictionary = eng13.preview_action_damage(sk_actor, at_target, {"type": "attack"})
+	_assert_eq(str(prev_atk.get("kind", "")), "damage", "普攻預覽類型應為 damage")
+	_assert_true(int(prev_atk.get("total", 0)) >= 40, "ATK 45 對 DEF 0 目標普攻預覽應 >= 40")
+	var prev_flurry: Dictionary = eng13.preview_action_damage(sk_actor, at_target, {"type": "skill", "skill_id": "phantom_flurry"})
+	_assert_eq(int(prev_flurry.get("hits", 0)), 2, "幻影雙連斬預覽應回傳 2 段打擊")
+	_assert_eq(int(prev_flurry.get("total", 0)), int(prev_flurry.get("per_hit", 0)) * 2, "雙段技能預覽總傷應為單段 ×2")
+	var prev_tempest: Dictionary = eng13.preview_action_damage(sk_actor, at_target, {"type": "skill", "skill_id": "arcane_tempest"})
+	_assert_true(bool(prev_tempest.get("bonus_triggered", false)), "奧術風暴預覽對中毒目標應顯示狀態追擊觸發")
+	var prev_bash: Dictionary = eng13.preview_action_damage(sk_actor, at_target, {"type": "skill", "skill_id": "aegis_bash"})
+	_assert_eq(int(prev_bash.get("shield_on_hit", 0)), 28, "壁壘盾擊預覽應回報命中護盾 +28")
+	var prev_guard: Dictionary = eng13.preview_action_damage(sk_actor, at_target, {"type": "skill", "skill_id": "stone_guard"})
+	_assert_eq(str(prev_guard.get("kind", "")), "support", "石膚守護預覽類型應為 support")
+	_assert_true(int(prev_guard.get("shield_amount", 0)) > 0, "石膚守護預覽應回報護盾量")
+
+	# 固定主塔弱怪一鍵掃蕩 simulate_quick_sweep 與共用勝利結算測試
+	var sweep_hero := {"hp": 300, "max_hp": 300, "mp": 60, "max_mp": 60, "atk": 65, "def": 25, "speed": 14, "base_crit_chance": 0.1, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+	var weak_enemy := {"enemy_id": "wood_treant", "name_zh": "弱小樹妖", "is_boss": false, "hp": 50, "max_hp": 50, "atk": 12, "def": 4, "speed": 8, "element": "wood", "resistances": {}, "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false, "_def": data_db.get_enemy("wood_treant")}
+	var boss_enemy := weak_enemy.duplicate(true)
+	boss_enemy["is_boss"] = true
+	var tough_enemy := weak_enemy.duplicate(true)
+	tough_enemy["hp"] = 800
+	tough_enemy["max_hp"] = 800
+	tough_enemy["atk"] = 95
+	var sim_ok: Dictionary = eng13.simulate_quick_sweep(sweep_hero, weak_enemy, "tower")
+	_assert_true(bool(sim_ok.get("eligible", false)), "高戰力打弱小非頭目怪應符合一鍵掃蕩資格")
+	_assert_true(float(sim_ok.get("hp_ratio", 0.0)) >= 0.65, "合格掃蕩勝後剩餘血量比例應 >= 65%")
+	var sim_boss: Dictionary = eng13.simulate_quick_sweep(sweep_hero, boss_enemy, "tower")
+	_assert_true(not bool(sim_boss.get("eligible", false)) and str(sim_boss.get("reason", "")) == "boss", "頭目怪絕對禁止一鍵掃蕩")
+	var sim_tough: Dictionary = eng13.simulate_quick_sweep(sweep_hero, tough_enemy, "tower")
+	_assert_true(not bool(sim_tough.get("eligible", false)), "高威脅強怪不應符合一鍵掃蕩資格")
+
+	game_state.reset_new_game()
+	var t_unit14: Dictionary = game_state.build_tower_enemy_unit({"id": "f1_e1", "enemy_id": "wood_treant"}, 1)
+	var exp_before14: int = int(game_state.player.get("exp", 0))
+	var settle14: Dictionary = game_state.settle_tower_enemy_victory(t_unit14, 1, "f1_e1", rng13)
+	_assert_true(game_state.is_tower_flag_set(1, "defeated_enemies", "f1_e1"), "共用主塔結算應標記怪物已擊敗")
+	_assert_true(int(settle14.get("exp_gain", 0)) > 0 and (int(game_state.player.get("exp", 0)) > exp_before14 or int(game_state.player.get("level", 1)) > 1), "共用主塔結算應正確發放經驗值")
+
+	# 3 種新秘境事件房（古鍛造鐵砧、暗影試煉之鏡、鍍金秘藏祭壇）與 2 種新地圖詞條（套裝獵手、秘寶卡匣）
+	var mod14_eff: Dictionary = map_dev.aggregate_effects(data_db.realm_rules, ["set_hunter", "card_vault"])
+	_assert_true(float(mod14_eff.get("set_drop_bonus", 0.0)) >= 0.20, "套裝獵手刻印應聚合 set_drop_bonus >= 0.20")
+	_assert_true(float(mod14_eff.get("extra_card_drop_bonus", 0.0)) >= 0.15, "秘寶卡匣刻印應聚合 extra_card_drop_bonus >= 0.15")
+	_assert_eq(int(mod14_eff.get("extra_chests", 0)), 1, "秘寶卡匣刻印應額外增加 1 個寶箱")
+
+	game_state.reset_new_game()
+	game_state.start_realm_run(141414, ["set_hunter", "card_vault"])
+	var ev_hero14: Dictionary = game_state.build_player_combat_unit()
+	var ev_mirror := {"event_id": "shadow_mirror", "resolved": false}
+	var r_mirror: Dictionary = game_state.resolve_realm_event_choice(ev_mirror, "face_shadow", ev_hero14, rng13)
+	_assert_true(bool(r_mirror.get("ok", false)), "暗影試煉之鏡『直面倒影』應可成功結算")
+	_assert_true(float((game_state.realm.get("run_buffs", {}) as Dictionary).get("double_strike_bonus", 0.0)) >= 0.18, "直面倒影應賦予本局疾速連擊 +18%")
+	var ev_gilded := {"event_id": "gilded_shrine", "resolved": false}
+	var r_gilded: Dictionary = game_state.resolve_realm_event_choice(ev_gilded, "pray_card", ev_hero14, rng13)
+	_assert_true(bool(r_gilded.get("ok", false)), "鍍金秘藏祭壇『虔誠祈卡』應可成功結算")
+	var pend_cards14: Dictionary = (game_state.realm.get("pending_loot", {}) as Dictionary).get("cards", {})
+	var card_total14: int = 0
+	for ck_v: Variant in pend_cards14.values():
+		card_total14 += int(ck_v)
+	_assert_true(card_total14 >= 1, "虔誠祈卡應保底產出至少 1 張臨時功能卡")
+	var ev_anvil := {"event_id": "forge_anvil", "resolved": false}
+	var r_anvil: Dictionary = game_state.resolve_realm_event_choice(ev_anvil, "dismantle_core", ev_hero14, rng13)
+	_assert_true(bool(r_anvil.get("ok", false)), "古鍛造鐵砧『拆解爐心』應可成功結算")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

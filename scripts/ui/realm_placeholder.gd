@@ -38,6 +38,7 @@ var floor_state: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var is_animating: bool = false
 var floor_turn_count: int = 0
+var speed_btn: Button
 
 
 func _apply_floor_affix_to_hero(unit: Dictionary) -> void:
@@ -78,6 +79,10 @@ func _apply_floor_affix_to_hero(unit: Dictionary) -> void:
 				"crit_chance_bonus":
 					unit["crit_chance_bonus"] = float(unit.get("crit_chance_bonus", 0.0)) + bv
 					unit["total_crit_chance"] = minf(0.90, float(unit.get("total_crit_chance", 0.05)) + bv)
+				"crit_multiplier_bonus":
+					unit["crit_multiplier_bonus"] = float(unit.get("crit_multiplier_bonus", 0.0)) + bv
+				"double_strike_bonus":
+					unit["double_strike_bonus"] = float(unit.get("double_strike_bonus", 0.0)) + bv
 				"dodge_chance":
 					unit["dodge_chance"] = clampf(float(unit.get("dodge_chance", 0.0)) + bv, 0.0, max_dodge)
 
@@ -186,6 +191,17 @@ func _build_ui() -> void:
 	title_label.modulate = Color(0.98, 0.86, 1.0)
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(title_label)
+
+	speed_btn = Button.new()
+	speed_btn.custom_minimum_size = Vector2(114, 44)
+	speed_btn.pressed.connect(func() -> void:
+		var nxt: int = GameState.toggle_combat_speed()
+		AudioManager.play("tap")
+		SaveManager.save_game()
+		status_label.text = "⚡ 秘境戰鬥演出已切換為 %d× 倍速！" % nxt
+		_refresh()
+	)
+	top_bar.add_child(speed_btn)
 
 	var blocked_home_btn := Button.new()
 	blocked_home_btn.text = "回家(鎖定)"
@@ -1266,6 +1282,10 @@ func _roll_equipment_rarity_with_floor(min_rarity: String, extra_rarity_bonus: f
 	var rarity_bonus: float = float(floor_state.get("rarity_bonus", 0.0)) + extra_rarity_bonus
 	var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
 	var rolled_id: String = str(loot_gen.roll_rarity(rarity_bonus, rng).get("id", "common"))
+	var mod_eff: Dictionary = GameState.realm.get("map_device_effects", {})
+	var set_bonus: float = float(mod_eff.get("set_drop_bonus", 0.0))
+	if set_bonus > 0.0 and rolled_id != "unique" and rolled_id != "set" and rng.randf() < set_bonus:
+		rolled_id = "set"
 	var order := ["common", "magic", "rare", "set", "unique"]
 	if not min_rarity.is_empty():
 		var min_i: int = order.find(min_rarity)
@@ -1288,6 +1308,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 	is_animating = true
 	canvas.input_locked = true
 	canvas.follow_camera = true
+	var spd_scale: float = GameState.get_combat_speed_scale()
 	if typeof(target_enemy) == TYPE_DICTIONARY:
 		var target_ec: Array = (target_enemy as Dictionary).get("cell", [0, 0])
 		var from_px: Vector2 = canvas.cell_to_world_pos(Vector2(float(_get_player_cell().x), float(_get_player_cell().y)))
@@ -1297,7 +1318,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		lunge_tw.tween_method(func(t: float) -> void:
 			canvas.player_lunge_offset = lunge_dir * sin(t * PI)
 			canvas.queue_redraw()
-		, 0.0, 1.0, 0.14)
+		, 0.0, 1.0, 0.14 * spd_scale)
 		await lunge_tw.finished
 		if not is_inside_tree():
 			return
@@ -1360,7 +1381,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				if vfx_layer != null:
 					var ko_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
 					vfx_layer.spawn_hit_effect(ko_px, "fire" if is_gold_boss else str(e.get("empowered_element", "fire")), true, 1.32 if is_gold_boss else 1.05)
-				await get_tree().create_timer(0.42 if is_gold_boss else 0.30).timeout
+				await get_tree().create_timer((0.42 if is_gold_boss else 0.30) * spd_scale).timeout
 				if not is_inside_tree():
 					return
 			msg += _resolve_realm_enemy_kill(e, ec, emp_list)
@@ -1396,7 +1417,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		_spawn_cell_popup(_get_player_cell(), "回血 +%d" % int(res["regen_hp"]), Color(0.45, 0.98, 0.65), 19)
 
 	status_label.text = msg
-	await get_tree().create_timer(0.16 if DisplayServer.get_name() != "headless" else 0.01).timeout
+	await get_tree().create_timer((0.16 * spd_scale) if DisplayServer.get_name() != "headless" else 0.01).timeout
 	if not is_inside_tree():
 		return
 	await _advance_enemies_turn_animated()
@@ -1427,10 +1448,10 @@ func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> 
 		_spawn_cell_popup(ec, "★Lv.%d[%s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", "")).left(4)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 21)
 	var r_tier: String = str(e.get("rarity_tier", "normal"))
 	var card_src: String = "realm_gold_boss" if is_gold_boss else ("realm_elite" if r_tier == "elite" else "realm_normal")
-	var card_extra: float = 0.0
+	var card_extra: float = float((GameState.realm.get("map_device_effects", {}) as Dictionary).get("extra_card_drop_bonus", 0.0))
 	if bool(e.get("is_dual_element", false)):
 		var dr_cfg: Dictionary = DataDB.craft_cards_raw.get("drop_rates", {})
-		card_extra = float(dr_cfg.get("dual_element_gold_boss_bonus", 0.10)) if is_gold_boss else (float(dr_cfg.get("dual_element_elite_bonus", 0.04)) if r_tier == "elite" else 0.0)
+		card_extra += float(dr_cfg.get("dual_element_gold_boss_bonus", 0.10)) if is_gold_boss else (float(dr_cfg.get("dual_element_elite_bonus", 0.04)) if r_tier == "elite" else 0.0)
 	var drop_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, card_src, rng, card_extra)
 	if not drop_card_id.is_empty():
 		GameState.add_realm_pending_card(drop_card_id, 1)
@@ -1701,6 +1722,10 @@ func _refresh() -> void:
 	_update_bar(hp_bar, int(hero_unit.get("hp", 0)), int(hero_unit.get("max_hp", 120)), "HP")
 	_update_bar(mp_bar, int(hero_unit.get("mp", 0)), int(hero_unit.get("max_mp", 50)), "MP")
 	_update_bar(exp_bar, int(GameState.player.get("exp", 0)), GameState.get_exp_to_next_level(lv), "Lv.%d EXP" % lv)
+	if speed_btn != null:
+		var spd_now: int = GameState.get_combat_speed()
+		speed_btn.text = "⚡ 2× 疾速" if spd_now >= 2 else "⚡ 1× 標準"
+		speed_btn.modulate = Color(1.0, 0.88, 0.45) if spd_now >= 2 else Color(1, 1, 1)
 
 	var w_rng_cur: int = max(1, int(hero_unit.get("weapon_range", 1)))
 	if dpad != null:

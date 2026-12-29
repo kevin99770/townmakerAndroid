@@ -46,6 +46,7 @@ var potion_hp_btn: Button
 var potion_mp_btn: Button
 var basic_btn: Button
 var defend_btn: Button
+var speed_btn: Button
 
 
 func _ready() -> void:
@@ -95,42 +96,8 @@ func _notification(what: int) -> void:
 
 
 func _build_enemy_unit(ctx: Dictionary) -> Dictionary:
-	var eid: String = str(ctx.get("enemy_id", "wood_treant"))
-	var def: Dictionary = DataDB.get_enemy(eid)
-	if def.is_empty():
-		def = DataDB.get_enemy("wood_treant")
-	var base_stats: Dictionary = def.get("stats", {})
-	var mults: Dictionary = ctx.get("stat_multiplier", {})
-	var max_hp: int = int(round(float(base_stats.get("max_hp", 60)) * float(mults.get("max_hp", 1.0))))
-	var atk: int = int(round(float(base_stats.get("atk", 12)) * float(mults.get("atk", 1.0))))
-	var def_val: int = int(round(float(base_stats.get("def", 4)) * float(mults.get("def", 1.0))))
-	var name_zh: String = str(ctx.get("name_override", def.get("name_zh", "怪物")))
-	var unit := {
-		"enemy_id": eid,
-		"name_zh": name_zh,
-		"element": str(def.get("element", "physical")),
-		"hp": max_hp,
-		"max_hp": max_hp,
-		"atk": atk,
-		"def": def_val,
-		"speed": int(base_stats.get("speed", 10)),
-		"resistances": (def.get("resistances", {}) as Dictionary).duplicate(true),
-		"on_hit_status": def.get("on_hit_status", null),
-		"statuses": {},
-		"cooldowns": {},
-		"shield": 0,
-		"is_guarding": false,
-		"_def": def
-	}
 	var floor_num: int = int(ctx.get("floor", GameState.tower.get("current_floor", 1)))
-	var tier_tag: String = "boss" if bool(def.get("is_boss", false)) else "normal"
-	var det_seed: int = floor_num * 997 + str(ctx.get("instance_id", eid)).hash()
-	var scaler := EnemyScalerRef.new(DataDB.combat_balance)
-	scaler.apply_floor_scaling_and_affixes(unit, floor_num, "tower", tier_tag, det_seed)
-	if GameState.is_tower_nightmare():
-		scaler.apply_nightmare_scaling(unit, floor_num, det_seed)
-		unit["name_zh"] = "【惡夢】" + str(unit["name_zh"])
-	return unit
+	return GameState.build_tower_enemy_unit(ctx, floor_num)
 
 
 func _biome_bg_color(floor_num: int) -> Color:
@@ -173,10 +140,26 @@ func _build_ui() -> void:
 	root.add_theme_constant_override("separation", 18)
 	root_margin.add_child(root)
 
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 12)
+	root.add_child(hdr_row)
+
 	header_label = Label.new()
-	header_label.add_theme_font_size_override("font_size", 32)
+	header_label.add_theme_font_size_override("font_size", 30)
 	header_label.modulate = Color(0.98, 0.87, 0.52)
-	root.add_child(header_label)
+	header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_row.add_child(header_label)
+
+	speed_btn = Button.new()
+	speed_btn.custom_minimum_size = Vector2(150, 48)
+	speed_btn.pressed.connect(func() -> void:
+		var nxt: int = GameState.toggle_combat_speed()
+		AudioManager.play("tap")
+		SaveManager.save_game()
+		_append_log("[color=#FFE082]⚡ 戰鬥演出倍速已切換為 %d×[/color]" % nxt)
+		_refresh_ui()
+	)
+	hdr_row.add_child(speed_btn)
 
 	var middle := HBoxContainer.new()
 	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -785,8 +768,9 @@ func _player_act(action: Dictionary) -> void:
 	_log_action_result("勇者", action, res, true)
 	_refresh_ui()
 
+	var spd_scale: float = GameState.get_combat_speed_scale()
 	var is_crit_hit: bool = bool(res.get("damage", {}).get("is_crit", false))
-	var wait_hero_fx: float = 0.48 if is_crit_hit else 0.36
+	var wait_hero_fx: float = (0.48 if is_crit_hit else 0.36) * spd_scale
 	if DisplayServer.get_name() != "headless":
 		await get_tree().create_timer(wait_hero_fx).timeout
 		if not is_inside_tree():
@@ -799,7 +783,7 @@ func _player_act(action: Dictionary) -> void:
 			await _play_defeat_animation(enemy_img)
 			if not is_inside_tree():
 				return
-			await get_tree().create_timer(0.18).timeout
+			await get_tree().create_timer(0.18 * spd_scale).timeout
 			if not is_inside_tree():
 				return
 		is_animating_turn = false
@@ -819,13 +803,13 @@ func _player_act(action: Dictionary) -> void:
 	# 頭目半血第二階段觸發檢查（於敵人反擊前先覺醒）
 	if _trigger_boss_phase2_if_ready():
 		if DisplayServer.get_name() != "headless":
-			await get_tree().create_timer(0.55).timeout
+			await get_tree().create_timer(0.55 * spd_scale).timeout
 			if not is_inside_tree():
 				return
 
 	# 短暫喘息後進入怪物反擊回合
 	if DisplayServer.get_name() != "headless":
-		await get_tree().create_timer(0.24).timeout
+		await get_tree().create_timer(0.24 * spd_scale).timeout
 		if not is_inside_tree():
 			return
 
@@ -835,7 +819,7 @@ func _player_act(action: Dictionary) -> void:
 	_refresh_ui()
 
 	if DisplayServer.get_name() != "headless":
-		await get_tree().create_timer(0.36).timeout
+		await get_tree().create_timer(0.36 * spd_scale).timeout
 		if not is_inside_tree():
 			return
 
@@ -863,7 +847,7 @@ func _player_act(action: Dictionary) -> void:
 	# 若敵方受燃燒／劇毒持續傷掉至半血以下，也於回合末觸發頭目二階
 	if _trigger_boss_phase2_if_ready():
 		if DisplayServer.get_name() != "headless":
-			await get_tree().create_timer(0.45).timeout
+			await get_tree().create_timer(0.45 * spd_scale).timeout
 			if not is_inside_tree():
 				return
 
@@ -994,117 +978,14 @@ func _handle_victory() -> void:
 	GameState.sync_player_after_combat(hero_unit)
 	var floor_num: int = int(combat_ctx.get("floor", GameState.tower.get("current_floor", 1)))
 	var inst_id: String = str(combat_ctx.get("instance_id", ""))
-	if not inst_id.is_empty():
-		GameState.mark_tower_flag(floor_num, "defeated_enemies", inst_id)
+	var res: Dictionary = GameState.settle_tower_enemy_victory(enemy_unit, floor_num, inst_id)
+	var exp_gain: int = int(res.get("exp_gain", 0))
+	var lv_res: Dictionary = res.get("lv_res", {})
+	var base_drops: Dictionary = res.get("drops", {})
+	var bonus_notes: PackedStringArray = res.get("bonus_notes", PackedStringArray())
 
-	var is_nm: bool = GameState.is_tower_nightmare()
-	var nm_cfg: Dictionary = (DataDB.combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
-	var gold_mult: float = float(nm_cfg.get("gold_mult", 1.80)) if is_nm else 1.0
-	var mat_mult: float = float(nm_cfg.get("material_mult", 1.50)) if is_nm else 1.0
-	var exp_mult: float = float(nm_cfg.get("exp_mult", 1.75)) if is_nm else 1.0
-
-	var enemy_def: Dictionary = enemy_unit.get("_def", {})
-	var base_drops: Dictionary = {}
-	for drop_var: Variant in enemy_def.get("neutral_drops", []):
-		var d: Dictionary = drop_var
-		var raw_amt: int = int(d.get("min", 1))
-		var iid: String = str(d.get("item_id", ""))
-		if not iid.is_empty():
-			var amt: int = max(1, int(round(float(raw_amt) * (gold_mult if iid == "gold" else mat_mult))))
-			GameState.add_material(iid, amt)
-			base_drops[iid] = amt
-
-	var elem_map: Dictionary = DataDB.realm_rules.get("reverse_drop", {}).get("element_material_map", {})
-	var base_elem: String = str(enemy_def.get("element", enemy_unit.get("element", "")))
-	var elem_mat: String = str(elem_map.get(base_elem, ""))
-	if not elem_mat.is_empty():
-		var shard_amt: int = max(1, int(round(1.0 * mat_mult)))
-		GameState.add_material(elem_mat, shard_amt)
-		base_drops[elem_mat] = int(base_drops.get(elem_mat, 0)) + shard_amt
-
-	var exp_gain: int = max(1, int(round(float(int(enemy_def.get("base_exp", 15))) * exp_mult)))
-	var lv_res: Dictionary = GameState.add_exp(exp_gain)
-	GameState.advance_expedition_battle(1)
-
-	var bonus_notes: PackedStringArray = []
-	if bool(lv_res.get("leveled_up", false)):
-		bonus_notes.append("★ 升級 Lv.%d（HP／MP 全回復！）" % int(lv_res["new_level"]))
-	var boss_relic_id: String = str(enemy_def.get("boss_relic_id", ""))
-	if not boss_relic_id.is_empty():
-		if GameState.unlock_relic(boss_relic_id):
-			var r_def: Dictionary = DataDB.get_relic(boss_relic_id)
-			bonus_notes.append("遺物【%s】" % str(r_def.get("name_zh", boss_relic_id)))
-	var boss_rune_id: String = str(enemy_def.get("boss_rune_id", ""))
-	if not boss_rune_id.is_empty():
-		GameState.add_rune(boss_rune_id, 1)
-		var rn_def: Dictionary = DataDB.get_rune(boss_rune_id)
-		bonus_notes.append("符文【%s】×1" % str(rn_def.get("name_zh", boss_rune_id)))
-
-	var drop_rng := RandomNumberGenerator.new()
-	drop_rng.randomize()
-	var is_boss: bool = bool(enemy_def.get("is_boss", false))
-	if is_boss:
-		var gem_res: Dictionary = GameState.award_tower_boss_gems(str(enemy_def.get("id", "")))
-		var g_amt: int = int(gem_res.get("gems", 0))
-		if g_amt > 0:
-			bonus_notes.append("星鑽 +%d%s" % [g_amt, "（首殺！）" if bool(gem_res.get("is_first_kill", false)) else ""])
-		var boss_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "tower_boss", drop_rng)
-		if not boss_card_id.is_empty():
-			GameState.add_craft_card(boss_card_id, 1)
-			var c_def: Dictionary = DataDB.get_craft_card(boss_card_id)
-			bonus_notes.append("功能卡【%s】×1" % str(c_def.get("name_zh", boss_card_id)))
-
-	# 惡夢主塔 NG+ 專屬高裝等掉落與頭目加碼獎勵
-	if is_nm:
-		var eq_ilvl: int = floor_num + int(nm_cfg.get("equip_ilvl_bonus", 8))
-		var should_drop_eq: bool = is_boss or (drop_rng.randf() < float(nm_cfg.get("equip_drop_chance", 0.35)))
-		if should_drop_eq:
-			var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
-			var force_rar: String = ""
-			if is_boss:
-				var boss_rar_roll: float = drop_rng.randf()
-				force_rar = "unique" if boss_rar_roll < 0.25 else ("set" if boss_rar_roll < 0.50 else str(nm_cfg.get("boss_equip_min_rarity", "rare")))
-			var nm_eq: Dictionary = loot_gen.generate_equipment("", 0.35, drop_rng, force_rar, eq_ilvl)
-			var inv: Array = GameState.player.get("inventory_equipment", [])
-			inv.append(nm_eq)
-			GameState.player["inventory_equipment"] = inv
-			bonus_notes.append("惡夢裝備【%s】(iLv.%d)" % [str(nm_eq.get("name_zh", "裝備")), int(nm_eq.get("item_level", eq_ilvl))])
-		if is_boss:
-			var nm_gems: int = int(nm_cfg.get("boss_bonus_gems", 10))
-			if nm_gems > 0:
-				GameState.add_gems(nm_gems)
-				bonus_notes.append("惡夢頭目星鑽 +%d" % nm_gems)
-			var extra_cards: int = max(0, int(nm_cfg.get("boss_bonus_cards", 1)))
-			for _ci in range(extra_cards):
-				var nm_cid: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "tower_boss", drop_rng)
-				if not nm_cid.is_empty():
-					GameState.add_craft_card(nm_cid, 1)
-					var nm_cdef: Dictionary = DataDB.get_craft_card(nm_cid)
-					bonus_notes.append("惡夢加碼卡【%s】×1" % str(nm_cdef.get("name_zh", nm_cid)))
-
-	if str(enemy_def.get("id", "")) == str(nm_cfg.get("unlock_boss_id", "boss_cavern_monarch")):
-		var joined_20: Array[Dictionary] = GameState.check_and_unlock_residents(floor_num)
-		for rd: Dictionary in joined_20:
-			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
-		if is_nm:
-			bonus_notes.append("🔥 恭喜制霸惡夢主塔 20F！（可於主塔重置惡夢再次挑戰）")
-		else:
-			bonus_notes.append("★ 恭喜通關固定主塔 20F！")
-			if GameState.unlock_tower_nightmare():
-				bonus_notes.append("🔥 已解鎖【惡夢主塔 NG+】！可於主塔上方切換高難度重刷 1～20F")
-	elif is_boss:
-		var joined_b: Array[Dictionary] = GameState.check_and_unlock_residents(floor_num)
-		for rd: Dictionary in joined_b:
-			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
-
-	var extra_text: String = ("｜" + "、".join(bonus_notes)) if not bonus_notes.is_empty() else ""
 	_pending_result_is_win = true
-	_pending_result_notice = "擊敗【%s】！EXP +%d、戰利品 %s%s" % [
-		str(enemy_unit.get("name_zh", "")),
-		exp_gain,
-		DataDB.format_materials(base_drops),
-		extra_text
-	]
+	_pending_result_notice = str(res.get("notice", ""))
 	_append_log("[color=#FFD54F]勝利！%s[/color]" % _pending_result_notice)
 	AudioManager.play("level_up" if bool(lv_res.get("leveled_up", false)) else "victory")
 	SaveManager.save_game()
@@ -1365,6 +1246,14 @@ func _refresh_ui() -> void:
 		_format_statuses(enemy_unit)
 	]
 
+	if speed_btn != null:
+		var spd_now: int = GameState.get_combat_speed()
+		speed_btn.text = "⚡ 2× 疾速" if spd_now >= 2 else "⚡ 1× 標準"
+		speed_btn.modulate = Color(1.0, 0.88, 0.45) if spd_now >= 2 else Color(1, 1, 1)
+
+	var atk_prev: Dictionary = engine.preview_action_damage(hero_unit, enemy_unit, {"type": "attack"})
+	basic_btn.text = "普通攻擊\n[預估 %d傷｜+4MP]" % int(atk_prev.get("total", 1))
+
 	var cds: Dictionary = hero_unit.get("cooldowns", {})
 	var locked: bool = battle_over or is_animating_turn
 	for skill_id: String in skill_buttons.keys():
@@ -1381,12 +1270,28 @@ func _refresh_ui() -> void:
 		var is_self: bool = str(sk.get("target", "enemy")) == "self"
 		var matchup: Dictionary = {"tag": "", "color": Color(1.0, 0.90, 0.55) if is_eq_sk else Color(1, 1, 1)} if is_self else _get_matchup_info(sk_elem, elem_id)
 		var tag_str: String = (" " + str(matchup["tag"])) if not str(matchup["tag"]).is_empty() else ""
+		var prev: Dictionary = engine.preview_action_damage(hero_unit, enemy_unit, {"type": "skill", "skill_id": skill_id})
+		var prev_str: String = ""
+		if str(prev.get("kind", "")) == "support":
+			var sp_parts: PackedStringArray = []
+			if int(prev.get("heal_hp", 0)) > 0:
+				sp_parts.append("回%d" % int(prev["heal_hp"]))
+			if int(prev.get("shield_amount", 0)) > 0:
+				sp_parts.append("盾+%d" % int(prev["shield_amount"]))
+			if not sp_parts.is_empty():
+				prev_str = "｜" + "/".join(sp_parts)
+		elif str(prev.get("kind", "")) == "damage":
+			var p_hits: int = int(prev.get("hits", 1))
+			var p_num: String = ("%d×%d" % [p_hits, int(prev.get("per_hit", 1))]) if p_hits > 1 else ("%d" % int(prev.get("total", 1)))
+			var p_bonus: String = "⚡" if bool(prev.get("bonus_triggered", false)) else ""
+			var p_sh: String = (" 盾+%d" % int(prev["shield_on_hit"])) if int(prev.get("shield_on_hit", 0)) > 0 else ""
+			prev_str = "｜估%s%s%s" % [p_num, p_bonus, p_sh]
 		if cd_left > 0:
 			btn.text = "%s%s%s\n[%s｜CD:%d]" % [prefix, lv_tag, str(sk.get("name_zh", "")), el_name, cd_left]
 			btn.disabled = true
 			btn.modulate = Color(0.76, 0.76, 0.80)
 		else:
-			btn.text = "%s%s%s\n[%s｜MP:%d]%s" % [prefix, lv_tag, str(sk.get("name_zh", "")), el_name, mp_cost, tag_str]
+			btn.text = "%s%s%s\n[%s｜MP:%d%s]%s" % [prefix, lv_tag, str(sk.get("name_zh", "")), el_name, mp_cost, prev_str, tag_str]
 			btn.disabled = locked or int(hero_unit["mp"]) < mp_cost
 			btn.modulate = (matchup["color"] if not is_eq_sk or str(matchup["tag"]).contains("克") else Color(1.0, 0.92, 0.58)) if not btn.disabled else Color(0.76, 0.76, 0.80)
 

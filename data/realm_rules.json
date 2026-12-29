@@ -1,6 +1,6 @@
 {
-  "schema_version": 5,
-  "description": "隨機秘境（D3 式多層遞增）生成、程序地貌主題、多變地形結構、每層環境詞綴、地圖裝置詞條、菁英與小黃王、家園環境強化（線性無上限）、雙屬性混搭菁英、遠程反風箏與逆向掉落規則",
+  "schema_version": 6,
+  "description": "隨機秘境（D3 式多層遞增）生成、程序地貌主題、多變地形結構、每層環境詞綴、地圖裝置詞條（8 種）、菁英與小黃王、家園環境強化（線性無上限）、雙屬性混搭菁英、遠程反風箏與逆向掉落規則",
   "allow_mid_run_home_visit": false,
   "protect_equipped_gear_on_death": true,
   "map_device_max_active": 2,
@@ -79,6 +79,33 @@
         "hero_crit_mult_bonus": 0.35,
         "rarity_bonus": 0.35,
         "exp_mult": 1.35
+      }
+    },
+    {
+      "id": "set_hunter",
+      "name_zh": "套裝獵手",
+      "desc": "怪HP+28%、攻+18% → 掉裝+16%、稀有+45%、綠套裝率大幅提升",
+      "color_hex": "#66BB6A",
+      "cost": { "gold": 45, "wood_shard": 1 },
+      "effects": {
+        "enemy_hp_mult": 1.28,
+        "enemy_atk_mult": 1.18,
+        "equip_drop_bonus": 0.16,
+        "rarity_bonus": 0.45,
+        "set_drop_bonus": 0.22
+      }
+    },
+    {
+      "id": "card_vault",
+      "name_zh": "秘寶卡匣",
+      "desc": "怪HP+20%、攻+12% → 額外+1寶箱、洗鍊功能卡掉率+18%",
+      "color_hex": "#FFB74D",
+      "cost": { "gold": 55, "earth_shard": 1 },
+      "effects": {
+        "enemy_hp_mult": 1.20,
+        "enemy_atk_mult": 1.12,
+        "extra_chests": 1,
+        "extra_card_drop_bonus": 0.18
       }
     }
   ],

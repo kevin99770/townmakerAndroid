@@ -2388,6 +2388,30 @@ func _build_settings() -> void:
 	)
 	sfx_row.add_child(sfx_btn)
 
+	var spd_row := HBoxContainer.new()
+	spd_row.add_theme_constant_override("separation", 10)
+	body_container.add_child(spd_row)
+
+	var cur_spd: int = GameState.get_combat_speed()
+	var spd_lbl := Label.new()
+	spd_lbl.text = "戰鬥演出倍速（同時套用於主塔戰鬥與隨機秘境）"
+	spd_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spd_lbl.add_theme_font_size_override("font_size", 20)
+	spd_row.add_child(spd_lbl)
+
+	var spd_btn := Button.new()
+	spd_btn.text = "⚡ 2× 疾速" if cur_spd >= 2 else "⚡ 1× 標準"
+	spd_btn.custom_minimum_size = Vector2(168, 48)
+	spd_btn.modulate = Color(1.0, 0.88, 0.45) if cur_spd >= 2 else Color(1, 1, 1)
+	spd_btn.pressed.connect(func() -> void:
+		var nxt: int = GameState.toggle_combat_speed()
+		AudioManager.play("tap")
+		SaveManager.save_game()
+		feedback_label.text = "戰鬥演出速度已切換為 %d×。" % nxt
+		_rebuild_content()
+	)
+	spd_row.add_child(spd_btn)
+
 	var bgm_row := HBoxContainer.new()
 	bgm_row.add_theme_constant_override("separation", 10)
 	body_container.add_child(bgm_row)

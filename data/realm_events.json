@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "隨機秘境程序事件房（奇遇）定義：每層於 BFS 可達地板生成，完成後標記 resolved 防止重複觸發。",
+  "schema_version": 2,
+  "description": "隨機秘境程序事件房（奇遇）定義（8 種奇遇）：每層於 BFS 可達地板生成，完成後標記 resolved 防止重複觸發。",
   "spawn_rules": {
     "base_count": 1,
     "extra_from_floor": 3,
@@ -43,7 +43,7 @@
           "label": "獻祭 25% HP（必得稀有以上裝備）",
           "cost": {},
           "hp_pct_cost": 0.25,
-          "effect": { "kind": "pending_equipment", "min_rarity": "rare", "unique_chance": 0.14 }
+          "effect": { "kind": "pending_equipment", "min_rarity": "rare", "unique_chance": 0.14, "set_chance": 0.18 }
         },
         {
           "id": "blood_gems",
@@ -141,6 +141,96 @@
           "cost": {},
           "hp_pct_cost": 0.0,
           "effect": { "kind": "random_shards", "shard_kinds": 2, "shard_amount": 3 }
+        }
+      ]
+    },
+    {
+      "id": "forge_anvil",
+      "name_zh": "古鍛造鐵砧",
+      "short_label": "鐵砧",
+      "color_hex": "#FF9E44",
+      "desc": "秘境深處仍留著餘溫的古代鐵砧，輕敲砧面便能喚醒兵刃鋒芒或拆出珍貴爐心。",
+      "choices": [
+        {
+          "id": "sharpen_blade",
+          "label": "研磨兵刃（本局 攻+12、總傷害+12%）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "run_buff", "buffs": { "atk": 12, "damage_bonus_ratio": 0.12 } }
+        },
+        {
+          "id": "engrave_crit",
+          "label": "銘刻會心（本局 暴率+8%、暴傷+25%）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "run_buff", "buffs": { "crit_chance_bonus": 0.08, "crit_multiplier_bonus": 0.25 } }
+        },
+        {
+          "id": "dismantle_core",
+          "label": "拆解爐心（石塊+8、金幣+45、隨機碎片×2種）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "pending_materials_and_shards", "materials": { "stone_chunk": 8, "gold": 45 }, "shard_kinds": 2, "shard_amount": 2 }
+        }
+      ]
+    },
+    {
+      "id": "shadow_mirror",
+      "name_zh": "暗影試煉之鏡",
+      "short_label": "影鏡",
+      "color_hex": "#80D8FF",
+      "desc": "懸浮在石廳中央的秘銀古鏡倒映出你的殺招殘影，觸碰鏡面似乎會引發某種試煉。",
+      "choices": [
+        {
+          "id": "face_shadow",
+          "label": "直面倒影（扣20%HP → 本局 連擊+18%、閃避+8%）",
+          "cost": {},
+          "hp_pct_cost": 0.20,
+          "effect": { "kind": "run_buff", "buffs": { "double_strike_bonus": 0.18, "dodge_chance": 0.08 } }
+        },
+        {
+          "id": "absorb_light",
+          "label": "吸收鏡光（回 35% MP、本局 暴傷+30%）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "run_buff", "buffs": { "crit_multiplier_bonus": 0.30 }, "mp_pct": 0.35 }
+        },
+        {
+          "id": "shatter_mirror",
+          "label": "擊碎鏡面（星鑽+10、臨時金幣+60）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "gems_and_materials", "gems": 10, "materials": { "gold": 60 } }
+        }
+      ]
+    },
+    {
+      "id": "gilded_shrine",
+      "name_zh": "鍍金秘藏祭壇",
+      "short_label": "金壇",
+      "color_hex": "#66BB6A",
+      "desc": "鑲嵌翠綠寶石的古老金壇靜靜閃耀，傳說投入金幣能喚來套裝神兵，或祈求工匠功能卡。",
+      "choices": [
+        {
+          "id": "tribute_set",
+          "label": "獻金求寶（60G → 稀有以上裝備｜35%翠綠套裝！）",
+          "cost": { "gold": 60 },
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "pending_equipment", "min_rarity": "rare", "set_chance": 0.35, "unique_chance": 0.12 }
+        },
+        {
+          "id": "pray_card",
+          "label": "虔誠祈卡（必得隨機洗鍊功能卡×1）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "pending_card", "source": "realm_gold_boss" }
+        },
+        {
+          "id": "take_gold",
+          "label": "搬走金磚（臨時金幣+95）",
+          "cost": {},
+          "hp_pct_cost": 0.0,
+          "effect": { "kind": "pending_materials", "materials": { "gold": 95 } }
         }
       ]
     }

@@ -8,6 +8,7 @@ const TalentCalcRef = preload("res://scripts/core/talent_calc.gd")
 const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
 const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
+const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 const SAVE_SCHEMA_VERSION: int = 1
 
 var active_scene: String = "homeland"
@@ -97,6 +98,9 @@ func reset_new_game() -> void:
 			},
 			"claimed_prosperity_milestones": [],
 			"first_boss_gem_claims": []
+		},
+		"settings": {
+			"combat_speed": 1
 		}
 	}
 
@@ -546,6 +550,13 @@ func from_save_dict(data: Dictionary) -> void:
 		if not cos_d.has("first_boss_gem_claims") or typeof(cos_d["first_boss_gem_claims"]) != TYPE_ARRAY:
 			cos_d["first_boss_gem_claims"] = []
 		player["cosmetics"] = cos_d
+	if not player.has("settings") or typeof(player["settings"]) != TYPE_DICTIONARY:
+		player["settings"] = {"combat_speed": 1}
+	else:
+		var set_d: Dictionary = player["settings"]
+		var cs_v: int = int(set_d.get("combat_speed", 1))
+		set_d["combat_speed"] = 2 if cs_v >= 2 else 1
+		player["settings"] = set_d
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
@@ -785,6 +796,12 @@ func mark_tower_flag(floor_number: int, list_key: String, entry_id: String) -> v
 		arr.append(entry_id)
 		d[list_key] = arr
 		state_changed.emit()
+
+
+func is_tower_flag_set(floor_number: int, list_key: String, entry_id: String) -> bool:
+	var d: Dictionary = get_floor_delta(floor_number)
+	var arr: Array = d.get(list_key, [])
+	return arr.has(entry_id)
 
 
 ## 建構可傳入 CombatEngine 的玩家戰鬥單位（含裝備等級基礎＋隨機詞綴＋鑲嵌符文＋天賦＋遺物加成，絕不含家園環境權重）。
@@ -2390,19 +2407,47 @@ func resolve_realm_event_choice(
 			if sh_add > 0:
 				hero_unit["shield"] = int(hero_unit.get("shield", 0)) + sh_add
 				b_parts.append("護盾 +%d" % sh_add)
+			var mp_pct_b: float = float(eff.get("mp_pct", 0.0))
+			if mp_pct_b > 0.0:
+				var mp_add_b: int = max(1, int(round(float(max_mp) * mp_pct_b)))
+				hero_unit["mp"] = mini(max_mp, cur_mp + mp_add_b)
+				b_parts.append("回復 MP +%d" % mp_add_b)
 			summary_parts.append("本局增益：%s" % "、".join(b_parts))
 		"pending_materials":
 			var pm: Dictionary = eff.get("materials", {})
 			for mid_v: Variant in pm.keys():
 				add_realm_pending_material(str(mid_v), int(pm[mid_v]))
 			summary_parts.append("獲臨時材料：%s" % DataDB.format_materials(pm))
+		"pending_materials_and_shards":
+			var pms: Dictionary = eff.get("materials", {})
+			for mid_ms: Variant in pms.keys():
+				add_realm_pending_material(str(mid_ms), int(pms[mid_ms]))
+			var ms_shards: Dictionary = _pick_random_shards(int(eff.get("shard_kinds", 2)), int(eff.get("shard_amount", 2)), gen)
+			for sid_ms: String in ms_shards.keys():
+				add_realm_pending_material(sid_ms, int(ms_shards[sid_ms]))
+			summary_parts.append("獲臨時材料：%s、靈碎：%s" % [DataDB.format_materials(pms), DataDB.format_materials(ms_shards)])
 		"pending_equipment":
-			var loot_gen := preload("res://scripts/core/loot_generator.gd").new(DataDB.affixes_data)
+			var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
 			var min_r: String = str(eff.get("min_rarity", "rare"))
-			var force_r: String = "unique" if (gen.randf() < float(eff.get("unique_chance", 0.0))) else min_r
+			var eq_roll: float = gen.randf()
+			var u_ch: float = float(eff.get("unique_chance", 0.0))
+			var s_ch: float = float(eff.get("set_chance", 0.0))
+			var force_r: String = min_r
+			if eq_roll < u_ch:
+				force_r = "unique"
+			elif eq_roll < u_ch + s_ch:
+				force_r = "set"
 			var eq: Dictionary = loot_gen.generate_equipment("", rar_bonus, gen, force_r, floor_idx + 1)
 			add_realm_pending_equipment(eq)
 			summary_parts.append("獲臨時裝備：[Lv.%d %s]%s" % [int(eq.get("item_level", floor_idx + 1)), DataDB.get_rarity_display_name(str(eq.get("rarity", force_r))), str(eq.get("name_zh", ""))])
+		"pending_card":
+			var c_src: String = str(eff.get("source", "realm_gold_boss"))
+			var got_cid: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, c_src, gen, 1.0)
+			if not got_cid.is_empty():
+				add_realm_pending_card(got_cid, 1)
+				summary_parts.append("獲臨時功能卡：【%s】×1" % str(DataDB.get_craft_card(got_cid).get("name_zh", got_cid)))
+			else:
+				summary_parts.append("祈禱回音未化為卡片。")
 		"consumables":
 			var cons: Dictionary = player.get("consumables", {})
 			var items_m: Dictionary = eff.get("items", {})
@@ -2424,12 +2469,20 @@ func resolve_realm_event_choice(
 			for sid2: String in g_shards.keys():
 				add_realm_pending_material(sid2, int(g_shards[sid2]))
 			summary_parts.append("星鑽 +%d、臨時靈碎：%s" % [g_amt, DataDB.format_materials(g_shards)])
+		"gems_and_materials":
+			var gm_gems: int = max(0, int(eff.get("gems", 0)))
+			if gm_gems > 0:
+				add_gems(gm_gems)
+			var gm_mats: Dictionary = eff.get("materials", {})
+			for mid_gm: Variant in gm_mats.keys():
+				add_realm_pending_material(str(mid_gm), int(gm_mats[mid_gm]))
+			summary_parts.append("星鑽 +%d、臨時材料：%s" % [gm_gems, DataDB.format_materials(gm_mats)])
 		"gamble_cache":
 			if gen.randf() < float(eff.get("success_chance", 0.70)):
 				var gm: Dictionary = eff.get("materials", {})
 				for mid2_v: Variant in gm.keys():
 					add_realm_pending_material(str(mid2_v), int(gm[mid2_v]))
-				var lg2 := preload("res://scripts/core/loot_generator.gd").new(DataDB.affixes_data)
+				var lg2 := LootGeneratorRef.new(DataDB.affixes_data)
 				var eq2: Dictionary = lg2.generate_equipment("", rar_bonus + 0.15, gen, str(eff.get("min_rarity", "magic")), floor_idx)
 				add_realm_pending_equipment(eq2)
 				var ev_card: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "realm_chest", gen)
@@ -2628,6 +2681,200 @@ func apply_equipment_exalt_card(source: String, slot_or_index: Variant, rng: Ran
 		"old_tier": int(ex_res.get("old_tier", 0)),
 		"new_tier": int(ex_res.get("new_tier", 0)),
 		"material_cost": mat_cost
+	}
+
+
+## ─── v1.14.0 戰鬥倍速偏好（1×／2× 持久化）與共用主塔敵人／勝利結算 ───
+
+func get_combat_speed() -> int:
+	var set_d: Dictionary = player.get("settings", {})
+	return 2 if int(set_d.get("combat_speed", 1)) >= 2 else 1
+
+
+func set_combat_speed(spd: int) -> int:
+	var clamped: int = 2 if spd >= 2 else 1
+	var set_d: Dictionary = player.get("settings", {})
+	set_d["combat_speed"] = clamped
+	player["settings"] = set_d
+	state_changed.emit()
+	return clamped
+
+
+func toggle_combat_speed() -> int:
+	return set_combat_speed(2 if get_combat_speed() == 1 else 1)
+
+
+func get_combat_speed_scale() -> float:
+	return 0.5 if get_combat_speed() >= 2 else 1.0
+
+
+## 統一建構固定主塔戰鬥單位（供獨立戰鬥畫面、主塔檢視與一鍵掃蕩共用）。
+func build_tower_enemy_unit(enemy_entry: Dictionary, floor_num: int) -> Dictionary:
+	var eid: String = str(enemy_entry.get("enemy_id", "wood_treant"))
+	var def: Dictionary = DataDB.get_enemy(eid)
+	if def.is_empty():
+		def = DataDB.get_enemy("wood_treant")
+	var base_stats: Dictionary = def.get("stats", {})
+	var mults: Dictionary = enemy_entry.get("stat_multiplier", {})
+	var max_hp: int = int(round(float(base_stats.get("max_hp", 60)) * float(mults.get("max_hp", 1.0))))
+	var atk: int = int(round(float(base_stats.get("atk", 12)) * float(mults.get("atk", 1.0))))
+	var def_val: int = int(round(float(base_stats.get("def", 4)) * float(mults.get("def", 1.0))))
+	var name_zh: String = str(enemy_entry.get("name_override", def.get("name_zh", "怪物")))
+	var inst_key: String = str(enemy_entry.get("instance_id", enemy_entry.get("id", eid)))
+	var unit := {
+		"enemy_id": eid,
+		"name_zh": name_zh,
+		"element": str(def.get("element", "physical")),
+		"is_boss": bool(def.get("is_boss", false)),
+		"hp": max_hp,
+		"max_hp": max_hp,
+		"atk": atk,
+		"def": def_val,
+		"speed": int(base_stats.get("speed", 10)),
+		"resistances": (def.get("resistances", {}) as Dictionary).duplicate(true),
+		"on_hit_status": def.get("on_hit_status", null),
+		"statuses": {},
+		"cooldowns": {},
+		"shield": 0,
+		"is_guarding": false,
+		"_def": def
+	}
+	var tier_tag: String = "boss" if bool(def.get("is_boss", false)) else "normal"
+	var det_seed: int = floor_num * 997 + inst_key.hash()
+	var scaler := EnemyScalerRef.new(DataDB.combat_balance)
+	scaler.apply_floor_scaling_and_affixes(unit, floor_num, "tower", tier_tag, det_seed)
+	if is_tower_nightmare():
+		scaler.apply_nightmare_scaling(unit, floor_num, det_seed)
+		unit["name_zh"] = "【惡夢】" + str(unit["name_zh"])
+	return unit
+
+
+## 統一結算固定主塔敵人擊敗（同時服務手動戰鬥與弱怪一鍵掃蕩，確保經驗、掉落、惡夢裝、居民與委託完全一致）。
+func settle_tower_enemy_victory(
+	enemy_unit: Dictionary,
+	floor_num: int,
+	instance_id: String,
+	rng: RandomNumberGenerator = null
+) -> Dictionary:
+	if not instance_id.is_empty():
+		mark_tower_flag(floor_num, "defeated_enemies", instance_id)
+
+	var is_nm: bool = is_tower_nightmare()
+	var nm_cfg: Dictionary = (DataDB.combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
+	var gold_mult: float = float(nm_cfg.get("gold_mult", 1.80)) if is_nm else 1.0
+	var mat_mult: float = float(nm_cfg.get("material_mult", 1.50)) if is_nm else 1.0
+	var exp_mult: float = float(nm_cfg.get("exp_mult", 1.75)) if is_nm else 1.0
+
+	var enemy_def: Dictionary = enemy_unit.get("_def", {})
+	if enemy_def.is_empty():
+		enemy_def = DataDB.get_enemy(str(enemy_unit.get("enemy_id", "")))
+	var base_drops: Dictionary = {}
+	for drop_var: Variant in enemy_def.get("neutral_drops", []):
+		var d: Dictionary = drop_var
+		var raw_amt: int = int(d.get("min", 1))
+		var iid: String = str(d.get("item_id", ""))
+		if not iid.is_empty():
+			var amt: int = max(1, int(round(float(raw_amt) * (gold_mult if iid == "gold" else mat_mult))))
+			add_material(iid, amt)
+			base_drops[iid] = amt
+
+	var elem_map: Dictionary = DataDB.realm_rules.get("reverse_drop", {}).get("element_material_map", {})
+	var base_elem: String = str(enemy_def.get("element", enemy_unit.get("element", "")))
+	var elem_mat: String = str(elem_map.get(base_elem, ""))
+	if not elem_mat.is_empty():
+		var shard_amt: int = max(1, int(round(1.0 * mat_mult)))
+		add_material(elem_mat, shard_amt)
+		base_drops[elem_mat] = int(base_drops.get(elem_mat, 0)) + shard_amt
+
+	var exp_gain: int = max(1, int(round(float(int(enemy_def.get("base_exp", 15))) * exp_mult)))
+	var lv_res: Dictionary = add_exp(exp_gain)
+	advance_expedition_battle(1)
+
+	var bonus_notes: PackedStringArray = []
+	if bool(lv_res.get("leveled_up", false)):
+		bonus_notes.append("★ 升級 Lv.%d（HP／MP 全回復！）" % int(lv_res["new_level"]))
+	var boss_relic_id: String = str(enemy_def.get("boss_relic_id", ""))
+	if not boss_relic_id.is_empty():
+		if unlock_relic(boss_relic_id):
+			var r_def: Dictionary = DataDB.get_relic(boss_relic_id)
+			bonus_notes.append("遺物【%s】" % str(r_def.get("name_zh", boss_relic_id)))
+	var boss_rune_id: String = str(enemy_def.get("boss_rune_id", ""))
+	if not boss_rune_id.is_empty():
+		add_rune(boss_rune_id, 1)
+		var rn_def: Dictionary = DataDB.get_rune(boss_rune_id)
+		bonus_notes.append("符文【%s】×1" % str(rn_def.get("name_zh", boss_rune_id)))
+
+	var drop_rng := rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		drop_rng.randomize()
+	var is_boss: bool = bool(enemy_def.get("is_boss", false))
+	if is_boss:
+		var gem_res: Dictionary = award_tower_boss_gems(str(enemy_def.get("id", "")))
+		var g_amt: int = int(gem_res.get("gems", 0))
+		if g_amt > 0:
+			bonus_notes.append("星鑽 +%d%s" % [g_amt, "（首殺！）" if bool(gem_res.get("is_first_kill", false)) else ""])
+		var boss_card_id: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "tower_boss", drop_rng)
+		if not boss_card_id.is_empty():
+			add_craft_card(boss_card_id, 1)
+			var c_def: Dictionary = DataDB.get_craft_card(boss_card_id)
+			bonus_notes.append("功能卡【%s】×1" % str(c_def.get("name_zh", boss_card_id)))
+
+	if is_nm:
+		var eq_ilvl: int = floor_num + int(nm_cfg.get("equip_ilvl_bonus", 8))
+		var should_drop_eq: bool = is_boss or (drop_rng.randf() < float(nm_cfg.get("equip_drop_chance", 0.35)))
+		if should_drop_eq:
+			var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
+			var force_rar: String = ""
+			if is_boss:
+				var boss_rar_roll: float = drop_rng.randf()
+				force_rar = "unique" if boss_rar_roll < 0.25 else ("set" if boss_rar_roll < 0.50 else str(nm_cfg.get("boss_equip_min_rarity", "rare")))
+			var nm_eq: Dictionary = loot_gen.generate_equipment("", 0.35, drop_rng, force_rar, eq_ilvl)
+			var inv: Array = player.get("inventory_equipment", [])
+			inv.append(nm_eq)
+			player["inventory_equipment"] = inv
+			bonus_notes.append("惡夢裝備【%s】(iLv.%d)" % [str(nm_eq.get("name_zh", "裝備")), int(nm_eq.get("item_level", eq_ilvl))])
+		if is_boss:
+			var nm_gems: int = int(nm_cfg.get("boss_bonus_gems", 10))
+			if nm_gems > 0:
+				add_gems(nm_gems)
+				bonus_notes.append("惡夢頭目星鑽 +%d" % nm_gems)
+			var extra_cards: int = max(0, int(nm_cfg.get("boss_bonus_cards", 1)))
+			for _ci in range(extra_cards):
+				var nm_cid: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "tower_boss", drop_rng)
+				if not nm_cid.is_empty():
+					add_craft_card(nm_cid, 1)
+					var nm_cdef: Dictionary = DataDB.get_craft_card(nm_cid)
+					bonus_notes.append("惡夢加碼卡【%s】×1" % str(nm_cdef.get("name_zh", nm_cid)))
+
+	if str(enemy_def.get("id", "")) == str(nm_cfg.get("unlock_boss_id", "boss_cavern_monarch")):
+		var joined_20: Array[Dictionary] = check_and_unlock_residents(floor_num)
+		for rd: Dictionary in joined_20:
+			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
+		if is_nm:
+			bonus_notes.append("🔥 恭喜制霸惡夢主塔 20F！（可於主塔重置惡夢再次挑戰）")
+		else:
+			bonus_notes.append("★ 恭喜通關固定主塔 20F！")
+			if unlock_tower_nightmare():
+				bonus_notes.append("🔥 已解鎖【惡夢主塔 NG+】！可於主塔上方切換高難度重刷 1～20F")
+	elif is_boss:
+		var joined_b: Array[Dictionary] = check_and_unlock_residents(floor_num)
+		for rd: Dictionary in joined_b:
+			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
+
+	var extra_text: String = ("｜" + "、".join(bonus_notes)) if not bonus_notes.is_empty() else ""
+	var notice: String = "擊敗【%s】！EXP +%d、戰利品 %s%s" % [
+		str(enemy_unit.get("name_zh", "")),
+		exp_gain,
+		DataDB.format_materials(base_drops),
+		extra_text
+	]
+	state_changed.emit()
+	return {
+		"exp_gain": exp_gain,
+		"lv_res": lv_res,
+		"drops": base_drops,
+		"bonus_notes": bonus_notes,
+		"notice": notice
 	}
 
 

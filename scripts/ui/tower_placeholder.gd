@@ -695,32 +695,23 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 		old_modal.queue_free()
 
 	var eid: String = str(enemy_entry.get("enemy_id", "wood_treant"))
-	var def: Dictionary = DataDB.get_enemy(eid)
-	var base_stats: Dictionary = def.get("stats", {})
-	var mults: Dictionary = enemy_entry.get("stat_multiplier", {})
-	var max_hp: int = int(round(float(base_stats.get("max_hp", 60)) * float(mults.get("max_hp", 1.0))))
-	var atk: int = int(round(float(base_stats.get("atk", 12)) * float(mults.get("atk", 1.0))))
-	var def_v: int = int(round(float(base_stats.get("def", 4)) * float(mults.get("def", 1.0))))
-	var spd: int = int(base_stats.get("speed", 10))
 	var floor_num: int = int(GameState.tower.get("current_floor", 1))
 	var is_nm: bool = GameState.is_tower_nightmare()
-	var tier_tag: String = "boss" if bool(def.get("is_boss", false)) else "normal"
-	var det_seed: int = floor_num * 997 + str(enemy_entry.get("id", eid)).hash()
-	var scaled_preview := {
-		"max_hp": max_hp,
-		"hp": max_hp,
-		"atk": atk,
-		"def": def_v,
-		"speed": spd
-	}
-	var scaler := EnemyScalerRef.new(DataDB.combat_balance)
-	scaler.apply_floor_scaling_and_affixes(scaled_preview, floor_num, "tower", tier_tag, det_seed)
-	if is_nm:
-		scaler.apply_nightmare_scaling(scaled_preview, floor_num, det_seed)
-	max_hp = int(scaled_preview["max_hp"])
-	atk = int(scaled_preview["atk"])
-	def_v = int(scaled_preview["def"])
-	spd = int(scaled_preview["speed"])
+	var enemy_unit: Dictionary = GameState.build_tower_enemy_unit(enemy_entry, floor_num)
+	var def: Dictionary = enemy_unit.get("_def", DataDB.get_enemy(eid))
+	var max_hp: int = int(enemy_unit["max_hp"])
+	var atk: int = int(enemy_unit["atk"])
+	var def_v: int = int(enemy_unit["def"])
+	var spd: int = int(enemy_unit["speed"])
+	var hero_preview: Dictionary = GameState.build_player_combat_unit()
+	var sim_eng := CombatEngineRef.new(
+		DataDB.elements_raw,
+		DataDB.statuses_by_id,
+		DataDB.combat_balance,
+		DataDB.skills_by_id,
+		DataDB.items_by_id
+	)
+	var sweep_sim: Dictionary = sim_eng.simulate_quick_sweep(hero_preview, enemy_unit, "tower")
 	var elem_id: String = str(def.get("element", "physical"))
 	var elem_def: Dictionary = DataDB.get_element(elem_id)
 	var weak_names: PackedStringArray = []
@@ -743,7 +734,7 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(650, 330)
+	card.custom_minimum_size = Vector2(680, 360)
 	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.36, 0.42) if is_nm else elem_col, 0.96, 26, 22))
 	center.add_child(card)
 
@@ -751,10 +742,8 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	vbox.add_theme_constant_override("separation", 12)
 	card.add_child(vbox)
 
-	var name_zh: String = str(enemy_entry.get("name_override", def.get("name_zh", eid)))
-	var nm_prefix: String = "【惡夢】" if is_nm else ""
 	var title := Label.new()
-	title.text = "%s%s%s（%s屬性｜%dF）" % ["★ BOSS " if bool(def.get("is_boss", false)) else "", nm_prefix, name_zh, DataDB.get_element_display_name(elem_id), floor_num]
+	title.text = "%s%s（%s屬性｜%dF）" % ["★ BOSS " if bool(def.get("is_boss", false)) else "", str(enemy_unit.get("name_zh", eid)), DataDB.get_element_display_name(elem_id), floor_num]
 	title.add_theme_font_size_override("font_size", 28)
 	title.modulate = Color(1.0, 0.58, 0.56) if is_nm else elem_col.lightened(0.25)
 	vbox.add_child(title)
@@ -769,12 +758,12 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	var elem_map: Dictionary = DataDB.realm_rules.get("reverse_drop", {}).get("element_material_map", {})
 	var drop_mat_id: String = str(elem_map.get(elem_id, ""))
 	var drop_mat_zh: String = str(DataDB.get_item(drop_mat_id).get("name_zh", "無")) if not drop_mat_id.is_empty() else "無"
-	var af_str: String = EnemyScalerRef.format_enemy_affixes(scaled_preview)
-	var base_c: float = float(scaled_preview.get("base_crit_chance", 0.05)) * 100.0
-	var inc_c: float = float(scaled_preview.get("crit_chance_increased_ratio", 0.0)) * 100.0
-	var tot_c: float = float(scaled_preview.get("total_crit_chance", 0.05)) * 100.0
+	var af_str: String = EnemyScalerRef.format_enemy_affixes(enemy_unit)
+	var base_c: float = float(enemy_unit.get("base_crit_chance", 0.05)) * 100.0
+	var inc_c: float = float(enemy_unit.get("crit_chance_increased_ratio", 0.0)) * 100.0
+	var tot_c: float = float(enemy_unit.get("total_crit_chance", 0.05)) * 100.0
 	var crit_line: String = ("%.1f%%（基本 %.0f%% × (1+%.0f%%)）" % [tot_c, base_c, inc_c]) if inc_c > 0.1 else ("%.1f%%" % tot_c)
-	var dmg_b: int = int(round(float(scaled_preview.get("damage_bonus_ratio", 0.0)) * 100.0))
+	var dmg_b: int = int(round(float(enemy_unit.get("damage_bonus_ratio", 0.0)) * 100.0))
 	var dmg_tag: String = ("｜傷害 +%d%%" % dmg_b) if dmg_b > 0 else ""
 	var nm_cfg: Dictionary = (DataDB.combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
 	var exp_preview: int = max(1, int(round(float(int(def.get("base_exp", 15))) * (float(nm_cfg.get("exp_mult", 1.75)) if is_nm else 1.0))))
@@ -783,11 +772,24 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	if typeof(def.get("phase2", null)) == TYPE_DICTIONARY:
 		var p2_d: Dictionary = def["phase2"]
 		p2_line = "\n⚠ 半血二階【%s】：%s" % [str(p2_d.get("title_zh", "二階")), str(p2_d.get("desc_zh", ""))]
+	var sweep_note: String = ""
+	if bool(sweep_sim.get("eligible", false)):
+		sweep_note = "\n⚡ 可一鍵掃蕩！確定性壓制 %d 回合勝利（預估損血 -%d HP，勝後剩 %d%% HP）" % [
+			int(sweep_sim.get("turns", 1)),
+			int(sweep_sim.get("hp_cost", 0)),
+			int(round(float(sweep_sim.get("hp_ratio", 1.0)) * 100.0))
+		]
+	elif str(sweep_sim.get("reason", "")) == "boss":
+		sweep_note = "\n（頭目戰禁止掃蕩，請移動至相鄰格開啟正式戰鬥）"
+	elif bool(sweep_sim.get("can_win", false)):
+		sweep_note = "\n（普攻勝後剩 %d%% HP < 65%% 安全線，建議近戰手動施放技能）" % int(round(float(sweep_sim.get("hp_ratio", 0.0)) * 100.0))
+	else:
+		sweep_note = "\n（敵人實力較強，無法直接掃蕩；移動到相鄰格再點擊或按方向鍵開戰）"
 
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 20)
-	body.text = "HP：%d　｜　攻：%d　｜　防：%d　｜　速：%d\n暴率：%s%s\n層數詞綴：%s\n弱點屬性：%s（克制 ×1.35）\n擊中異常：%s\n擊敗獎勵：EXP +%d、保底 %s%s%s\n（移動到怪物相鄰格再點擊或按方向鍵即可開戰！）" % [
+	body.text = "HP：%d　｜　攻：%d　｜　防：%d　｜　速：%d\n暴率：%s%s\n層數詞綴：%s\n弱點屬性：%s（克制 ×1.35）\n擊中異常：%s\n擊敗獎勵：EXP +%d、保底 %s%s%s%s" % [
 		max_hp, atk, def_v, spd,
 		crit_line, dmg_tag, af_str,
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
@@ -795,18 +797,51 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 		exp_preview,
 		drop_mat_zh,
 		nm_loot_note,
-		p2_line
+		p2_line,
+		sweep_note
 	]
 	vbox.add_child(body)
 
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(btn_row)
+
+	if bool(sweep_sim.get("eligible", false)):
+		var sweep_btn := Button.new()
+		var hp_cost_v: int = int(sweep_sim.get("hp_cost", 0))
+		sweep_btn.text = "⚡ 一鍵掃蕩（%s）" % (("-%d HP" % hp_cost_v) if hp_cost_v > 0 else "無傷碾壓")
+		sweep_btn.custom_minimum_size = Vector2(260, 52)
+		sweep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sweep_btn.modulate = Color(0.68, 1.0, 0.72)
+		sweep_btn.pressed.connect(func() -> void:
+			var inst_id: String = str(enemy_entry.get("id", ""))
+			if GameState.is_tower_flag_set(floor_num, "defeated_enemies", inst_id):
+				layer.queue_free()
+				return
+			GameState.player["hp"] = max(1, int(sweep_sim.get("remaining_hp", int(GameState.player.get("hp", 1)))))
+			GameState.player["mp"] = int(sweep_sim.get("remaining_mp", int(GameState.player.get("mp", 0))))
+			var settle_res: Dictionary = GameState.settle_tower_enemy_victory(enemy_unit, floor_num, inst_id)
+			var lv_res: Dictionary = settle_res.get("lv_res", {})
+			AudioManager.play("level_up" if bool(lv_res.get("leveled_up", false)) else "victory")
+			SaveManager.save_game()
+			layer.queue_free()
+			status_label.text = "⚡ 掃蕩成功！" + str(settle_res.get("notice", ""))
+			if DisplayServer.get_name() != "headless" and fx_layer != null:
+				var ec_arr: Array = enemy_entry.get("cell", [0, 0])
+				var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec_arr[0]), float(ec_arr[1]))) - fx_layer.get_global_rect().position
+				UIThemeHelperRef.spawn_floating_text(fx_layer, e_px + Vector2(0, -32), "⚡ 一鍵掃蕩！+%d EXP" % int(settle_res.get("exp_gain", 0)), Color(0.70, 1.0, 0.72), 26, 62.0, 1.15)
+			_refresh()
+		)
+		btn_row.add_child(sweep_btn)
+
 	var close_btn := Button.new()
 	close_btn.text = "關閉"
-	close_btn.custom_minimum_size = Vector2(140, 48)
+	close_btn.custom_minimum_size = Vector2(140, 52)
 	close_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		layer.queue_free()
 	)
-	vbox.add_child(close_btn)
+	btn_row.add_child(close_btn)
 
 
 func _on_tile_clicked(cell: Vector2i) -> void:
