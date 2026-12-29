@@ -148,6 +148,29 @@ func get_active_keystones(allocated: Array) -> Array[Dictionary]:
 	return result
 
 
+func get_tier_display_name(node_type: String) -> String:
+	var tier_defs: Dictionary = tree_data.get("tier_defs", {})
+	if tier_defs.has(node_type) and typeof(tier_defs[node_type]) == TYPE_DICTIONARY:
+		return str((tier_defs[node_type] as Dictionary).get("name_zh", node_type))
+	match node_type:
+		"keystone": return "大天賦"
+		"notable": return "中天賦"
+		"start": return "起點"
+		_: return "小天賦"
+
+
+func get_tier_counts(allocated_only: Array = []) -> Dictionary:
+	var counts := {"minor": 0, "notable": 0, "keystone": 0, "start": 0}
+	var use_filter: bool = not allocated_only.is_empty()
+	for nid: String in nodes_by_id.keys():
+		if use_filter and not allocated_only.has(nid):
+			continue
+		var ntype: String = str((nodes_by_id[nid] as Dictionary).get("type", "minor"))
+		if counts.has(ntype):
+			counts[ntype] = int(counts[ntype]) + 1
+	return counts
+
+
 func compute_bonuses(allocated: Array) -> Dictionary:
 	var bonuses: Dictionary = {
 		"str": 0,

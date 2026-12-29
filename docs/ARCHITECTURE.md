@@ -20,7 +20,7 @@
 
 ---
 
-## 2. 專案目錄結構（現況 `v1.16.0`）
+## 2. 專案目錄結構（現況 `v1.18.0`）
 
 ```text
 townmakerAndroid/
@@ -36,10 +36,10 @@ townmakerAndroid/
 │   ├── characters/            # 主角與 16 種怪物／頭目立繪
 │   ├── icons/                 # 技能、道具、裝備、材料與 UI 圖示
 │   └── fonts/                 # 繁體中文字型（NotoSansTC-Regular.otf + OFL 授權）
-├── data/                      # 資料驅動設定檔（共 41 份 JSON，皆含 schema_version）
+├── data/                      # 資料驅動設定檔（共 42 份 JSON，皆含 schema_version）
 │   ├── elements.json          # 屬性列表與克制倍率表
 │   ├── statuses.json          # 異常狀態定義與潮濕→冰凍升級
-│   ├── combat_balance.json    # 傷害公式、升級、技能強化、頭目二階、惡夢主塔與怪物縮放
+│   ├── combat_balance.json    # 傷害公式、升級、屬性轉換、技能強化、頭目二階、惡夢主塔與怪物縮放
 │   ├── skills.json            # 14 招主動技能（5 基礎＋9 裝備專屬）
 │   ├── enemies.json           # 16 種怪物資料、頭目二階與基礎掉落
 │   ├── items.json             # 材料、藥水、16 種裝備基底與消耗品
@@ -55,36 +55,38 @@ townmakerAndroid/
 │   ├── gacha.json             # 幸運拉霸攤機率表與雙保底規則
 │   ├── cosmetics.json         # 免費星鑽與純視覺外觀工坊
 │   ├── achievements.json      # 4 大分類 16 項里程碑成就
-│   ├── talent_tree.json       # 53 節點四象限跨界交聯天賦星盤（9 核心）
-│   ├── realm_rules.json       # 隨機秘境生成、5 地貌、5 環境詞綴、8 地圖裝置詞條、逆向掉落、遠程反風箏
+│   ├── tutorial_quests.json   # 8 步驟漸進式新手冒險引導任務與獎勵
+│   ├── talent_tree.json       # 53 節點三階（小／中／大天賦）四象限交聯天賦星盤（9 核心）
+│   ├── realm_rules.json       # 隨機秘境 20F 解鎖、5 層檢查點、5 地貌、5 環境詞綴、8 地圖裝置詞條、逆向掉落、遠程反風箏
 │   ├── realm_events.json      # 8 種秘境程序奇遇事件房
 │   └── tower_floors/          # 固定主塔 20 層手工樓層（floor_001.json ～ floor_020.json）
 ├── scenes/                    # Godot 場景檔（.tscn）
-│   ├── main/                  # App 啟動與主入口（main_entry.tscn）
+│   ├── main/                  # 正式主標題畫面（main.tscn：繼續／新檔／3 槽讀刪／全域設定）
 │   ├── homeland/              # 家園場景（homeland.tscn）
 │   ├── tower/                 # 固定主塔場景（tower.tscn）
 │   ├── realm/                 # 隨機秘境場景（realm.tscn）
 │   └── combat/                # 固定主塔專用：獨立回合制戰鬥場景（combat_screen.tscn）
 ├── scripts/
 │   ├── autoload/              # GameState, DataDB, SaveManager, SceneRouter, AudioManager
-│   ├── core/                  # 13 個純無頭邏輯引擎（不依賴畫面節點）
-│   │   ├── combat_engine.gd   # 戰鬥公式、連擊、二階、意圖預告、單怪／整層掃蕩
+│   ├── core/                  # 14 個純無頭邏輯引擎（不依賴畫面節點）
+│   │   ├── combat_engine.gd   # 戰鬥公式、連擊、二階、意圖預告、破防＋承傷掃蕩
 │   │   ├── status_system.gd   # 異常狀態疊層、DOT 與冰凍升級
 │   │   ├── enemy_scaler.gd    # 主塔／秘境共用層數成長、百分比詞綴與惡夢縮放
 │   │   ├── drop_resolver.gd   # 單屬／雙屬嚴格排除逆向掉落
 │   │   ├── environment_calc.gd# 家園環境權重計算與怪物強化轉換
-│   │   ├── loot_generator.gd  # D2 隨機裝、T1～T5、翠綠套裝、淬鍊升等與裝備評分
+│   │   ├── loot_generator.gd  # D2 隨機裝、T1～T5、翠綠套裝、淬鍊升等、裝評與品質評等（S+～C）
 │   │   ├── element_infusion.gd# 0～4 種元素碎片風險注入鍛造
 │   │   ├── craft_card_system.gd # 鎖定／神聖／昇華三類功能卡演算
-│   │   ├── talent_calc.gd     # 53 節點星盤 BFS 連通退點、最短路徑與核心效果匯總
-│   │   ├── realm_generator.gd # 秘境連通地貌、菁英／雙屬小黃王與事件房程序生成
+│   │   ├── talent_calc.gd     # 53 節點三階星盤（小／中／大天賦）、BFS 退點、最短路徑與核心效果匯總
+│   │   ├── realm_generator.gd # 秘境連通地貌、終局倍率、菁英／雙屬小黃王與事件房程序生成
 │   │   ├── realm_map_device.gd# 地圖裝置詞條疊加與成本計算
 │   │   ├── slot_machine.gd    # 幸運拉霸機率與 5/15 抽雙保底
-│   │   └── achievement_system.gd # 16 項里程碑成就進度評估與領獎驗證
+│   │   ├── achievement_system.gd # 16 項里程碑成就進度評估與領獎驗證
+│   │   └── tutorial_guide.gd  # 8 步驟漸進式新手引導進度判斷、自動溯及與發獎
 │   ├── world/                 # 2.5D 等角核心與自繪畫布（iso_grid.gd、homeland/tower/realm/talent_tree_canvas.gd、sprite_library.gd、cosmetic_vfx.gd）
-│   ├── ui/                    # 場景控制器與共用元件（combat_screen.gd、homeland_modals.gd、equipment_grid_ui.gd、touch_scroll_container.gd、iso_dpad.gd、combat_vfx.gd、ui_theme_helper.gd）
+│   ├── ui/                    # 主標題（main_entry.gd）、場景控制器與共用元件（combat_screen.gd、homeland_modals.gd、equipment_grid_ui.gd、tactical_guide_modal.gd、touch_scroll_container.gd、iso_dpad.gd、combat_vfx.gd、ui_theme_helper.gd）
 │   └── tools/                 # Android 打包與資產處理輔助腳本
-└── tests/                     # 6 套純 GDScript 無頭自動化測試（1,955 項檢查）
+└── tests/                     # 6 套純 GDScript 無頭自動化測試（2,036 項檢查）
 ```
 
 ---
@@ -97,17 +99,21 @@ townmakerAndroid/
 - **行動端觸控操作（Android 橫式）**：
   - 全介面捲動區統一使用 [touch_scroll_container.gd](../scripts/ui/touch_scroll_container.gd)，支援單指直滑與慣性捲動，並具備 `handles_own_drag` 防與星盤／地圖畫布搶手勢保護。
   - 主塔與秘境配置左下角 2.5D 等角虛擬方向鍵 [iso_dpad.gd](../scripts/ui/iso_dpad.gd)、點擊地板波紋尋路、雙指捏合縮放與單指拖曳平移。
-  - 點擊遠處怪物可開啟情資彈窗（主塔附單怪掃蕩評估；秘境明示強化屬性與逆向排除碎片）。
+  - 點擊遠處怪物可開啟情資彈窗（主塔附破防／承傷掃蕩評估；秘境明示強化屬性與逆向排除碎片）。
 
 ---
 
-## 4. 狀態快照與存檔設計
+## 4. 狀態快照、多槽位存檔與全域設定設計
 
-- **存檔位置**：Godot `user://save_slot_0.json`（純單機離線本地存檔，另維護 `.bak` 滾動備份）。
-- **核心存檔結構概要（`v1.16.0`）**：
+- **多槽位存檔與中繼檔（`v1.18.0`）**：
+  - 存檔槽位：`user://save_slot_0.json`、`user://save_slot_1.json`、`user://save_slot_2.json`（純單機離線本地存檔，各槽獨立維護 `.bak` 滾動備份）。
+  - 槽位中繼檔：`user://save_meta.json` 記錄最後啟動槽位 `active_slot`，供主標題畫面 **`▶ 繼續冒險`** 直接接續最近進度。
+  - 全域裝置設定：`user://settings.json`（由 [audio_manager.gd](../scripts/autoload/audio_manager.gd) 管理）獨立保存 SFX／BGM 開關與音量，以及預設戰鬥倍速 `default_combat_speed`，跨 3 個存檔槽位共用。
+- **核心存檔結構概要（`v1.18.0`）**：
   ```json
   {
     "schema_version": 1,
+    "saved_at": "2026-12-29 14:30:00",
     "active_scene": "homeland | tower | realm",
     "is_in_combat": false,
     "player": {
@@ -124,7 +130,9 @@ townmakerAndroid/
       "settings": { "combat_speed": 1 },
       "stats_log": { "total_kills": 0, "realm_events_resolved": 0, "forge_actions": 0, "quick_sweeps": 0 },
       "claimed_achievements": [],
+      "tutorial_progress": { "claimed_steps": [], "flags": {}, "hidden": false },
       "bestiary_kills": {},
+      "realm_records": { "total_runs": 0, "safe_clears": 0, "retreats": 0, "deaths": 0, "best_floor": 0, "recent_runs": [] },
       "best_realm_floor": 0
     },
     "homeland": {
@@ -149,18 +157,20 @@ townmakerAndroid/
       "active": false,
       "seed": 0,
       "env_snapshot": {},
+      "start_floor": 1,
       "floor_index": 1,
       "player_cell": [0, 0],
       "floor_state": {},
       "map_device_mods": [],
       "map_device_effects": {},
       "run_buffs": {},
+      "run_stats": { "kills": 0, "elites_slain": 0, "gold_bosses_slain": 0, "events_resolved": 0, "chests_opened": 0, "gems_earned": 0, "exp_earned": 0, "turns_taken": 0 },
       "pending_loot": { "materials": {}, "equipment": [], "cards": {} }
     }
   }
   ```
-- **向下相容與舊存檔遷移**：`GameState.from_save_dict()` 對所有後續版本新增欄位皆提供預設值自動補齊（含 `attributes`、`craft_cards`、`build_presets`、`settings`、`stats_log`、`claimed_achievements`、`bestiary_kills`、`nightmare_*`、`placed_objects[].flip_h` 等），確保舊版存檔無痛升級。
-- **安全寫入與自動復原**：採「先寫 `.tmp` → 驗證成功後備份舊檔至 `.bak` 再取代主檔」策略；讀取時若主檔損毀將自動退回 `.bak` 還原。
+- **向下相容與舊存檔遷移**：`GameState.from_save_dict()` 對所有後續版本新增欄位皆提供預設值自動補齊（含 `attributes`、`craft_cards`、`build_presets`（無 `equipment_refs` 舊預設照常安全套用）、`settings`、`stats_log`、`claimed_achievements`、`tutorial_progress`（依既有進度自動判定可領步數）、`bestiary_kills`、`realm_records`（自動承接原 `best_realm_floor`）、`realm.start_floor`、`realm.run_stats`、`nightmare_*`、`placed_objects[].flip_h` 等），確保舊版存檔無痛升級。
+- **安全寫入與自動復原**：採「先寫 `.tmp` → 驗證成功後備份舊檔至 `.bak` 再取代主檔」策略；讀取時若主檔損毀將自動退回 `.bak` 還原；處於主標題畫面（`SceneRouter.is_on_title_screen == true`）切出背景時不自動覆寫任何槽位。
 
 ---
 
@@ -169,4 +179,4 @@ townmakerAndroid/
 - **安全區（Safe Area）**：透過 [ui_theme_helper.gd](../scripts/ui/ui_theme_helper.gd) 的 `apply_safe_margins()` 自動讀取 `DisplayServer.get_display_safe_area()`，避開瀏海／挖孔鏡頭與系統手勢條。
 - **音訊相容性紅線**：[audio_manager.gd](../scripts/autoload/audio_manager.gd) 全面採用程序合成 WAV ＋ `LOOP_DISABLED` ＋ `finished` 訊號主執行緒循環與靜音尾段，避開 Godot `4.8.stable` 在 Android 16 OpenSL 下 `LOOP_FORWARD` 閃退問題（上游 Issue `#126555`）。
 - **觸控按鈕尺寸**：主要互動按鈕與道具方格維持大面積點擊區，避免橫式手機誤觸。
-- **自動存檔時機**：切換場景（塔⇄家園）、完成建築擺放／翻轉、裝備異動、戰鬥／掃蕩結算，以及收到 Android `NOTIFICATION_APPLICATION_PAUSED`（切回桌面）時自動存檔。
+- **自動存檔時機**：切換場景（塔⇄家園）、完成建築擺放／翻轉、裝備異動、戰鬥／掃蕩結算、返回主標題前，以及於遊玩中收到 Android `NOTIFICATION_APPLICATION_PAUSED`（切回桌面）時自動存檔。

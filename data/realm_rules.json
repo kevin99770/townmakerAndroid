@@ -1,6 +1,8 @@
 {
-  "schema_version": 6,
-  "description": "隨機秘境（D3 式多層遞增）生成、程序地貌主題、多變地形結構、每層環境詞綴、地圖裝置詞條（8 種）、菁英與小黃王、家園環境強化（線性無上限）、雙屬性混搭菁英、遠程反風箏與逆向掉落規則",
+  "schema_version": 7,
+  "description": "隨機秘境（通關主塔 20F 解鎖、每 5 層檢查點、D3 式多層遞增）生成、地貌、環境詞綴、地圖裝置詞條（8 種）、菁英與小黃王、家園環境強化與逆向掉落規則",
+  "require_tower_clear": true,
+  "checkpoint_interval": 5,
   "allow_mid_run_home_visit": false,
   "protect_equipped_gear_on_death": true,
   "map_device_max_active": 2,
@@ -149,9 +151,12 @@
     "counter_bolt_chance_gold_boss": 0.80
   },
   "floor_scaling": {
-    "enemy_hp_per_floor": 0.18,
-    "enemy_atk_per_floor": 0.12,
-    "enemy_def_per_floor": 0.08,
+    "base_hp_mult": 1.40,
+    "base_atk_mult": 1.32,
+    "base_def_mult": 1.25,
+    "enemy_hp_per_floor": 0.22,
+    "enemy_atk_per_floor": 0.16,
+    "enemy_def_per_floor": 0.11,
     "rarity_bonus_per_floor": 0.12,
     "equip_drop_bonus_per_floor": 0.08,
     "max_equip_drop_chance": 0.72,

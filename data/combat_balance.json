@@ -1,6 +1,6 @@
 {
-  "schema_version": 4,
-  "description": "戰鬥公式、四大基礎屬性轉換、速度疾速連擊、惡夢主塔與怪物層數強化詞綴（主塔與隨機秘境共用）",
+  "schema_version": 5,
+  "description": "戰鬥公式、四大基礎屬性轉換（v1.18.0 收斂重平衡）、速度疾速連擊、惡夢主塔與強化怪物層數成長（主塔與隨機秘境共用）",
   "damage": {
     "min_damage": 1,
     "base_crit_chance": 0.05,
@@ -14,9 +14,9 @@
     "defend_mp_recovery": 8,
     "basic_attack_mp_recovery": 4,
     "speed_double_strike_base_speed": 10,
-    "speed_double_strike_per_point": 0.015,
-    "speed_double_strike_adv_per_point": 0.01,
-    "speed_double_strike_max_chance": 0.45,
+    "speed_double_strike_per_point": 0.012,
+    "speed_double_strike_adv_per_point": 0.008,
+    "speed_double_strike_max_chance": 0.42,
     "speed_double_strike_damage_mult": 0.55
   },
   "attributes": {
@@ -30,24 +30,24 @@
       "vit": "體質"
     },
     "descs_zh": {
-      "str": "每點：攻擊 +2、HP上限 +3、暴擊傷害 +1%",
-      "agi": "每點：速度 +0.5（速>10 觸發疾速連擊）、閃避 +0.8%、暴擊率相對 +4%",
-      "int": "每點：MP上限 +5、攻擊 +1、總傷害 +1.2%（每 4 點回魔 +1）",
-      "vit": "每點：HP上限 +14、防禦 +1（每 3 點回血 +1）"
+      "str": "每點：攻擊 +1.2、HP上限 +2、暴擊傷害 +0.6%",
+      "agi": "每點：速度 +0.35（速>10 觸發疾速連擊）、閃避 +0.5%、暴擊率相對 +2.5%",
+      "int": "每點：MP上限 +3.5、攻擊 +0.6、總傷害 +0.7%（每 6 點回魔 +1）",
+      "vit": "每點：HP上限 +9、防禦 +0.6（每 5 點回血 +1）"
     },
     "per_point": {
-      "str": { "atk": 2.0, "max_hp": 3.0, "crit_multiplier_bonus": 0.01 },
-      "agi": { "speed": 0.5, "dodge_chance": 0.008, "crit_chance_increased_ratio": 0.04 },
-      "int": { "max_mp": 5.0, "atk": 1.0, "damage_bonus_ratio": 0.012, "mp_regen_every": 4 },
-      "vit": { "max_hp": 14.0, "def": 1.0, "hp_regen_every": 3 }
+      "str": { "atk": 1.2, "max_hp": 2.0, "crit_multiplier_bonus": 0.006 },
+      "agi": { "speed": 0.35, "dodge_chance": 0.005, "crit_chance_increased_ratio": 0.025 },
+      "int": { "max_mp": 3.5, "atk": 0.6, "damage_bonus_ratio": 0.007, "mp_regen_every": 6 },
+      "vit": { "max_hp": 9.0, "def": 0.6, "hp_regen_every": 5 }
     }
   },
   "enemy_floor_scaling": {
     "enemy_base_crit_chance": 0.05,
-    "boss_base_crit_chance": 0.08,
-    "tower_hp_per_floor": 0.06,
-    "tower_atk_per_floor": 0.04,
-    "tower_def_per_floor": 0.03,
+    "boss_base_crit_chance": 0.09,
+    "tower_hp_per_floor": 0.11,
+    "tower_atk_per_floor": 0.08,
+    "tower_def_per_floor": 0.06,
     "tower_affix_count": {
       "floor_1": 0,
       "mid_start_floor": 2,
@@ -61,55 +61,55 @@
       "elite_bonus": 1,
       "gold_boss_bonus": 2
     },
-    "affix_scale_per_floor": 0.03
+    "affix_scale_per_floor": 0.04
   },
   "enemy_affix_pool": [
     {
       "id": "vital_surge",
       "name_zh": "生命強化",
       "stat": "max_hp_inc",
-      "min": 0.15,
-      "max": 0.38,
+      "min": 0.18,
+      "max": 0.40,
       "label_fmt": "生命 +%d%%"
     },
     {
       "id": "fierce_strike",
       "name_zh": "傷害增強",
       "stat": "damage_inc",
-      "min": 0.14,
-      "max": 0.36,
+      "min": 0.15,
+      "max": 0.38,
       "label_fmt": "傷害 +%d%%"
     },
     {
       "id": "keen_eye",
       "name_zh": "暴擊強化",
       "stat": "crit_chance_inc",
-      "min": 0.20,
-      "max": 0.50,
+      "min": 0.22,
+      "max": 0.52,
       "label_fmt": "暴率 +%d%%"
     },
     {
       "id": "iron_hide",
       "name_zh": "護甲強化",
       "stat": "def_inc",
-      "min": 0.15,
-      "max": 0.35,
+      "min": 0.18,
+      "max": 0.38,
       "label_fmt": "防禦 +%d%%"
     },
     {
       "id": "swift_wind",
       "name_zh": "疾速強化",
       "stat": "speed_inc",
-      "min": 0.12,
-      "max": 0.30,
+      "min": 0.14,
+      "max": 0.32,
       "label_fmt": "速度 +%d%%"
     },
     {
       "id": "vampiric",
       "name_zh": "嗜血",
       "stat": "physical_lifesteal",
-      "min": 0.08,
-      "max": 0.18,
+      "min": 0.10,
+      "max": 0.20,
       "label_fmt": "吸血 +%d%%"
     }
   ],
@@ -132,9 +132,9 @@
     ],
     "nightmare_mode": {
       "unlock_boss_id": "boss_cavern_monarch",
-      "hp_mult": 1.65,
-      "atk_mult": 1.45,
-      "def_mult": 1.35,
+      "hp_mult": 1.75,
+      "atk_mult": 1.50,
+      "def_mult": 1.40,
       "extra_affixes": 1,
       "exp_mult": 1.75,
       "gold_mult": 1.80,
@@ -147,22 +147,22 @@
     }
   },
   "leveling": {
-    "base_exp": 40,
-    "exp_per_level": 30,
+    "base_exp": 45,
+    "exp_per_level": 35,
     "max_level": 30,
-    "hp_per_level": 16,
-    "mp_per_level": 6,
-    "atk_per_level": 3,
-    "def_per_level": 2,
-    "speed_every_n_levels": 2,
+    "hp_per_level": 11,
+    "mp_per_level": 4,
+    "atk_per_level": 2,
+    "def_per_level": 1,
+    "speed_every_n_levels": 3,
     "stat_points_per_level": 5,
     "talent_points_per_level": 1,
     "full_heal_on_level_up": true
   },
   "skill_upgrade": {
     "max_level": 5,
-    "damage_mult_per_level": 0.12,
-    "heal_shield_ratio_per_level": 0.18,
+    "damage_mult_per_level": 0.10,
+    "heal_shield_ratio_per_level": 0.15,
     "mp_reduction_levels": [3, 5],
     "base_gold_cost": 35,
     "gold_per_level": 25,

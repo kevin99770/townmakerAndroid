@@ -783,17 +783,27 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 		p2_line = "\n⚠ 半血二階【%s】：%s" % [str(p2_d.get("title_zh", "二階")), str(p2_d.get("desc_zh", ""))]
 	var sweep_note: String = ""
 	if bool(sweep_sim.get("eligible", false)):
-		sweep_note = "\n⚡ 可一鍵掃蕩！確定性壓制 %d 回合勝利（預估損血 -%d HP，勝後剩 %d%% HP）" % [
+		var pier_note: String = "（敵攻破防，已計入承傷）" if bool(sweep_sim.get("enemy_pierces_hero", false)) else "（防禦佔優）"
+		sweep_note = "\n⚡ 可一鍵清掃！%d 回合破防擊殺（預估扣 -%d HP，勝後剩 %d HP）%s" % [
 			int(sweep_sim.get("turns", 1)),
 			int(sweep_sim.get("hp_cost", 0)),
-			int(round(float(sweep_sim.get("hp_ratio", 1.0)) * 100.0))
+			int(sweep_sim.get("remaining_hp", 1)),
+			pier_note
 		]
 	elif str(sweep_sim.get("reason", "")) == "boss":
-		sweep_note = "\n（頭目戰禁止掃蕩，請移動至相鄰格開啟正式戰鬥）"
-	elif bool(sweep_sim.get("can_win", false)):
-		sweep_note = "\n（普攻勝後剩 %d%% HP < 65%% 安全線，建議近戰手動施放技能）" % int(round(float(sweep_sim.get("hp_ratio", 0.0)) * 100.0))
+		sweep_note = "\n（頭目戰禁止清掃，請移動至相鄰格開啟正式戰鬥）"
+	elif str(sweep_sim.get("reason", "")) == "cannot_pierce_def":
+		sweep_note = "\n（無法清掃：我方攻擊 %d ≤ 敵方防禦 %d，尚未破防；請先提升攻擊或手動技能作戰）" % [
+			int(sweep_sim.get("hero_atk", 0)),
+			int(sweep_sim.get("enemy_def", 0))
+		]
+	elif str(sweep_sim.get("reason", "")) == "cannot_survive_damage":
+		sweep_note = "\n（無法清掃：敵攻 %d > 我防 %d，目前血量不足承受傷害扣除；請先回血、提防或手動放技）" % [
+			int(sweep_sim.get("enemy_atk", 0)),
+			int(sweep_sim.get("hero_def", 0))
+		]
 	else:
-		sweep_note = "\n（敵人實力較強，無法直接掃蕩；移動到相鄰格再點擊或按方向鍵開戰）"
+		sweep_note = "\n（敵人實力較強，無法直接清掃；移動到相鄰格再點擊或按方向鍵開戰）"
 
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1144,7 +1154,7 @@ func _compute_floor_sweep_plan(floor_num: int, delta: Dictionary) -> Dictionary:
 		DataDB.skills_by_id,
 		DataDB.items_by_id
 	)
-	return eng.simulate_floor_quick_sweep(GameState.build_player_combat_unit(), candidates, 0.65)
+	return eng.simulate_floor_quick_sweep(GameState.build_player_combat_unit(), candidates, 0.0)
 
 
 func _on_floor_quick_sweep_pressed() -> void:
@@ -1156,7 +1166,7 @@ func _on_floor_quick_sweep_pressed() -> void:
 	var elig: int = int(plan.get("eligible_count", 0))
 	if elig <= 0:
 		AudioManager.play("error")
-		status_label.text = "本層目前沒有可安全一鍵掃蕩的弱怪（頭目與需耗血超過 35% 的強敵不納入掃蕩）。"
+		status_label.text = "本層目前沒有可清掃的怪物（需攻擊 > 敵防且血量可承受傷害扣除，頭目不納入清掃）。"
 		_refresh()
 		return
 	var hp_cost_est: int = int(plan.get("total_hp_cost", 0))
@@ -1192,12 +1202,12 @@ func _on_floor_quick_sweep_pressed() -> void:
 			var e_entry: Dictionary = item.get("enemy_entry", {})
 			var ec_arr: Array = e_entry.get("cell", [0, 0])
 			var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec_arr[0]), float(ec_arr[1]))) - fx_layer.get_global_rect().position
-			UIThemeHelperRef.spawn_floating_text(fx_layer, e_px + Vector2(0, -32), "⚡掃蕩 +%dEXP" % exp_g, Color(0.70, 1.0, 0.72), 23, 56.0, 1.05)
+			UIThemeHelperRef.spawn_floating_text(fx_layer, e_px + Vector2(0, -32), "⚡清掃 +%dEXP" % exp_g, Color(0.70, 1.0, 0.72), 23, 56.0, 1.05)
 	AudioManager.play("level_up" if any_level_up else "victory")
 	SaveManager.save_game()
 	var cost_txt: String = ("耗 %d HP" % hp_cost_est) if hp_cost_est > 0 else "無傷碾壓"
 	var bn_txt: String = ("｜" + "、".join(bonus_notes)) if not bonus_notes.is_empty() else ""
-	status_label.text = "⚡ 整層掃蕩完成！清剿 %d 隻弱怪（%s）：EXP +%d、戰利品 %s%s" % [
+	status_label.text = "⚡ 整層清掃完成！清剿 %d 隻可破防怪物（%s）：EXP +%d、戰利品 %s%s" % [
 		swept_cnt, cost_txt, total_exp, DataDB.format_materials(total_drops), bn_txt
 	]
 	_refresh()
@@ -1237,8 +1247,9 @@ func _refresh() -> void:
 		sweep_floor_btn.visible = sweep_cnt > 0
 		if sweep_cnt > 0:
 			var hp_c: int = int(sweep_plan.get("total_hp_cost", 0))
-			sweep_floor_btn.text = "⚡ 掃蕩弱怪(%d)" % sweep_cnt
-			sweep_floor_btn.tooltip_text = "一鍵連續掃蕩本層 %d 隻弱怪（預估扣 %d HP，跳過頭目並保留 ≥65%% HP）" % [sweep_cnt, hp_c]
+			var rem_h: int = int(sweep_plan.get("remaining_hp", 1))
+			sweep_floor_btn.text = "⚡ 清掃(%d｜-%dHP)" % [sweep_cnt, hp_c] if hp_c > 0 else "⚡ 無傷清掃(%d)" % sweep_cnt
+			sweep_floor_btn.tooltip_text = "一鍵連續清掃本層 %d 隻可破防且可承傷之怪物（預估扣 %d HP、剩 %d HP，跳過頭目）" % [sweep_cnt, hp_c, rem_h]
 
 	_update_bar(hp_bar, int(GameState.player.get("hp", 120)), int(unit["max_hp"]), "HP")
 	_update_bar(mp_bar, int(GameState.player.get("mp", 50)), int(unit["max_mp"]), "MP")

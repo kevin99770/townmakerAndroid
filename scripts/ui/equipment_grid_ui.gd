@@ -41,23 +41,30 @@ static func get_best_tier_badge(eq: Dictionary) -> Dictionary:
 	return {"tier": best, "text": "", "color": Color.WHITE, "bg": Color(0, 0, 0, 0)}
 
 
-static func format_affix_entry(a: Dictionary, show_range: bool = true) -> String:
+static func format_affix_entry(a: Dictionary, show_range: bool = true, show_roll_pct: bool = false) -> String:
 	var is_ratio: bool = bool(a.get("is_ratio", false))
 	var val_str: String = ("+%.0f%%" % (float(a.get("value", 0.0)) * 100.0)) if is_ratio else ("+%d" % int(a.get("value", 0)))
 	var tier_lbl: String = str(a.get("tier_label", ""))
 	var prefix: String = ("[%s] " % tier_lbl) if not tier_lbl.is_empty() else ""
 	var range_str: String = ""
 	if show_range and a.has("tier_min") and a.has("tier_max"):
+		var pct_tag: String = ""
+		if show_roll_pct:
+			var lo_f: float = float(a["tier_min"])
+			var hi_f: float = float(a["tier_max"])
+			if hi_f > lo_f + 0.00001:
+				var r_pct: float = clampf((float(a.get("value", lo_f)) - lo_f) / (hi_f - lo_f), 0.0, 1.0)
+				pct_tag = "｜MAX!" if r_pct >= 0.999 else ("｜%.0f%%" % (r_pct * 100.0))
 		if is_ratio:
 			var r_lo: int = int(round(float(a["tier_min"]) * 100.0))
 			var r_hi: int = int(round(float(a["tier_max"]) * 100.0))
 			if r_hi > r_lo:
-				range_str = "（%d%%～%d%%）" % [r_lo, r_hi]
+				range_str = "（%d%%～%d%%%s）" % [r_lo, r_hi, pct_tag]
 		else:
 			var f_lo: int = int(a["tier_min"])
 			var f_hi: int = int(a["tier_max"])
 			if f_hi > f_lo:
-				range_str = "（%d～%d）" % [f_lo, f_hi]
+				range_str = "（%d～%d%s）" % [f_lo, f_hi, pct_tag]
 	return "%s%s %s%s" % [prefix, str(a.get("name_zh", "")), val_str, range_str]
 
 
@@ -387,15 +394,22 @@ static func populate_readonly_detail(
 	title_l.modulate = rcol.lightened(0.22)
 	title_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_vb.add_child(title_l)
+	var LootGenRef = preload("res://scripts/core/loot_generator.gd")
+	var rq: Dictionary = LootGenRef.evaluate_equipment_roll_quality(eq)
+	var eq_score: float = GameState.get_equipment_power_score(eq)
+	var q_tag: String = ("｜評等【%s %s %.0f%%】" % [str(rq["grade"]), str(rq["grade_zh"]), float(rq["score_pct"])]) if bool(rq.get("has_quality", false)) else ""
 	var sub_l := Label.new()
-	sub_l.text = "%s｜部位：%s｜需求 Lv.%d%s" % [
+	sub_l.text = "%s｜部位：%s｜需求 Lv.%d%s｜裝評 %.1f%s" % [
 		context_label,
 		str(slot_labels.get(eq_slot, eq_slot)),
 		req_lvl,
-		"" if can_eq else "（等級不足）"
+		"" if can_eq else "（等級不足）",
+		eq_score,
+		q_tag
 	]
 	sub_l.add_theme_font_size_override("font_size", 15)
 	sub_l.modulate = Color(1.0, 0.56, 0.52) if (compare_vs_equipped and not can_eq) else Color(0.84, 0.86, 0.90)
+	sub_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_vb.add_child(sub_l)
 
 	var base_l := Label.new()
@@ -408,9 +422,10 @@ static func populate_readonly_detail(
 
 	var affixes: Array = eq.get("affixes", [])
 	var af_hdr := Label.new()
-	af_hdr.text = "【詞綴（%d 條）】" % affixes.size()
+	var div_hint: String = str(rq.get("divine_hint", ""))
+	af_hdr.text = "【詞綴（%d 條）%s】" % [affixes.size(), (" — " + div_hint) if not div_hint.is_empty() else ""]
 	af_hdr.add_theme_font_size_override("font_size", 16)
-	af_hdr.modulate = Color(0.76, 0.90, 1.0)
+	af_hdr.modulate = Color(str(rq.get("color_hex", "#C2E5FF"))) if bool(rq.get("has_quality", false)) else Color(0.76, 0.90, 1.0)
 	dbox.add_child(af_hdr)
 	if affixes.is_empty():
 		var no_af := Label.new()
@@ -422,7 +437,7 @@ static func populate_readonly_detail(
 		for a_v: Variant in affixes:
 			var a: Dictionary = a_v
 			var afl := Label.new()
-			afl.text = "• " + format_affix_entry(a, true)
+			afl.text = "• " + format_affix_entry(a, true, true)
 			afl.add_theme_font_size_override("font_size", 16)
 			afl.modulate = get_tier_color(int(a.get("tier", 0))) if a.has("tier") else Color(0.88, 0.94, 1.0)
 			dbox.add_child(afl)

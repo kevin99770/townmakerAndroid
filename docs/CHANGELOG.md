@@ -4,6 +4,42 @@
 
 ---
 
+## v1.18.0（2026-12-29）
+
+- **完整遊戲主標題畫面、3 槽位多存檔與全域系統設定**（[main_entry.gd](../scripts/ui/main_entry.gd)、[save_manager.gd](../scripts/autoload/save_manager.gd)、[scene_router.gd](../scripts/autoload/scene_router.gd)、[audio_manager.gd](../scripts/autoload/audio_manager.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 啟動 App 改為進入正式**主標題畫面**（程序繪製黃昏星辰天幕、魔塔剪影與村莊立繪），提供 **`▶ 繼續冒險`**、**`✦ 建立新存檔`**、**`📂 讀取／管理存檔（3 槽位）`** 與 **`⚙ 系統設定`**；支援 Android 返回鍵與雙次確認刪除存檔。
+  - `SaveManager` 升級為 **3 槽位獨立存檔（`save_slot_0～2.json`，各維護 `.bak` 滾動備份）**，透過 `user://save_meta.json` 記錄最後遊玩槽位並於存檔中寫入 `saved_at` 時間戳、等級、最高主塔層數與秘境最高層摘要；標題畫面切背景時不會誤覆蓋現有進度。
+  - `AudioManager` 持久化全域 `default_combat_speed` 至 `user://settings.json`；家園「設定」分頁新增目前槽位顯示、`🏠 返回標題（切換存檔）` 與新手引導橫幅開關。
+- **隨機秘境 20F 通關解鎖門檻與每 5 層起始檢查點**（[realm_rules.json](../data/realm_rules.json) `schema_version: 7`、[game_state.gd](../scripts/autoload/game_state.gd)、[scene_router.gd](../scripts/autoload/scene_router.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 新增 `require_tower_clear: true`：玩家須先擊敗固定主塔 20F 終極頭目 **`boss_cavern_monarch`（穹岩古王）** 才能開啟隨機秘境（與惡夢主塔 NG+ 同步解鎖）；未解鎖時家園頂部顯示 **`🔒秘境`** 並提示目前主塔通關進度。
+  - 新增 `checkpoint_interval: 5`：依歷史最佳秘境層數 `best_realm_floor` 自動解鎖 **`1F / 5F / 10F / 15F / 20F...`** 起始檢查點；於家園「隨機秘境預覽卡」可直接點選已解鎖起跳層數（並標示下一個檢查點解鎖門檻），避免重複刷前期低層。
+- **嚴格「破防＋承傷存活」主塔掃蕩規則**（[combat_engine.gd](../scripts/core/combat_engine.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)）：
+  - 重寫 `CombatEngine.simulate_quick_sweep()` 與 `simulate_floor_quick_sweep()`：掃蕩門檻改為必須同時滿足 **(1) 勇者攻擊力嚴格大於怪物防禦力（`hero_atk > enemy_def`）**（否則回傳 `cannot_pierce_def`），以及 **(2) 確定性戰鬥模擬下勝後剩餘生命至少 `>= 1 HP`（`hp_cost < orig_hp`，防禦低於敵攻時必須承受得起累積扣血，否則回傳 `cannot_survive_damage`）**；整層批次掃蕩採依序連續扣血精算，絕不因掃蕩致死，頭目仍維持禁止掃蕩。
+- **三階天賦樹重構（小天賦／中天賦／大天賦）**（[talent_tree.json](../data/talent_tree.json) `schema_version: 4`、[talent_calc.gd](../scripts/core/talent_calc.gd)、[talent_tree_canvas.gd](../scripts/world/talent_tree_canvas.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 保留全部 53 節點 ID 與四象限交聯閉環拓撲，初始天賦點收斂為 `3` 點並明確定調三階定位：**小天賦（`minor`，23 點，半徑 `14px`）**提供精簡基礎加成（如屬性 `+2`、傷害 `+2%`、攻／防 `+2`）；**中天賦（`notable`，20 點，菱形半徑 `22px`）**提供顯著流派強化（如暴率相對 `+10%～+12%`、連擊／吸血／閃避反擊）；**大天賦（`keystone`，9 點，雙環大星半徑 `31px`）**提供高倍率或改變戰鬥規則之質變核心；星盤新增三階圖例，詳情與統計列顯示 `小X・中Y・大Z`。
+- **全局怪物強化與角色／裝備成長曲線重平衡**（[combat_balance.json](../data/combat_balance.json) `schema_version: 5`、[enemies.json](../data/enemies.json) `schema_version: 3`、[affixes.json](../data/affixes.json) `schema_version: 5`、[realm_rules.json](../data/realm_rules.json) `schema_version: 7`、[realm_generator.gd](../scripts/core/realm_generator.gd)）：
+  - 調升 16 種怪物與 4 大頭目基礎攻防血量（保留 Lv.1 新手對 1F 森林樹妖可穩定破防通關）、強化主塔層數成長（`HP +11% / ATK +8% / DEF +6%`、詞綴倍率 `+4%/F`）、強化惡夢主塔（`1.75 / 1.50 / 1.40`）與終局秘境起始倍率（`base 1.40 / 1.32 / 1.25`，每層 `+22% / +16% / +11%`）。
+  - 收斂角色升級曲線（`45 + 35×(Lv-1)`、`HP+11 / MP+4 / ATK+2 / DEF+1`、每 3 級速 +1）、四大屬性每點轉換率（`STR` 攻 `1.2`／`AGI` 閃 `0.5%`・暴增 `2.5%`／`INT` 傷 `0.7%`／`VIT` 血 `9`・防 `0.6`）、技能升級（`+0.10/Lv`）與裝備等級／`T1～T5` 詞綴倍率（`base_stat_per_level: 0.065`、`affix_scale_per_level: 0.035`）。
+- **資料驅動 8 步驟漸進式新手冒險引導（`TutorialGuide`）**（[tutorial_quests.json](../data/tutorial_quests.json) `schema_version: 1`、[tutorial_guide.gd](../scripts/core/tutorial_guide.gd)、[data_db.gd](../scripts/autoload/data_db.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 依序引導「認識鐵匠鋪 → 主塔首戰 → 點亮三階天賦 → 鍛造／洗鍊裝備 → 擊敗 5F 頭目 → 征服 20F 解鎖秘境 → 佈置逆向環境設施 → 初探無盡秘境」共 8 步，每步提供戰術提示、`前往 ▶` 捷徑與實用獎勵（金幣／藥水／材料／洗鍊功能卡／星鑽），於家園上方以可隱藏橫幅動態呈現（建造模式自動收合，舊存檔自動溯及已完成進度）。
+- 驗證：42 份 JSON、無頭匯入（含 `tutorial_guide.gd.uid`）、全 6 套測試共 **`2,036`** 項檢查通過（`test_polish_v1.gd` **`1,293`** 項）；`V1180_SMOKE_OK` 全 5 場景（標題／家園／主塔／戰鬥／秘境 10F 起跳）`--verbose` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
+## v1.17.0（2026-12-29）
+
+- **全套流派構築預設升級（裝備＋天賦＋屬性＋4 招技能一鍵同步切換）**（[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - `GameState.save_build_preset()` 與 `apply_build_preset()` 升級為同步保存／還原四格穿戴裝備參照（`equipment_refs`，優先依 `uid` 精確匹配、向下相容舊裝備 `item_id` 退回匹配並維持總件數 100% 守恆），且**先還原裝備再還原技能槽**，確保切換武器（如獵影長弓 ⇄ 堡壘戰鎚）時對應裝備專屬技（穿心連矢／壁壘盾擊等）同步完整恢復；若預設裝備已售出或分解則優雅通報缺件並保留現裝防裸奔。
+  - 天賦石碑預設卡新增「裝備摘要」，**鐵匠鋪背包頁亦同步加入精簡「流派快切」列**，無須往返天賦石碑即可一鍵切換主塔攻堅／秘境速刷全套配置。
+- **裝備詞綴品質評等（`S+ / S / A / B / C`）與區間 Roll 百分比／`MAX!` 檢視**（[loot_generator.gd](../scripts/core/loot_generator.gd)、[equipment_grid_ui.gd](../scripts/ui/equipment_grid_ui.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 無頭核心新增 `LootGenerator.compute_affix_roll_ratio()` 與 `evaluate_equipment_roll_quality()`：綜合 T 階級與區間 Roll 進度評定 **`S+（神品）～C（常品）`**，並自動給出神聖重骰建議（`✦ 適合神聖重骰`／`✨ 區間近頂值`）。
+  - 鐵匠鋪、主塔戰鬥儲物與秘境儲物詳情統一顯示 **`評等【S+ 神品 96%】`** 與各條詞綴 **`｜MAX!`／`｜75%`** 區間進度標註。
+- **隨機秘境單局結算戰報卡與歷史最佳戰績榜**（[game_state.gd](../scripts/autoload/game_state.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 秘境進行期間即時紀錄 `realm.run_stats`（抵達最深層、通關層、總回合、擊殺／藍菁英／小黃王、奇遇次數、寶箱、EXP、星鑽、啟用詞條），結算返回家園自動彈出 **`RealmRunSummaryModal` 單局結算戰報卡**（含 ✨ 新紀錄標記、戰利品與入庫裝備列表、一鍵直達鐵匠鋪整裝）。
+  - 新增持久化 `player.realm_records`（舊存檔無痛遷移），紀錄總出征／通關／撤退／陣亡次數、最高層、單場最多擊殺／最多小黃王與**最近 5 場詳細戰報**，於家園「圖鑑」頂部完整呈現。
+- **雙模式戰鬥「戰術手冊」與家園「領地總覽」一鍵直達**（[tactical_guide_modal.gd](../scripts/ui/tactical_guide_modal.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 新增共用無洩漏元件 `TacticalGuideModal`，於固定主塔戰鬥與隨機秘境頂列提供 **`ℹ 戰術手冊`**，資料驅動查閱目前出戰技能詳解（含實際耗魔／射程／連擊／必中／護盾）、場上即時狀態與 5 大異常規則（含潮濕→冰凍連段）、生效套裝共鳴、全局遺物與秘境本局奇遇增益。
+  - 家園頂部新增 **`🏘領地`**（`overview` 分頁），一覽繁榮度、居民容量、環境權重與待領提醒（成就／繁榮星鑽／已完成委託一鍵領取），並提供全部核心功能建築之**一鍵直達入口**。
+- 驗證：41 份 JSON、無頭匯入（含 `tactical_guide_modal.gd.uid`）、全 6 套測試共 **`1,995`** 項檢查通過（`test_polish_v1.gd` **`1,252`** 項）；`V1170_SMOKE_OK` 全四場景 `--verbose` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.16.0（2026-12-29）
 
 - **主塔戰鬥敵方下回意圖與防禦減傷預告**（[combat_engine.gd](../scripts/core/combat_engine.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)）：

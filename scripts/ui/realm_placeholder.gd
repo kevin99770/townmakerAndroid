@@ -155,7 +155,7 @@ func _ensure_floor_loaded() -> bool:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		for mname: String in ["RealmStorageModal", "RealmEnemyInspectModal", "RealmRetreatConfirmModal", "RealmPortalModal", "RealmEventModal"]:
+		for mname: String in ["TacticalGuideModal", "RealmStorageModal", "RealmEnemyInspectModal", "RealmRetreatConfirmModal", "RealmPortalModal", "RealmEventModal"]:
 			var modal: Node = get_node_or_null(mname)
 			if modal != null:
 				modal.queue_free()
@@ -191,6 +191,17 @@ func _build_ui() -> void:
 	title_label.modulate = Color(0.98, 0.86, 1.0)
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(title_label)
+
+	var guide_btn := Button.new()
+	guide_btn.text = "ℹ 戰術手冊"
+	guide_btn.custom_minimum_size = Vector2(124, 44)
+	guide_btn.modulate = Color(0.82, 0.94, 1.0)
+	guide_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		var guide_scr = preload("res://scripts/ui/tactical_guide_modal.gd")
+		guide_scr.open(self, hero_unit, {}, "realm")
+	)
+	top_bar.add_child(guide_btn)
 
 	speed_btn = Button.new()
 	speed_btn.custom_minimum_size = Vector2(114, 44)
@@ -1198,6 +1209,7 @@ func _step_player_to(cell: Vector2i) -> void:
 		var chc: Array = ch.get("cell", [-1, -1])
 		if int(chc[0]) == cell.x and int(chc[1]) == cell.y:
 			ch["opened"] = true
+			GameState.record_realm_run_stat("chests_opened", 1)
 			var mats: Dictionary = ch.get("materials", {})
 			var m_bonus: float = 1.0 + GameState.get_resident_perk_value("realm_material_bonus")
 			var final_mats: Dictionary = {}
@@ -1428,9 +1440,15 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 
 func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> String:
 	var is_gold_boss: bool = (str(e.get("rarity_tier", "")) == "gold_boss")
+	var r_tier_pre: String = str(e.get("rarity_tier", "normal"))
 	e["alive"] = false
 	GameState.record_stat("total_kills", 1)
 	GameState.record_enemy_kill(str(e.get("enemy_id", "")))
+	GameState.record_realm_run_stat("kills", 1)
+	if r_tier_pre == "elite":
+		GameState.record_realm_run_stat("elites_slain", 1)
+	elif is_gold_boss:
+		GameState.record_realm_run_stat("gold_bosses_slain", 1)
 	var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
 	var drop_mult: float = float(e.get("drop_mult", 1.0))
 	var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops_multi(e_def, emp_list, rng, drop_mult)
@@ -1462,6 +1480,7 @@ func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> 
 		_spawn_cell_popup(ec, "★%s!" % str(dc_def.get("short_zh", "功能卡")), Color(str(dc_def.get("color_hex", "#FFD54F"))), 24)
 	var exp_mult: float = float(e.get("exp_mult", 1.0))
 	var exp_gain: int = max(1, int(round(float(int(e_def.get("base_exp", 18)) + _compute_env_total() * 2) * exp_mult)))
+	GameState.record_realm_run_stat("exp_earned", exp_gain)
 	GameState.sync_player_after_combat(hero_unit)
 	var lv_res: Dictionary = GameState.add_exp(exp_gain)
 	GameState.advance_expedition_battle(1)
@@ -1608,6 +1627,7 @@ func _advance_enemies_turn_animated() -> void:
 
 	# 環境詞綴週期效果（例：灼熱地熱 scorching_ground 每 3 回合場上全員微幅灼傷）
 	floor_turn_count += 1
+	GameState.record_realm_run_stat("turns_taken", 1)
 	var af: Dictionary = floor_state.get("floor_affix", {})
 	var tick_every: int = int(af.get("tick_every_turns", 0))
 	var tick_dmg: int = int(af.get("tick_damage", 0))

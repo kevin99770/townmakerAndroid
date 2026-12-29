@@ -86,10 +86,11 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		var modal: Node = get_node_or_null("CombatStorageModal")
-		if modal != null:
-			modal.queue_free()
-			return
+		for mname: String in ["TacticalGuideModal", "CombatStorageModal"]:
+			var modal: Node = get_node_or_null(mname)
+			if modal != null:
+				modal.queue_free()
+				return
 		if battle_over and get_node_or_null("CombatResultOverlay") != null:
 			_confirm_leave_combat()
 		else:
@@ -150,6 +151,17 @@ func _build_ui() -> void:
 	header_label.modulate = Color(0.98, 0.87, 0.52)
 	header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_row.add_child(header_label)
+
+	var guide_btn := Button.new()
+	guide_btn.text = "ℹ 戰術手冊"
+	guide_btn.custom_minimum_size = Vector2(138, 48)
+	guide_btn.modulate = Color(0.82, 0.94, 1.0)
+	guide_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		var guide_scr = preload("res://scripts/ui/tactical_guide_modal.gd")
+		guide_scr.open(self, hero_unit, enemy_unit, "tower")
+	)
+	hdr_row.add_child(guide_btn)
 
 	speed_btn = Button.new()
 	speed_btn.custom_minimum_size = Vector2(150, 48)

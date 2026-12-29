@@ -36,21 +36,21 @@ func _run_all() -> void:
 	var lv1_atk: int = int(game_state.player["stats"]["atk"])
 	var lv1_def: int = int(game_state.player["stats"]["def"])
 	var lv1_spd: int = int(game_state.player["stats"]["speed"])
-	_assert_eq(int(game_state.get_exp_to_next_level(1)), 40, "Lv.1 升 Lv.2 所需經驗應為 40")
-	_assert_eq(int(game_state.get_exp_to_next_level(2)), 70, "Lv.2 升 Lv.3 所需經驗應為 70")
-	# 扣血後給 120 EXP（應連升 2 級：40 + 70 = 110，剩 10，並滿血滿魔）
+	_assert_eq(int(game_state.get_exp_to_next_level(1)), 45, "Lv.1 升 Lv.2 所需經驗應為 45")
+	_assert_eq(int(game_state.get_exp_to_next_level(2)), 80, "Lv.2 升 Lv.3 所需經驗應為 80")
+	# 扣血後給 135 EXP（應連升 2 級：45 + 80 = 125，剩 10，並滿血滿魔）
 	game_state.player["hp"] = 10
 	game_state.player["mp"] = 2
-	var lv_res: Dictionary = game_state.add_exp(120)
-	_assert_true(bool(lv_res.get("leveled_up", false)), "給予 120 EXP 應觸發升級")
-	_assert_eq(int(lv_res.get("levels_gained", 0)), 2, "給予 120 EXP 應連升 2 級")
+	var lv_res: Dictionary = game_state.add_exp(135)
+	_assert_true(bool(lv_res.get("leveled_up", false)), "給予 135 EXP 應觸發升級")
+	_assert_eq(int(lv_res.get("levels_gained", 0)), 2, "給予 135 EXP 應連升 2 級")
 	_assert_eq(int(game_state.player["level"]), 3, "升級後應為 Lv.3")
 	_assert_eq(int(game_state.player["exp"]), 10, "升級後剩餘 EXP 應為 10")
-	_assert_eq(int(game_state.player["max_hp"]), lv1_hp + 32, "連升 2 級 max_hp 應 +32")
-	_assert_eq(int(game_state.player["max_mp"]), lv1_mp + 12, "連升 2 級 max_mp 應 +12")
-	_assert_eq(int(game_state.player["stats"]["atk"]), lv1_atk + 6, "連升 2 級 atk 應 +6")
-	_assert_eq(int(game_state.player["stats"]["def"]), lv1_def + 4, "連升 2 級 def 應 +4")
-	_assert_eq(int(game_state.player["stats"]["speed"]), lv1_spd + 1, "Lv.2 達偶數級應額外 +1 speed")
+	_assert_eq(int(game_state.player["max_hp"]), lv1_hp + 22, "連升 2 級 max_hp 應 +22")
+	_assert_eq(int(game_state.player["max_mp"]), lv1_mp + 8, "連升 2 級 max_mp 應 +8")
+	_assert_eq(int(game_state.player["stats"]["atk"]), lv1_atk + 4, "連升 2 級 atk 應 +4")
+	_assert_eq(int(game_state.player["stats"]["def"]), lv1_def + 2, "連升 2 級 def 應 +2")
+	_assert_eq(int(game_state.player["stats"]["speed"]), lv1_spd + 1, "Lv.3 達 3 倍數級應額外 +1 speed")
 	var unit_after: Dictionary = game_state.build_player_combat_unit()
 	_assert_eq(int(game_state.player["hp"]), int(unit_after["max_hp"]), "升級後 HP 應全回復至裝備後上限")
 	_assert_eq(int(game_state.player["mp"]), int(unit_after["max_mp"]), "升級後 MP 應全回復至裝備後上限")
@@ -330,8 +330,8 @@ func _run_all() -> void:
 		_assert_eq(int(init_attrs.get(ak, 0)), 10, "Lv.1 基礎屬性 %s 應為 10" % ak)
 	_assert_eq(int(game_state.player.get("unspent_stat_points", -1)), 0, "Lv.1 初始剩餘屬性點應為 0")
 
-	var lv_up_v9: Dictionary = game_state.add_exp(120)
-	_assert_eq(int(lv_up_v9.get("new_level", 0)), 3, "add_exp(120) 應從 Lv.1 升至 Lv.3")
+	var lv_up_v9: Dictionary = game_state.add_exp(135)
+	_assert_eq(int(lv_up_v9.get("new_level", 0)), 3, "add_exp(135) 應從 Lv.1 升至 Lv.3")
 	_assert_eq(int(lv_up_v9.get("stat_points_gained", 0)), 10, "升 2 級應獲得 10 屬性點（每級 +5）")
 	_assert_eq(int(lv_up_v9.get("talent_points_gained", 0)), 2, "升 2 級應獲得 2 天賦點（每級 +1）")
 	_assert_eq(int(game_state.player.get("unspent_stat_points", 0)), 10, "player.unspent_stat_points 應為 10")
@@ -344,18 +344,18 @@ func _run_all() -> void:
 	var after_agi_u: Dictionary = game_state.build_player_combat_unit()
 	_assert_true(float(after_agi_u["dodge_chance"]) > float(before_agi_u["dodge_chance"]), "敏捷 +5 應提升閃避率")
 	_assert_true(int(after_agi_u["speed"]) > int(before_agi_u["speed"]), "敏捷 +5 應提升速度")
-	_assert_true(absf(float(after_agi_u["crit_chance_increased_ratio"]) - 0.20) < 0.0001, "敏捷 +5 應提供 +20% 暴率相對增加")
-	_assert_true(absf(float(after_agi_u["total_crit_chance"]) - 0.144) < 0.0001, "霜潮長槍 12% × (1+20%) 應為 14.4%")
+	_assert_true(absf(float(after_agi_u["crit_chance_increased_ratio"]) - 0.125) < 0.0001, "敏捷 +5 應提供 +12.5% 暴率相對增加（收斂後每點 2.5%）")
+	_assert_true(absf(float(after_agi_u["total_crit_chance"]) - 0.135) < 0.0001, "霜潮長槍 12% × (1+12.5%) 應為 13.5%")
 
 	game_state.reset_attributes()
 	_assert_eq(int(game_state.player.get("unspent_stat_points", 0)), 10, "免費重置屬性後應退還全部 10 點")
 	for ak: String in ["str", "agi", "int", "vit"]:
 		_assert_eq(int(game_state.player.get("attributes", {}).get(ak, 0)), 10, "重置後屬性 %s 應歸回 10" % ak)
 
-	# 53 節點四分支跨界交聯天賦樹與血債血償（disable_hp_regen）驗證
-	_assert_eq(int(data_db.talent_tree_data.get("schema_version", 0)), 3, "talent_tree.json schema_version 應為 3")
+	# 53 節點四分支跨界交聯三階天賦樹與血債血償（disable_hp_regen）驗證
+	_assert_true(int(data_db.talent_tree_data.get("schema_version", 0)) >= 4, "talent_tree.json schema_version 應 >= 4")
 	var t_nodes: Array = data_db.talent_tree_data.get("nodes", [])
-	_assert_eq(t_nodes.size(), 53, "talent_tree.json v3 應有 53 個節點")
+	_assert_eq(t_nodes.size(), 53, "talent_tree.json v4 應有 53 個節點")
 	var keystone_cnt: int = 0
 	var branch_set: Dictionary = {}
 	for n_var: Variant in t_nodes:
@@ -455,7 +455,7 @@ func _run_all() -> void:
 	_assert_eq(game_state.get_skill_level("ember_slash"), 3, "連續升級 2 次後應為 Lv.3")
 	var eff_es: Dictionary = CombatEngineRef.get_effective_skill_stats(data_db.get_skill("ember_slash"), 3, data_db.combat_balance)
 	_assert_eq(int(eff_es["mp_cost"]), 9, "餘燼斬 Lv.3 MP 消耗應從 10 降至 9")
-	_assert_true(absf(float(eff_es["damage_multiplier"]) - 1.59) < 0.001, "餘燼斬 Lv.3 倍率應為 1.35 + 0.24 = 1.59")
+	_assert_true(absf(float(eff_es["damage_multiplier"]) - 1.55) < 0.001, "餘燼斬 Lv.3 倍率應為 1.35 + 0.20 = 1.55")
 	var sk_up_hero: Dictionary = game_state.build_player_combat_unit()
 	sk_up_hero["mp"] = 50
 	var sk_up_res: Dictionary = eng_ls.execute_action(sk_up_hero, dummy_e, {"type": "skill", "skill_id": "ember_slash"}, "tower")
@@ -1115,8 +1115,8 @@ func _run_all() -> void:
 	_assert_true(game_state.player.has("craft_cards") and (game_state.realm.get("pending_loot", {}) as Dictionary).has("cards"), "舊存檔遷移後應補齊 craft_cards 與 pending_loot.cards")
 
 	# ── 23. v1.10.0 速度「疾速連擊」無頭規則、四頭目半血二階狂暴與惡夢主塔 NG+ ──
-	_assert_eq(int(data_db.combat_balance.get("schema_version", 0)), 4, "combat_balance.json schema_version 應升級為 4")
-	_assert_eq(int(data_db.enemies_raw.get("schema_version", 0)), 2, "enemies.json schema_version 應升級為 2")
+	_assert_true(int(data_db.combat_balance.get("schema_version", 0)) >= 5, "combat_balance.json schema_version 應 >= 5")
+	_assert_true(int(data_db.enemies_raw.get("schema_version", 0)) >= 3, "enemies.json schema_version 應 >= 3")
 
 	var v110_rng := RandomNumberGenerator.new()
 	v110_rng.seed = 20261228
@@ -1129,8 +1129,8 @@ func _run_all() -> void:
 		v110_rng
 	)
 	_assert_true(absf(CombatEngine.compute_double_strike_chance(10, 10, data_db.combat_balance)) < 0.0001, "雙防速皆為 10 時疾速連擊率應為 0%")
-	_assert_true(absf(CombatEngine.compute_double_strike_chance(24, 12, data_db.combat_balance) - 0.33) < 0.001, "速度 24 對 12 時疾速連擊率應為 33%")
-	_assert_true(absf(CombatEngine.compute_double_strike_chance(99, 10, data_db.combat_balance) - 0.45) < 0.001, "超高速度時疾速連擊率應鎖定上限 45%")
+	_assert_true(absf(CombatEngine.compute_double_strike_chance(24, 12, data_db.combat_balance) - 0.264) < 0.001, "速度 24 對 12 時疾速連擊率應為 26.4%")
+	_assert_true(absf(CombatEngine.compute_double_strike_chance(99, 10, data_db.combat_balance) - 0.42) < 0.001, "超高速度時疾速連擊率應鎖定上限 42%")
 
 	var ds_triggers: int = 0
 	var ds_ls_healed: int = 0
@@ -1351,7 +1351,7 @@ func _run_all() -> void:
 
 	# (9) all_elem_dmg 與 3 組流派構築預設存檔遷移驗證
 	var prism_b: Dictionary = tc12.compute_bonuses(["arcane_prism", "keystone_plague_weaver"])
-	_assert_true(absf(float(prism_b["elem_dmg_fire"]) - 0.26) < 0.0001 and absf(float(prism_b["elem_dmg_water"]) - 0.26) < 0.0001, "all_elem_dmg 應同時累加四元素傷害加成")
+	_assert_true(absf(float(prism_b["elem_dmg_fire"]) - 0.18) < 0.0001 and absf(float(prism_b["elem_dmg_water"]) - 0.18) < 0.0001, "all_elem_dmg 應同時累加四元素傷害加成（0.08 + 0.10 = 0.18）")
 
 	game_state.reset_new_game()
 	game_state.player["level"] = 10
@@ -1703,6 +1703,258 @@ func _run_all() -> void:
 	(legacy16["player"] as Dictionary).erase("bestiary_kills")
 	game_state.from_save_dict(legacy16)
 	_assert_true(game_state.player.has("bestiary_kills") and typeof(game_state.player["bestiary_kills"]) == TYPE_DICTIONARY, "舊存檔遷移應自動補齊 bestiary_kills 字典")
+
+	# ── 30. v1.17.0 全套流派預設含裝備切換、裝備詞綴品質評等與秘境單局戰報／歷史戰績 ──
+	game_state.reset_new_game()
+	game_state.player["level"] = 10
+	var bow17: Dictionary = lg13.generate_equipment("hunter_longbow", 0.0, rng13, "rare", 5)
+	var mail17: Dictionary = lg13.generate_equipment("ward_mail", 0.0, rng13, "rare", 5)
+	var ham17: Dictionary = lg13.generate_equipment("bastion_hammer", 0.0, rng13, "rare", 5)
+	var robe17: Dictionary = lg13.generate_equipment("sylvan_robe", 0.0, rng13, "rare", 5)
+	game_state.player["equipment"]["weapon"] = bow17
+	game_state.player["equipment"]["armor"] = mail17
+	game_state.player["inventory_equipment"] = [ham17, robe17]
+	game_state.player["unlocked_skills"] = ["piercing_volley", "ember_slash", "frost_wave", "stone_guard"]
+	var total_eq17: int = 2 + (game_state.player["inventory_equipment"] as Array).size()
+	var save_p0: Dictionary = game_state.save_build_preset(0, "獵弓秘境")
+	_assert_true(bool(save_p0.get("ok", false)), "應可儲存含裝備之流派預設 0")
+	_assert_true(not str((save_p0["preset"] as Dictionary).get("gear_summary", "")).is_empty(), "流派預設應產生 gear_summary")
+
+	# 切換成戰鎚＋法袍並存為預設 1
+	_assert_true(game_state.equip_from_inventory(0), "應可穿戴堡壘戰鎚")
+	_assert_true(game_state.equip_from_inventory(0), "應可穿戴森語法袍")
+	game_state.player["unlocked_skills"] = ["aegis_bash", "ember_slash", "frost_wave", "stone_guard"]
+	var save_p1: Dictionary = game_state.save_build_preset(1, "戰鎚主塔")
+	_assert_true(bool(save_p1.get("ok", false)), "應可儲存含裝備之流派預設 1")
+
+	# 套用預設 0：應自動換回獵弓＋鎖甲、保留總件數、並自動恢復穿心連矢！
+	var app_p0: Dictionary = game_state.apply_build_preset(0)
+	_assert_true(bool(app_p0.get("ok", false)), "套用預設 0 應成功")
+	_assert_eq(int(app_p0.get("gear_swapped", 0)), 2, "套用預設 0 應替換武器與防具共 2 部位")
+	_assert_eq((app_p0.get("gear_missing", []) as Array).size(), 0, "所有裝備皆在背包時不應有缺件")
+	_assert_eq(str((game_state.player["equipment"]["weapon"] as Dictionary).get("item_id", "")), "hunter_longbow", "套用預設 0 後武器應切回獵影長弓")
+	_assert_eq(str((game_state.player["equipment"]["armor"] as Dictionary).get("item_id", "")), "ward_mail", "套用預設 0 後防具應切回守護鎖甲")
+	_assert_true((game_state.player["unlocked_skills"] as Array).has("piercing_volley"), "還原獵影長弓後應同步還原武器專屬技『穿心連矢』")
+	_assert_eq(2 + (game_state.player["inventory_equipment"] as Array).size(), total_eq17, "流派換裝前後裝備總件數必須完全守恆")
+
+	# 套用預設 1 → 切回戰鎚＋壁壘盾擊
+	var app_p1: Dictionary = game_state.apply_build_preset(1)
+	_assert_true(bool(app_p1.get("ok", false)) and str((game_state.player["equipment"]["weapon"] as Dictionary).get("item_id", "")) == "bastion_hammer", "套用預設 1 應切回堡壘戰鎚")
+	_assert_true((game_state.player["unlocked_skills"] as Array).has("aegis_bash"), "套用預設 1 應還原武器專屬技『壁壘盾擊』")
+
+	# 若背包中預設裝備被賣掉，套用預設應優雅通報缺件且保留現裝不裸奔
+	var inv_keep17: Array = []
+	for iv17: Variant in game_state.player["inventory_equipment"]:
+		if str((iv17 as Dictionary).get("item_id", "")) != "hunter_longbow":
+			inv_keep17.append(iv17)
+	game_state.player["inventory_equipment"] = inv_keep17
+	var app_miss: Dictionary = game_state.apply_build_preset(0)
+	_assert_true(bool(app_miss.get("ok", false)) and (app_miss.get("gear_missing", []) as Array).size() == 1, "缺件時套用流派仍應成功並回報 1 件缺失")
+	_assert_eq(str((game_state.player["equipment"]["weapon"] as Dictionary).get("item_id", "")), "bastion_hammer", "目標武器缺失時應保留原武器避免裸裝")
+
+	# 裝備詞綴 Roll 百分比與品質評等（S+ / C / MAX!）
+	_assert_true(absf(LootGenerator.compute_affix_roll_ratio({"value": 13, "tier_min": 13, "tier_max": 17}) - 0.0) < 0.001, "區間下限 Roll 比率應為 0.0")
+	_assert_true(absf(LootGenerator.compute_affix_roll_ratio({"value": 15, "tier_min": 13, "tier_max": 17}) - 0.5) < 0.001, "區間中點 Roll 比率應為 0.5")
+	_assert_true(absf(LootGenerator.compute_affix_roll_ratio({"value": 17, "tier_min": 13, "tier_max": 17}) - 1.0) < 0.001, "區間頂值 Roll 比率應為 1.0")
+	_assert_true(LootGenerator.compute_affix_roll_ratio({"value": 10}) < 0.0, "無區間詞綴應回傳 -1.0")
+	var rq_empty: Dictionary = LootGenerator.evaluate_equipment_roll_quality({"affixes": []})
+	_assert_true(not bool(rq_empty.get("has_quality", true)) and str(rq_empty.get("grade", "")) == "-", "無詞綴白裝評等應為 '-'")
+	var rq_god: Dictionary = LootGenerator.evaluate_equipment_roll_quality({
+		"affixes": [
+			{"id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 17, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 13, "tier_max": 17},
+			{"id": "hp_flat", "name_zh": "活力", "stat": "max_hp", "value": 42, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 32, "tier_max": 42}
+		]
+	})
+	_assert_eq(str(rq_god.get("grade", "")), "S+", "雙頂值 T1 詞綴裝備評等應為 S+")
+	_assert_eq(int(rq_god.get("max_roll_count", 0)), 2, "雙頂值裝備應計為 2 條 MAX!")
+	_assert_true(str(rq_god.get("divine_hint", "")).contains("近頂值"), "近頂值裝備提示應標註近頂值")
+	var rq_low: Dictionary = LootGenerator.evaluate_equipment_roll_quality({
+		"affixes": [
+			{"id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 2, "is_ratio": false, "tier": 5, "tier_label": "T5", "tier_min": 2, "tier_max": 5},
+			{"id": "def_flat", "name_zh": "堅盾", "stat": "def", "value": 2, "is_ratio": false, "tier": 5, "tier_label": "T5", "tier_min": 2, "tier_max": 4}
+		]
+	})
+	_assert_eq(str(rq_low.get("grade", "")), "C", "雙底值 T5 詞綴裝備評等應為 C")
+	_assert_true(str(rq_low.get("divine_hint", "")).contains("適合神聖重骰"), "低區間均值裝備應提示適合神聖重骰")
+	var eq_ui17 := load("res://scripts/ui/equipment_grid_ui.gd") as GDScript
+	_assert_true(str(eq_ui17.format_affix_entry({"name_zh": "鋒利", "value": 17, "is_ratio": false, "tier_label": "T1", "tier_min": 13, "tier_max": 17}, true, true)).contains("｜MAX!"), "頂值詞綴開啟 show_roll_pct 應顯示 ｜MAX!")
+	_assert_true(not str(eq_ui17.format_affix_entry({"name_zh": "鋒利", "value": 17, "is_ratio": false, "tier_label": "T1", "tier_min": 13, "tier_max": 17}, true)).contains("｜MAX!"), "預設 show_roll_pct=false 應維持原格式向下相容")
+
+	# 秘境單局戰報統計、新紀錄判定、最近 5 場歷史戰績與舊存檔遷移
+	game_state.reset_new_game()
+	game_state.start_realm_run(17001, ["blood_bounty"])
+	game_state.record_realm_run_stat("kills", 5)
+	game_state.record_realm_run_stat("elites_slain", 2)
+	game_state.record_realm_run_stat("gold_bosses_slain", 1)
+	game_state.record_realm_run_stat("events_resolved", 2)
+	game_state.record_realm_run_stat("chests_opened", 3)
+	game_state.record_realm_run_stat("turns_taken", 24)
+	game_state.record_realm_run_stat("exp_earned", 180)
+	game_state.record_realm_run_stat("gems_earned", 15)
+	game_state.advance_realm_next_floor()
+	game_state.advance_realm_next_floor()
+	game_state.add_realm_pending_equipment(lg13.generate_equipment("flame_greatsword", 0.0, rng13, "set", 4))
+	var sum17: Dictionary = game_state.settle_realm_exit("clear")
+	_assert_true(bool(sum17.get("is_new_floor_record", false)), "首次通關 3F 應標記 is_new_floor_record=true")
+	var rs17: Dictionary = sum17.get("run_stats", {})
+	_assert_eq(int(rs17.get("max_floor_reached", 0)), 3, "戰報最深層數應為 3")
+	_assert_eq(int(rs17.get("kills", 0)), 5, "戰報擊殺數應為 5")
+	_assert_eq(int(rs17.get("gold_bosses_slain", 0)), 1, "戰報小黃王擊殺數應為 1")
+	_assert_eq((sum17.get("kept_equipment_preview", []) as Array).size(), 1, "戰報應包含帶回裝備預覽列表")
+	var rec17: Dictionary = game_state.player.get("realm_records", {})
+	_assert_eq(int(rec17.get("total_runs", 0)), 1, "歷史戰績總場次應為 1")
+	_assert_eq(int(rec17.get("clears", 0)), 1, "歷史通關次數應為 1")
+	_assert_eq(int(rec17.get("best_floor", 0)), 3, "歷史最高層應為 3")
+	_assert_eq(int(rec17.get("most_kills_in_run", 0)), 5, "單場最多擊殺應為 5")
+	for r_i in range(6):
+		game_state.start_realm_run(17010 + r_i)
+		game_state.settle_realm_exit("retreat" if (r_i % 2 == 0) else "death")
+	var rec17_after: Dictionary = game_state.player.get("realm_records", {})
+	_assert_eq(int(rec17_after.get("total_runs", 0)), 7, "連續 7 場後總場次應為 7")
+	_assert_eq((rec17_after.get("recent_runs", []) as Array).size(), 5, "歷史戰績列表應自動截斷保留最新 5 場")
+	var legacy17: Dictionary = game_state.to_save_dict()
+	(legacy17["player"] as Dictionary).erase("realm_records")
+	(legacy17["realm"] as Dictionary).erase("run_stats")
+	game_state.from_save_dict(legacy17)
+	_assert_true(game_state.player.has("realm_records") and game_state.realm.has("run_stats"), "舊存檔遷移應自動補齊 realm_records 與 realm.run_stats")
+
+	# ── 31. v1.18.0 主標題多存檔槽、秘境 20F 解鎖、每 5 層檢查點、破防承傷清掃、三階天賦、重平衡與 8 階段新手引導 ──
+	# (1) SaveManager 3 存檔槽獨立讀寫、摘要與清理
+	var prev_slot18: int = save_mgr.active_slot
+	for s_clr in range(int(save_mgr.SLOT_COUNT)):
+		save_mgr.delete_slot(s_clr)
+	_assert_true(not save_mgr.has_any_save(), "清空三槽後 has_any_save 應為 false")
+	game_state.reset_new_game()
+	game_state.player["level"] = 4
+	game_state.tower["unlocked_max_floor"] = 7
+	_assert_true(save_mgr.save_slot(0), "應可寫入存檔槽 1")
+	game_state.reset_new_game()
+	game_state.player["level"] = 12
+	game_state.tower["nightmare_unlocked"] = true
+	game_state.player["best_realm_floor"] = 16
+	_assert_true(save_mgr.save_slot(2), "應可寫入存檔槽 3")
+	_assert_true(save_mgr.has_any_save(), "寫入槽位後 has_any_save 應為 true")
+	_assert_eq(save_mgr.find_first_empty_slot(), 1, "槽 1 與槽 3 有檔時首個空槽應為索引 1（槽 2）")
+	var sum_s0: Dictionary = save_mgr.get_slot_summary(0)
+	var sum_s1: Dictionary = save_mgr.get_slot_summary(1)
+	var sum_s2: Dictionary = save_mgr.get_slot_summary(2)
+	_assert_true(bool(sum_s0.get("exists", false)) and int(sum_s0.get("level", 0)) == 4 and int(sum_s0.get("tower_max_floor", 0)) == 7, "槽 1 摘要應精確反映 Lv.4 與 7F")
+	_assert_true(not bool(sum_s1.get("exists", true)), "槽 2 摘要應為空")
+	_assert_true(bool(sum_s2.get("exists", false)) and int(sum_s2.get("level", 0)) == 12 and bool(sum_s2.get("nightmare_unlocked", false)) and int(sum_s2.get("best_realm_floor", 0)) == 16, "槽 3 摘要應精確反映通關 20F 與秘境 16F")
+	_assert_true(save_mgr.load_slot(0) and int(game_state.player.get("level", 0)) == 4, "讀取槽 1 應還原 Lv.4")
+	_assert_true(save_mgr.load_slot(2) and int(game_state.player.get("level", 0)) == 12, "讀取槽 3 應還原 Lv.12")
+	for s_clr2 in range(int(save_mgr.SLOT_COUNT)):
+		save_mgr.delete_slot(s_clr2)
+	save_mgr.set_active_slot(prev_slot18)
+
+	# (2) 隨機秘境 20F 通關解鎖門檻
+	game_state.reset_new_game()
+	_assert_true(not game_state.is_realm_unlocked(), "新開局尚未通關主塔 20F 時隨機秘境應為鎖定狀態")
+	var router18: Node = root.get_node_or_null("SceneRouter")
+	_assert_true(router18 != null, "SceneRouter Autoload 應存在")
+	_assert_true(not bool(router18.enter_new_realm(18001)), "未通關 20F 時 SceneRouter.enter_new_realm 應阻擋進入並回傳 false")
+	game_state.unlock_tower_nightmare()
+	_assert_true(game_state.is_realm_unlocked(), "擊敗主塔 20F（unlock_tower_nightmare）後隨機秘境應正式解鎖")
+
+	# (3) 秘境每 5 層起跳檢查點（1F / 5F / 10F / 15F / 20F…）
+	game_state.reset_new_game()
+	game_state.unlock_tower_nightmare()
+	_assert_eq(game_state.get_available_realm_start_floors(), [1] as Array[int], "未曾進秘境時僅可選 1F 起跳")
+	_assert_eq(game_state.get_next_realm_checkpoint_floor(), 5, "下一個秘境檢查點應為 5F")
+	game_state.player["best_realm_floor"] = 12
+	_assert_eq(game_state.get_available_realm_start_floors(), [1, 5, 10] as Array[int], "歷史最高 12F 時應解鎖 1F/5F/10F 起跳")
+	_assert_eq(game_state.get_next_realm_checkpoint_floor(), 15, "最高 12F 時下一個檢查點應為 15F")
+	_assert_eq(game_state.sanitize_realm_start_floor(15), 10, "請求未解鎖的 15F 應安全退回最高已解鎖檢查點 10F")
+	game_state.player["best_realm_floor"] = 20
+	_assert_eq(game_state.get_available_realm_start_floors(), [1, 5, 10, 15, 20] as Array[int], "歷史最高 20F 時應解鎖 1/5/10/15/20F 起跳")
+	game_state.start_realm_run(18010, [], 15)
+	_assert_eq(int(game_state.realm.get("floor_index", 0)), 15, "選擇 15F 起跳時 realm.floor_index 應直接為 15")
+	_assert_eq(int(game_state.realm.get("start_floor", 0)), 15, "選擇 15F 起跳時 realm.start_floor 應為 15")
+	var rg18 := RealmGenerator.new(data_db.realm_rules, data_db.enemies_by_id, data_db.combat_balance)
+	var f1_gen18: Dictionary = rg18.generate_floor(18010, 1, {"fire": 10})
+	var f15_gen18: Dictionary = rg18.generate_floor(18010, 15, {"fire": 10})
+	var avg_hp1: int = int(((f1_gen18["enemies"] as Array)[0] as Dictionary).get("max_hp", 1))
+	var avg_hp15: int = int(((f15_gen18["enemies"] as Array)[0] as Dictionary).get("max_hp", 1))
+	_assert_true(avg_hp15 > avg_hp1 * 2, "15F 起跳生成的怪物強度應遠高於 1F")
+
+	# (4) 破防＋可承受傷害扣除清掃規則（simulate_quick_sweep & simulate_floor_quick_sweep）
+	var eng18 := CombatEngine.new(
+		data_db.elements_raw,
+		data_db.statuses_by_id,
+		data_db.combat_balance,
+		data_db.skills_by_id,
+		data_db.items_by_id,
+		rng13
+	)
+	# Case A: 攻擊 <= 敵防（未破防），即便血量超高也不可清掃
+	var no_pierce_hero := {"hp": 500, "max_hp": 500, "mp": 50, "max_mp": 50, "atk": 15, "def": 30, "speed": 10, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0}
+	var high_def_e := {"hp": 20, "max_hp": 20, "atk": 5, "def": 15, "speed": 8, "element": "earth", "is_boss": false, "statuses": {}, "cooldowns": {}, "shield": 0, "_def": data_db.get_enemy("earth_golem")}
+	var sim_np: Dictionary = eng18.simulate_quick_sweep(no_pierce_hero, high_def_e, "tower")
+	_assert_true(not bool(sim_np.get("eligible", true)) and str(sim_np.get("reason", "")) == "cannot_pierce_def", "攻擊 <= 敵防未破防時應回傳 cannot_pierce_def 禁止清掃")
+	# Case B: 攻擊 > 敵防，且防禦 < 敵攻，但血量足夠承受扣除並存活 → 應可清掃且回報精確 hp_cost
+	var pierce_survive_hero := {"hp": 120, "max_hp": 200, "mp": 50, "max_mp": 50, "atk": 35, "def": 10, "speed": 10, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0}
+	var mid_atk_e := {"hp": 90, "max_hp": 90, "atk": 30, "def": 10, "speed": 8, "element": "wood", "is_boss": false, "statuses": {}, "cooldowns": {}, "shield": 0, "_def": data_db.get_enemy("wood_treant")}
+	var sim_surv: Dictionary = eng18.simulate_quick_sweep(pierce_survive_hero, mid_atk_e, "tower")
+	_assert_true(bool(sim_surv.get("eligible", false)) and bool(sim_surv.get("enemy_pierces_hero", false)) and int(sim_surv.get("hp_cost", 0)) > 0 and int(sim_surv.get("remaining_hp", 0)) >= 1, "破防且防低於敵攻但血量足夠承受扣血時應允許清掃")
+	# Case C: 攻擊 > 敵防，但防禦 < 敵攻且當前血量不足承受傷害扣除 → 應禁止清掃（cannot_survive_damage）
+	var low_hp_hero := pierce_survive_hero.duplicate(true)
+	low_hp_hero["hp"] = 25
+	var sim_die: Dictionary = eng18.simulate_quick_sweep(low_hp_hero, mid_atk_e, "tower")
+	_assert_true(not bool(sim_die.get("eligible", true)) and str(sim_die.get("reason", "")) == "cannot_survive_damage", "防低於敵攻且血量不足承受扣血時應回傳 cannot_survive_damage 禁止清掃")
+	# Case D: 整層連續清掃不會掃死玩家（血量精準介於 1 隻扣血與 2 隻扣血之間 → 必只納入 1 隻並確保剩血 >= 1）
+	var single_cost18: int = int(sim_surv.get("hp_cost", 60))
+	var batch_hero18 := pierce_survive_hero.duplicate(true)
+	batch_hero18["hp"] = single_cost18 + max(1, int(single_cost18 / 2))
+	batch_hero18["max_hp"] = max(200, int(batch_hero18["hp"]))
+	var unpierce_e := high_def_e.duplicate(true)
+	unpierce_e["def"] = 40
+	var batch_plan18: Dictionary = eng18.simulate_floor_quick_sweep(batch_hero18, [
+		{"id": "m1", "enemy_unit": mid_atk_e.duplicate(true), "enemy_entry": {}},
+		{"id": "m2", "enemy_unit": mid_atk_e.duplicate(true), "enemy_entry": {}},
+		{"id": "m_np", "enemy_unit": unpierce_e, "enemy_entry": {}}
+	])
+	_assert_true(int(batch_plan18.get("eligible_count", 0)) == 1 and int(batch_plan18.get("remaining_hp", 0)) >= 1, "整層連續清掃應依剩餘血量承傷上限只納入 1 隻並確保剩血 >= 1")
+
+	# (5) 三階天賦樹（小天賦／中天賦／大天賦）與重平衡開局 1F 可通關檢驗
+	var tc18 := TalentCalc.new(data_db.talent_tree_data)
+	_assert_eq(tc18.get_tier_display_name("minor"), "小天賦", "minor 階級名稱應為小天賦")
+	_assert_eq(tc18.get_tier_display_name("notable"), "中天賦", "notable 階級名稱應為中天賦")
+	_assert_eq(tc18.get_tier_display_name("keystone"), "大天賦", "keystone 階級名稱應為大天賦")
+	var t_counts18: Dictionary = tc18.get_tier_counts()
+	_assert_true(int(t_counts18.get("minor", 0)) >= 20 and int(t_counts18.get("notable", 0)) >= 15 and int(t_counts18.get("keystone", 0)) == 9, "天賦星盤應明確劃分為小／中／大三階節點")
+	var atk2_eff18: Dictionary = tc18.get_node_def("atk_2").get("effects", {})
+	var agi1_eff18: Dictionary = tc18.get_node_def("agi_1").get("effects", {})
+	_assert_true(absf(float(atk2_eff18.get("damage_bonus_ratio", 0.0)) - 0.02) < 0.0001, "小天賦 atk_2 應收斂為總傷 +2%")
+	_assert_true(absf(float(agi1_eff18.get("crit_chance_increased_ratio", 0.0)) - 0.10) < 0.0001, "中天賦 agi_1 應提供暴擊率相對 +10%")
+	# 開局 Lv.1 勇者對 1F 樹妖應仍可穩過不卡死
+	game_state.reset_new_game()
+	var lv1_hero18: Dictionary = game_state.build_player_combat_unit()
+	var f1_treant18: Dictionary = game_state.build_tower_enemy_unit({"id": "f1_chk", "enemy_id": "wood_treant"}, 1)
+	var f1_sim18: Dictionary = eng18.simulate_quick_sweep(lv1_hero18, f1_treant18, "tower")
+	_assert_true(bool(f1_sim18.get("can_win", false)) and int(f1_sim18.get("remaining_hp", 0)) >= 50, "重平衡後 Lv.1 初始勇者打 1F 樹妖仍應可穩過且剩餘健康血量")
+
+	# (6) 資料驅動 8 階段新手冒險引導系統（TutorialGuide）與舊存檔遷移
+	_assert_eq((data_db.tutorial_quests_raw.get("steps", []) as Array).size(), 8, "tutorial_quests.json 應定義 8 階段冒險引導")
+	game_state.reset_new_game()
+	var tut_init: Dictionary = game_state.get_tutorial_status()
+	_assert_eq(str((tut_init.get("current_step", {}) as Dictionary).get("id", "")), "tut_visit_forge", "新局首個引導步驟應為 tut_visit_forge")
+	_assert_true(not bool((tut_init.get("current_step", {}) as Dictionary).get("claimable", true)), "未開啟鐵匠鋪前不可領取第一步獎勵")
+	game_state.mark_tutorial_flag("visited_forge", true)
+	var tut_ready: Dictionary = game_state.get_tutorial_status()
+	_assert_true(bool((tut_ready.get("current_step", {}) as Dictionary).get("claimable", false)), "開啟鐵匠鋪後第一步應變為可領取")
+	var gold_pre_tut: int = int(game_state.player["materials"]["gold"])
+	var tut_claim_res: Dictionary = game_state.claim_tutorial_step("tut_visit_forge")
+	_assert_true(bool(tut_claim_res.get("ok", false)), "應可成功領取第一步冒險引導獎勵")
+	_assert_eq(int(game_state.player["materials"]["gold"]), gold_pre_tut + 35, "第一步引導應發放 35 金幣")
+	_assert_true(not bool(game_state.claim_tutorial_step("tut_visit_forge").get("ok", true)), "同一引導步驟不可重複領取")
+	var tut_step2: Dictionary = game_state.get_tutorial_status()
+	_assert_eq(str((tut_step2.get("current_step", {}) as Dictionary).get("id", "")), "tut_first_tower_kill", "領取第 1 步後應推進至第 2 步 tut_first_tower_kill")
+	game_state.set_tutorial_hidden(true)
+	_assert_true(bool(game_state.get_tutorial_status().get("hidden", false)), "隱藏冒險引導後 hidden 應為 true")
+	var legacy18: Dictionary = game_state.to_save_dict()
+	(legacy18["player"] as Dictionary).erase("tutorial_progress")
+	game_state.from_save_dict(legacy18)
+	_assert_true(game_state.player.has("tutorial_progress"), "舊存檔遷移應自動補齊 tutorial_progress")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

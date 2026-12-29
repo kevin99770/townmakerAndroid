@@ -15,7 +15,7 @@ const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
 
-const APP_VERSION_TEXT := "v1.16.0-test"
+const APP_VERSION_TEXT := "v1.18.0-test"
 
 signal message_emitted(text: String)
 
@@ -139,6 +139,8 @@ func _build_shell() -> void:
 
 func open_tab(tab_name: String) -> void:
 	current_tab = tab_name
+	if tab_name == "forge":
+		GameState.mark_tutorial_flag("visited_forge", true)
 	confirm_new_game_armed = false
 	forge_confirm_salvage_mode = ""
 	forge_locked_affix_indices.clear()
@@ -173,8 +175,11 @@ func _rebuild_content() -> void:
 		"residents":
 			title_label.text = "市民房屋（居民職能名冊・村莊委託派遣）"
 			_build_residents()
+		"overview":
+			title_label.text = "🏘 家園領地總覽（一鍵直達設施・繁榮與環境・委託進度）"
+			_build_homeland_overview()
 		"codex":
-			title_label.text = "冒險者圖鑑（裝備套裝・怪物弱點・遺物）"
+			title_label.text = "冒險者圖鑑（生涯戰績・裝備套裝・怪物弱點・遺物）"
 			_build_codex()
 		"achievements":
 			title_label.text = "冒險者成就（16 項里程碑・一鍵領取星鑽／功能卡）"
@@ -426,6 +431,52 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 			_rebuild_content()
 		)
 		worn_row.add_child(tile)
+
+	# 若已存有流派構築預設，提供一鍵換裝＋切換天賦技能列
+	var saved_presets: Array = GameState.get_build_presets()
+	var has_any_preset: bool = false
+	for sp_v: Variant in saved_presets:
+		if typeof(sp_v) == TYPE_DICTIONARY and not (sp_v as Dictionary).is_empty():
+			has_any_preset = true
+			break
+	if has_any_preset:
+		var preset_bar := HFlowContainer.new()
+		preset_bar.add_theme_constant_override("h_separation", 6)
+		preset_bar.add_theme_constant_override("v_separation", 4)
+		left_col.add_child(preset_bar)
+		var p_tag := Label.new()
+		p_tag.text = "流派快切："
+		p_tag.add_theme_font_size_override("font_size", 15)
+		p_tag.modulate = Color(0.76, 0.92, 1.0)
+		preset_bar.add_child(p_tag)
+		for pi in range(saved_presets.size()):
+			var p_idx: int = pi
+			var pd: Dictionary = saved_presets[p_idx]
+			if pd.is_empty():
+				continue
+			var qbtn := Button.new()
+			qbtn.text = "⚡" + str(pd.get("name", "流派 %d" % (p_idx + 1))).left(8)
+			qbtn.custom_minimum_size = Vector2(118, 34)
+			qbtn.modulate = Color(0.76, 0.96, 1.0)
+			qbtn.tooltip_text = "一鍵切換此流派的裝備、天賦、屬性與 4 招主動技能（%s）" % str(pd.get("gear_summary", ""))
+			qbtn.pressed.connect(func() -> void:
+				var ares: Dictionary = GameState.apply_build_preset(p_idx)
+				if bool(ares.get("ok", false)):
+					forge_selected_source = "equipped"
+					forge_selected_inv_index = -1
+					forge_locked_affix_indices.clear()
+					SaveManager.save_game()
+					AudioManager.play("skill")
+					var g_sw: int = int(ares.get("gear_swapped", 0))
+					var g_miss: Array = ares.get("gear_missing", [])
+					var miss_s: String = ("；缺件略過：%s" % "、".join(PackedStringArray(g_miss))) if not g_miss.is_empty() else ""
+					feedback_label.text = "⚡ 已快切流派【%s】（換裝 %d 部位、還原 %d 天賦點%s）" % [str(ares["name"]), g_sw, int(ares["talents_applied"]), miss_s]
+					_rebuild_content()
+				else:
+					AudioManager.play("error")
+					feedback_label.text = str(ares.get("reason", "切換失敗"))
+			)
+			preset_bar.add_child(qbtn)
 
 	# 篩選與批次分解列
 	var bag_hdr := Label.new()
@@ -688,17 +739,21 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 	title_vb.add_child(d_title)
 	var is_fav: bool = bool(sel_eq.get("is_favorite", false))
 	var eq_score: float = GameState.get_equipment_power_score(sel_eq)
+	var eq_rq: Dictionary = LootGeneratorRef.evaluate_equipment_roll_quality(sel_eq)
+	var q_badge: String = ("｜評等【%s %s %.0f%%】" % [str(eq_rq["grade"]), str(eq_rq["grade_zh"]), float(eq_rq["score_pct"])]) if bool(eq_rq.get("has_quality", false)) else ""
 	var sub_l := Label.new()
-	sub_l.text = "%s｜部位：%s｜需求 Lv.%d%s｜裝評 %.1f%s" % [
+	sub_l.text = "%s｜部位：%s｜需求 Lv.%d%s｜裝評 %.1f%s%s" % [
 		"背包中" if is_bag else ("穿戴於：" + str(slot_labels.get(selected_equip_slot, ""))),
 		str(slot_labels.get(sel_slot, sel_slot)),
 		req_lvl,
 		"" if can_eq else "（等級不足！）",
 		eq_score,
+		q_badge,
 		"｜⭐已鎖定" if is_fav else ""
 	]
 	sub_l.add_theme_font_size_override("font_size", 15)
 	sub_l.modulate = Color(1.0, 0.56, 0.52) if (is_bag and not can_eq) else (Color(1.0, 0.92, 0.54) if is_fav else Color(0.84, 0.86, 0.90))
+	sub_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_vb.add_child(sub_l)
 
 	# 基礎屬性與差值
@@ -710,22 +765,24 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 	base_lbl.modulate = Color(0.95, 0.96, 0.88)
 	dbox.add_child(base_lbl)
 
-	# 詞綴（有鎖定卡時可勾選多條留存；無鎖定卡只能全部重洗）
+	# 詞綴（有鎖定卡時可勾選多條留存；無鎖定卡只能全部重洗；附 T 階級區間 Roll % 與品質建議）
 	var affixes: Array = sel_eq.get("affixes", [])
 	forge_locked_affix_indices = CraftCardSystemRef.sanitize_locked_indices(affixes.size(), forge_locked_affix_indices)
 	var max_lockable: int = mini(max(0, affixes.size() - 1), lock_cards) if sel_rid != "unique" else 0
 	if forge_locked_affix_indices.size() > max_lockable:
 		forge_locked_affix_indices.resize(max_lockable)
 
+	var rq_hint: String = str(eq_rq.get("divine_hint", ""))
+	var rq_hint_sfx: String = ("｜" + rq_hint) if not rq_hint.is_empty() else ""
 	var af_hdr := Label.new()
 	if sel_rid == "unique":
-		af_hdr.text = "【傳說固定詞綴（%d 條）— 不可洗鍊】" % affixes.size()
+		af_hdr.text = "【傳說固定詞綴（%d 條）— 不可洗鍊%s】" % [affixes.size(), rq_hint_sfx]
 	elif lock_cards > 0 and affixes.size() > 1:
-		af_hdr.text = "【詞綴（%d 條）— 點選欲保留詞綴（已鎖 %d / 上限 %d 條，每條耗 1 鎖定卡）】" % [affixes.size(), forge_locked_affix_indices.size(), max_lockable]
+		af_hdr.text = "【詞綴（%d 條）— 點選欲留存詞綴（已鎖 %d/%d，每條耗 1 鎖定卡）%s】" % [affixes.size(), forge_locked_affix_indices.size(), max_lockable, rq_hint_sfx]
 	else:
-		af_hdr.text = "【詞綴（%d 條）— 無鎖定卡時僅能消耗材料全部重洗】" % affixes.size()
+		af_hdr.text = "【詞綴（%d 條）— 無鎖定卡僅能全部重洗%s】" % [affixes.size(), rq_hint_sfx]
 	af_hdr.add_theme_font_size_override("font_size", 15)
-	af_hdr.modulate = Color(1.0, 0.90, 0.56) if (lock_cards > 0 and affixes.size() > 1 and sel_rid != "unique") else Color(0.76, 0.90, 1.0)
+	af_hdr.modulate = Color(1.0, 0.90, 0.56) if (lock_cards > 0 and affixes.size() > 1 and sel_rid != "unique") else (Color(str(eq_rq.get("color_hex", "#C2E5FF"))) if bool(eq_rq.get("has_quality", false)) else Color(0.76, 0.90, 1.0))
 	af_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dbox.add_child(af_hdr)
 
@@ -744,13 +801,13 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 			af_btn.custom_minimum_size = Vector2(0, 38)
 			af_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			if sel_rid == "unique":
-				af_btn.text = "• %s" % EquipmentGridUIRef.format_affix_entry(a, true)
+				af_btn.text = "• %s" % EquipmentGridUIRef.format_affix_entry(a, true, true)
 				af_btn.disabled = true
 			else:
 				var can_add_more: bool = is_locked or (forge_locked_affix_indices.size() < max_lockable)
 				var prefix_icon: String = "🔒" if is_locked else ("🔓" if lock_cards > 0 else "・")
 				var suffix_note: String = "　（已鎖定留存）" if is_locked else ("" if lock_cards > 0 else "　（需鎖定卡）")
-				af_btn.text = "%s %s%s" % [prefix_icon, EquipmentGridUIRef.format_affix_entry(a, true), suffix_note]
+				af_btn.text = "%s %s%s" % [prefix_icon, EquipmentGridUIRef.format_affix_entry(a, true, true), suffix_note]
 				af_btn.disabled = (lock_cards <= 0 or affixes.size() <= 1) and not is_locked
 				af_btn.pressed.connect(func() -> void:
 					if forge_locked_affix_indices.has(af_idx):
@@ -1413,6 +1470,53 @@ func _build_codex() -> void:
 	]
 	career_card.add_child(career_lbl)
 
+	# 0.5 隨機秘境歷史戰績（個人最佳＋最近 5 場）
+	var rrec: Dictionary = GameState.player.get("realm_records", {})
+	var recent_runs: Array = rrec.get("recent_runs", [])
+	var rrec_card := PanelContainer.new()
+	rrec_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.68, 0.58, 0.96, 0.80), 0.78, 16, 10))
+	body_container.add_child(rrec_card)
+	var rrec_lines: PackedStringArray = [
+		"【隨機秘境歷史戰績】場次：%d（通關 %d｜撤退 %d｜陣亡 %d）｜最高 %dF｜單場最多擊殺 %d｜單場最多小黃王 %d" % [
+			int(rrec.get("total_runs", 0)),
+			int(rrec.get("clears", 0)),
+			int(rrec.get("retreats", 0)),
+			int(rrec.get("deaths", 0)),
+			max(int(rrec.get("best_floor", 0)), int(GameState.player.get("best_realm_floor", 0))),
+			int(rrec.get("most_kills_in_run", 0)),
+			int(rrec.get("most_gold_bosses_in_run", 0))
+		]
+	]
+	if recent_runs.is_empty():
+		rrec_lines.append("尚無秘境出征紀錄（進入隨機秘境並結算後自動記錄最近 5 場戰報）。")
+	else:
+		var exit_map := {"clear": "🏆通關", "retreat": "🏃撤退", "death": "💀陣亡"}
+		for ri in range(recent_runs.size()):
+			var run_v: Variant = recent_runs[ri]
+			if typeof(run_v) != TYPE_DICTIONARY:
+				continue
+			var rd: Dictionary = run_v
+			var mods_a: Array = rd.get("mods", [])
+			var mod_sfx: String = ("｜詞條:%s" % "、".join(PackedStringArray(mods_a))) if not mods_a.is_empty() else ""
+			rrec_lines.append("  #%d %s %dF｜殺 %d（菁英%d／黃王%d）｜事件 %d｜帶回裝 %d｜星鑽+%d%s" % [
+				ri + 1,
+				str(exit_map.get(str(rd.get("exit_type", "")), "結算")),
+				int(rd.get("max_floor", 1)),
+				int(rd.get("kills", 0)),
+				int(rd.get("elites", 0)),
+				int(rd.get("gold_bosses", 0)),
+				int(rd.get("events", 0)),
+				int(rd.get("kept_equip", 0)),
+				int(rd.get("gems", 0)),
+				mod_sfx
+			])
+	var rrec_lbl := Label.new()
+	rrec_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rrec_lbl.add_theme_font_size_override("font_size", 16)
+	rrec_lbl.modulate = Color(0.92, 0.90, 1.0)
+	rrec_lbl.text = "\n".join(rrec_lines)
+	rrec_card.add_child(rrec_lbl)
+
 	# 1. 裝備套裝共鳴圖鑑
 	var s_hdr := Label.new()
 	s_hdr.text = "\n【裝備套裝共鳴（7 套雙件組合，可混搭觸發雙套裝，支援翠綠套裝獨立詞綴）】"
@@ -1811,12 +1915,14 @@ func _build_talent_tree_canvas_view(tc: TalentCalcRef, allocated: Array, lvl: in
 		special_parts.append("禁暴")
 	var special_line: String = ("｜特技：" + " ".join(special_parts)) if not special_parts.is_empty() else ""
 
+	var tier_alloc: Dictionary = tc.get_tier_counts(allocated)
 	var stat_lbl := Label.new()
 	stat_lbl.text = (
-		"Lv.%d｜剩餘：%d 點（已配 %d）｜力+%d 敏+%d 智+%d 體+%d｜攻+%d 防+%d HP+%d MP+%d 速+%d｜回血%s 回魔+%d\n"
+		"Lv.%d｜剩餘：%d 點（已配 %d：小%d・中%d・大%d）｜力+%d 敏+%d 智+%d 體+%d｜攻+%d 防+%d HP+%d MP+%d 速+%d｜回血%s 回魔+%d\n"
 		+ "%s%s"
 	) % [
 		lvl, remain, allocated.size(),
+		int(tier_alloc.get("minor", 0)), int(tier_alloc.get("notable", 0)), int(tier_alloc.get("keystone", 0)),
 		int(bonus.get("str", 0)), int(bonus.get("agi", 0)), int(bonus.get("int", 0)), int(bonus.get("vit", 0)),
 		int(bonus["atk"]), int(bonus["def"]), int(bonus["max_hp"]), int(bonus["max_mp"]), int(bonus["speed"]),
 		hp_reg_txt, int(bonus.get("mp_regen_per_turn", 0)),
@@ -1906,11 +2012,11 @@ func _build_talent_tree_canvas_view(tc: TalentCalcRef, allocated: Array, lvl: in
 
 	var start_id: String = str(DataDB.talent_tree_data.get("starting_node_id", "origin_core"))
 	if selected_talent_node_id.is_empty() or tc.get_node_def(selected_talent_node_id).is_empty():
-		prev_lbl.text = "點擊星盤任一節點預覽效果與最短到達路徑；四象限可由金色虛線「跨界橋樑」自由串連，支援單點退點與沿路一鍵點亮！"
+		prev_lbl.text = "● 小天賦（基礎微幅）｜◆ 中天賦（顯著強化）｜❂ 大天賦（質變核心）— 點擊任一節點預覽效果與最短到達路徑！"
 	else:
 		var sel_def: Dictionary = tc.get_node_def(selected_talent_node_id)
 		var ntype: String = str(sel_def.get("type", "minor"))
-		var type_zh: String = "核心大點" if ntype == "keystone" else ("顯著被動" if ntype == "notable" else ("起點" if ntype == "start" else "基礎節點"))
+		var type_zh: String = tc.get_tier_display_name(ntype)
 		var is_act: bool = (selected_talent_node_id == start_id) or allocated.has(selected_talent_node_id)
 		var can_alloc: bool = tc.can_allocate(selected_talent_node_id, allocated, lvl)
 		var can_refund: bool = tc.can_deallocate(selected_talent_node_id, allocated)
@@ -2048,11 +2154,13 @@ func _build_talent_skills_and_presets_view(_tc: TalentCalcRef) -> void:
 		p_lbl.add_theme_font_size_override("font_size", 16)
 		p_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if pd.is_empty():
-			p_lbl.text = "%s\n（尚未儲存配置）" % default_labels[slot_idx]
+			p_lbl.text = "%s\n（尚未儲存配置：含裝備＋天賦＋屬性＋技能）" % default_labels[slot_idx]
 			p_lbl.modulate = Color(0.75, 0.78, 0.84)
 		else:
 			var t_cnt: int = (pd.get("allocated_talents", []) as Array).size()
-			p_lbl.text = "%s（%d 點天賦）\n核心：%s" % [str(pd.get("name", default_labels[slot_idx])), t_cnt, str(pd.get("keystone_summary", "自由構築"))]
+			var g_sum: String = str(pd.get("gear_summary", ""))
+			var g_line: String = ("\n裝備：%s" % g_sum) if not g_sum.is_empty() else ""
+			p_lbl.text = "%s（%d 點天賦）\n核心：%s%s" % [str(pd.get("name", default_labels[slot_idx])), t_cnt, str(pd.get("keystone_summary", "自由構築")), g_line]
 			p_lbl.modulate = Color(0.95, 0.96, 0.88)
 		cv.add_child(p_lbl)
 
@@ -2068,7 +2176,7 @@ func _build_talent_skills_and_presets_view(_tc: TalentCalcRef) -> void:
 			if bool(res.get("ok", false)):
 				SaveManager.save_game()
 				AudioManager.play("coin")
-				feedback_label.text = "已將目前天賦、屬性與技能儲存至【%s】！" % default_labels[slot_idx]
+				feedback_label.text = "已將目前裝備、天賦、屬性與技能儲存至【%s】！" % default_labels[slot_idx]
 				_rebuild_content()
 		)
 		pb_row.add_child(save_p_btn)
@@ -2085,7 +2193,10 @@ func _build_talent_skills_and_presets_view(_tc: TalentCalcRef) -> void:
 			if bool(res.get("ok", false)):
 				SaveManager.save_game()
 				AudioManager.play("skill")
-				feedback_label.text = "已套用流派【%s】（還原 %d 個天賦點、剩餘屬性點 %d）。" % [str(res.get("name", "")), int(res.get("talents_applied", 0)), int(res.get("unspent_stat_points", 0))]
+				var g_sw: int = int(res.get("gear_swapped", 0))
+				var g_miss: Array = res.get("gear_missing", [])
+				var miss_txt: String = ("；缺件已略過：%s" % "、".join(PackedStringArray(g_miss))) if not g_miss.is_empty() else ""
+				feedback_label.text = "已套用流派【%s】（換裝 %d 部位、還原 %d 天賦點、剩餘屬性點 %d%s）。" % [str(res.get("name", "")), g_sw, int(res.get("talents_applied", 0)), int(res.get("unspent_stat_points", 0)), miss_txt]
 				_rebuild_content()
 			else:
 				AudioManager.play("error")
@@ -2468,8 +2579,11 @@ func _build_settings() -> void:
 	var best_realm: int = int(GameState.player.get("best_realm_floor", 0))
 	var best_realm_text: String = ("%dF" % best_realm) if best_realm > 0 else "尚未挑戰"
 	var pros: Dictionary = GameState.compute_homeland_prosperity()
-	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜星鑽 %d｜繁榮度 %d（%s）｜主塔最高 %dF%s｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
+	var slot_num: int = SaveManager.active_slot + 1
+	var active_path: String = SaveManager.get_active_save_path()
+	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）｜使用中：存檔槽 %d / %d\n進度總覽：勇者 Lv.%d｜星鑽 %d｜繁榮度 %d（%s）｜主塔最高 %dF%s｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n目前存檔：%s｜滾動備份 (.bak)：%s" % [
 		APP_VERSION_TEXT,
+		slot_num, SaveManager.SLOT_COUNT,
 		int(GameState.player.get("level", 1)),
 		GameState.get_gems(),
 		int(pros["score"]), str(pros["rank_zh"]),
@@ -2477,7 +2591,7 @@ func _build_settings() -> void:
 		best_realm_text,
 		unlocked_relics, total_relics,
 		unlocked_res, total_res,
-		"存在" if FileAccess.file_exists(SaveManager.DEFAULT_SAVE_PATH) else "尚未建立",
+		"存在" if FileAccess.file_exists(active_path) else "尚未建立",
 		"已保護" if SaveManager.has_backup() else "尚未產生"
 	]
 	info_card.add_child(info_lbl)
@@ -2539,6 +2653,7 @@ func _build_settings() -> void:
 	spd_btn.modulate = Color(1.0, 0.88, 0.45) if cur_spd >= 2 else Color(1, 1, 1)
 	spd_btn.pressed.connect(func() -> void:
 		var nxt: int = GameState.toggle_combat_speed()
+		AudioManager.set_default_combat_speed(nxt)
 		AudioManager.play("tap")
 		SaveManager.save_game()
 		feedback_label.text = "戰鬥演出速度已切換為 %d×。" % nxt
@@ -2584,13 +2699,17 @@ func _build_settings() -> void:
 	)
 	bgm_row.add_child(bgm_btn)
 
+	var tut_st: Dictionary = GameState.get_tutorial_status()
+	var tut_hidden: bool = bool(tut_st.get("hidden", false))
 	var tut_btn := Button.new()
-	tut_btn.text = "重置家園新手導覽提示"
-	tut_btn.custom_minimum_size = Vector2(240, 46)
+	tut_btn.text = "顯示冒險引導條（%d/%d）" % [int(tut_st.get("claimed_count", 0)), int(tut_st.get("total_steps", 8))] if tut_hidden else "隱藏冒險引導條（%d/%d）" % [int(tut_st.get("claimed_count", 0)), int(tut_st.get("total_steps", 8))]
+	tut_btn.custom_minimum_size = Vector2(260, 46)
 	tut_btn.pressed.connect(func() -> void:
-		GameState.player["homeland_tutorial_done"] = false
+		GameState.set_tutorial_hidden(not tut_hidden)
+		GameState.player["homeland_tutorial_done"] = not tut_hidden
 		SaveManager.save_game()
-		feedback_label.text = "已重置，下次進入家園會再次顯示導覽提示。"
+		AudioManager.play("tap")
+		feedback_label.text = "已重新顯示家園冒險引導條！" if tut_hidden else "已暫時隱藏家園冒險引導條。"
 		_rebuild_content()
 	)
 	body_container.add_child(tut_btn)
@@ -2601,18 +2720,18 @@ func _build_settings() -> void:
 	body_container.add_child(save_row)
 
 	var save_btn := Button.new()
-	save_btn.text = "立即存檔"
-	save_btn.custom_minimum_size = Vector2(170, 54)
+	save_btn.text = "立即存檔（槽 %d）" % slot_num
+	save_btn.custom_minimum_size = Vector2(180, 54)
 	save_btn.pressed.connect(func() -> void:
 		var ok: bool = SaveManager.save_game()
 		AudioManager.play("coin" if ok else "error")
-		feedback_label.text = "已安全寫入存檔（並同步更新 .bak 備份）。" if ok else ("存檔失敗：" + SaveManager.last_error)
+		feedback_label.text = "已安全寫入存檔槽 %d（並同步更新 .bak 備份）。" % slot_num if ok else ("存檔失敗：" + SaveManager.last_error)
 		_rebuild_content()
 	)
 	save_row.add_child(save_btn)
 
 	var load_btn := Button.new()
-	load_btn.text = "讀取存檔"
+	load_btn.text = "重讀本槽存檔"
 	load_btn.custom_minimum_size = Vector2(170, 54)
 	load_btn.disabled = not SaveManager.has_save()
 	load_btn.pressed.connect(func() -> void:
@@ -2627,18 +2746,29 @@ func _build_settings() -> void:
 	)
 	save_row.add_child(load_btn)
 
+	var title_btn := Button.new()
+	title_btn.text = "🏠 返回標題（切換存檔）"
+	title_btn.custom_minimum_size = Vector2(230, 54)
+	title_btn.modulate = Color(0.84, 0.94, 1.0)
+	title_btn.pressed.connect(func() -> void:
+		AudioManager.play("door")
+		close()
+		SceneRouter.go_to_title(true)
+	)
+	save_row.add_child(title_btn)
+
 	var reset_btn := Button.new()
 	reset_btn.custom_minimum_size = Vector2(260, 54)
 	if confirm_new_game_armed:
-		reset_btn.text = "再次點擊確認重置全部進度！"
+		reset_btn.text = "再次點擊確認重置本槽！"
 		reset_btn.modulate = Color(1.0, 0.45, 0.42)
 	else:
-		reset_btn.text = "重開新遊戲（清除存檔）"
+		reset_btn.text = "重開本槽（清除槽 %d）" % slot_num
 	reset_btn.pressed.connect(func() -> void:
 		if not confirm_new_game_armed:
 			confirm_new_game_armed = true
 			AudioManager.play("error")
-			feedback_label.text = "警告：再次點擊將清除目前存檔、裝備、樓層與家園配置並重新開始。"
+			feedback_label.text = "警告：再次點擊將清除存檔槽 %d 之裝備、樓層與家園配置並重新開始。" % slot_num
 			_rebuild_content()
 			return
 		confirm_new_game_armed = false
@@ -2647,7 +2777,7 @@ func _build_settings() -> void:
 		GameState.ensure_starter_homeland_buildings()
 		SaveManager.save_game()
 		AudioManager.play("level_up")
-		feedback_label.text = "已重新開始新遊戲並建立初始村莊！"
+		feedback_label.text = "已於存檔槽 %d 重新開始新遊戲並建立初始村莊！" % slot_num
 		message_emitted.emit(feedback_label.text)
 		_rebuild_content()
 	)
@@ -3348,6 +3478,185 @@ func _build_achievements() -> void:
 			c_btn.text = "進行中"
 			c_btn.disabled = true
 		foot.add_child(c_btn)
+
+
+func _build_homeland_overview() -> void:
+	_add_resource_strip()
+
+	# 1. 領地繁榮度、居民容量、環境權重與待領提醒總覽
+	var pros: Dictionary = GameState.compute_homeland_prosperity()
+	var weights: Dictionary = GameState.homeland.get("computed_env_weights", {})
+	var placed: Array = GameState.homeland.get("placed_objects", [])
+	var placed_counts: Dictionary = {}
+	for po_v: Variant in placed:
+		if typeof(po_v) == TYPE_DICTIONARY:
+			var bid: String = str((po_v as Dictionary).get("building_id", ""))
+			placed_counts[bid] = int(placed_counts.get(bid, 0)) + 1
+
+	var env_total: int = 0
+	var env_parts: PackedStringArray = []
+	for ek: String in ["wood", "water", "fire", "earth"]:
+		var wv: int = int(weights.get(ek, 0))
+		env_total += wv
+		env_parts.append("%s %d" % [DataDB.get_element_display_name(ek), wv])
+
+	var claim_ach: int = GameState.get_claimable_achievement_count()
+	var claim_pros: int = GameState.get_claimable_prosperity_milestones().size()
+	var res_cnt: int = (GameState.player.get("residents", []) as Array).size()
+	var res_cap: int = GameState.get_housing_capacity()
+
+	var sum_card := PanelContainer.new()
+	sum_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.80, 0.40, 0.84), 0.82, 16, 12))
+	body_container.add_child(sum_card)
+	var sum_vb := VBoxContainer.new()
+	sum_vb.add_theme_constant_override("separation", 8)
+	sum_card.add_child(sum_vb)
+
+	var sum_lbl := Label.new()
+	sum_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sum_lbl.add_theme_font_size_override("font_size", 18)
+	sum_lbl.modulate = Color(1.0, 0.94, 0.72)
+	var realm_status_line: String = ""
+	if GameState.is_realm_unlocked():
+		var cp_list: Array[int] = GameState.get_available_realm_start_floors()
+		var cp_strs: PackedStringArray = []
+		for f_cp: int in cp_list:
+			cp_strs.append("%dF" % f_cp)
+		realm_status_line = "秘境環境權重（合計 %d）：%s（掉寶稀有度 +%d%%）｜已解鎖起點：%s" % [
+			env_total, "｜".join(env_parts), env_total, " / ".join(cp_strs)
+		]
+	else:
+		realm_status_line = "🔒 隨機秘境尚未解鎖：請先通關固定主塔 20F（目前最高 %dF / 20F）" % int(GameState.tower.get("unlocked_max_floor", 1))
+	sum_lbl.text = (
+		"【領地狀態摘要】\n"
+		+ "繁榮度：%d（%s）｜建築／設施總計：%d 座｜道路：%d 格｜居民：%d / %d\n"
+		+ "%s"
+	) % [
+		int(pros.get("score", 0)), str(pros.get("rank_zh", "")),
+		placed.size(), (GameState.homeland.get("roads", []) as Array).size(),
+		res_cnt, res_cap,
+		realm_status_line
+	]
+	sum_vb.add_child(sum_lbl)
+
+	# 待領取快捷提醒（成就／繁榮里程碑／已完成委託）
+	var alert_row := HFlowContainer.new()
+	alert_row.add_theme_constant_override("h_separation", 10)
+	alert_row.add_theme_constant_override("v_separation", 8)
+	sum_vb.add_child(alert_row)
+
+	if claim_ach > 0:
+		var a_btn := Button.new()
+		a_btn.text = "🏆 領取 %d 項成就獎勵" % claim_ach
+		a_btn.custom_minimum_size = Vector2(210, 42)
+		a_btn.modulate = Color(1.0, 0.90, 0.42)
+		a_btn.pressed.connect(func() -> void: open_tab("achievements"))
+		alert_row.add_child(a_btn)
+
+	if claim_pros > 0:
+		var p_btn := Button.new()
+		p_btn.text = "💎 領取 %d 項繁榮星鑽" % claim_pros
+		p_btn.custom_minimum_size = Vector2(210, 42)
+		p_btn.modulate = Color(0.56, 0.94, 1.0)
+		p_btn.pressed.connect(func() -> void: open_tab("cosmetics"))
+		alert_row.add_child(p_btn)
+
+	var exp_d: Dictionary = GameState.homeland.get("expedition", {})
+	if not exp_d.is_empty():
+		var e_prog: int = int(exp_d.get("progress", 0))
+		var e_req: int = max(1, int(exp_d.get("required", 1)))
+		var e_ready: bool = e_prog >= e_req
+		var exp_btn := Button.new()
+		exp_btn.text = ("📦 領取已完成委託！" if e_ready else "🧭 委託進度 %d/%d（前往查看）" % [e_prog, e_req])
+		exp_btn.custom_minimum_size = Vector2(230, 42)
+		exp_btn.modulate = Color(0.64, 1.0, 0.72) if e_ready else Color(0.84, 0.90, 0.96)
+		exp_btn.pressed.connect(func() -> void:
+			if e_ready:
+				var cr: Dictionary = GameState.claim_expedition(false, rng)
+				if bool(cr.get("ok", false)):
+					SaveManager.save_game()
+					AudioManager.play("chest")
+					var msg_e: String = "📦 已領取委託獎勵：%s" % DataDB.format_materials(cr.get("rewards", {}))
+					feedback_label.text = msg_e
+					message_emitted.emit(msg_e)
+					_rebuild_content()
+			else:
+				open_tab("residents")
+		)
+		alert_row.add_child(exp_btn)
+
+	# 2. 核心功能建築一鍵直達清單（免於樹叢或旋轉後找建築）
+	var fac_hdr := Label.new()
+	fac_hdr.text = "\n【功能建築與設施一鍵直達（已建造即可直接進入）】"
+	fac_hdr.add_theme_font_size_override("font_size", 21)
+	fac_hdr.modulate = Color(1.0, 0.90, 0.56)
+	body_container.add_child(fac_hdr)
+
+	var fac_grid := GridContainer.new()
+	fac_grid.columns = 2
+	fac_grid.add_theme_constant_override("h_separation", 12)
+	fac_grid.add_theme_constant_override("v_separation", 10)
+	body_container.add_child(fac_grid)
+
+	var facilities: Array[Dictionary] = [
+		{"id": "forge", "tab": "forge", "title": "⚒ 鐵匠鋪／工坊", "desc": "鍛造裝備、功能卡洗鍊、淬鍊升等、符文與一鍵配裝", "requires_build": true},
+		{"id": "alchemy_lab", "tab": "alchemy", "title": "🧪 煉金屋／廚房", "desc": "煉製大小紅藍藥水與實戰補給品", "requires_build": true},
+		{"id": "shop_stall", "tab": "shop", "title": "🪙 商店／交易站", "desc": "購買金鑰匙、基礎材料與素材交換", "requires_build": true},
+		{"id": "talent_monument", "tab": "talent_tree", "title": "✨ 天賦石碑", "desc": "53 節點交聯天賦星盤、4 招主動技能與 3 組全套流派預設", "requires_build": true},
+		{"id": "citizen_house", "tab": "residents", "title": "🏠 市民房屋", "desc": "居民職能加成檢視與 3 條村莊委託派遣（目前 %d 座）" % int(placed_counts.get("citizen_house", 0)), "requires_build": true},
+		{"id": "lucky_stall", "tab": "lucky_slot", "title": "🎰 幸運拉霸攤", "desc": "金幣三軸拉霸抽裝（5/15 抽雙重保底）", "requires_build": true},
+		{"id": "", "tab": "cosmetics", "title": "💎 星鑽外觀工坊", "desc": "切換勇者光環／拖尾／天色主題與領取繁榮星鑽", "requires_build": false},
+		{"id": "", "tab": "codex", "title": "📖 冒險者圖鑑", "desc": "生涯統計、秘境歷史戰績、7 套裝與 16 怪物狩獵精通", "requires_build": false}
+	]
+
+	for f: Dictionary in facilities:
+		var bid: String = str(f["id"])
+		var target_tab: String = str(f["tab"])
+		var req_b: bool = bool(f["requires_build"])
+		var built_n: int = int(placed_counts.get(bid, 0))
+		var is_ready: bool = (not req_b) or (built_n > 0)
+
+		var fcard := PanelContainer.new()
+		fcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fcard.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(
+			Color(0.56, 0.90, 0.68, 0.78) if is_ready else Color(0.46, 0.48, 0.54, 0.58),
+			0.78, 14, 10
+		))
+		fac_grid.add_child(fcard)
+
+		var frow := HBoxContainer.new()
+		frow.add_theme_constant_override("separation", 10)
+		fcard.add_child(frow)
+
+		var ftxt := VBoxContainer.new()
+		ftxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ftxt.add_theme_constant_override("separation", 3)
+		frow.add_child(ftxt)
+
+		var ft_lbl := Label.new()
+		ft_lbl.text = "%s%s" % [str(f["title"]), "（已建造）" if (req_b and built_n > 0) else ("（未建造）" if req_b else "")]
+		ft_lbl.add_theme_font_size_override("font_size", 18)
+		ft_lbl.modulate = Color(0.98, 0.94, 0.72) if is_ready else Color(0.72, 0.74, 0.80)
+		ftxt.add_child(ft_lbl)
+
+		var fd_lbl := Label.new()
+		fd_lbl.text = str(f["desc"])
+		fd_lbl.add_theme_font_size_override("font_size", 14)
+		fd_lbl.modulate = Color(0.84, 0.88, 0.94) if is_ready else Color(0.64, 0.66, 0.72)
+		fd_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ftxt.add_child(fd_lbl)
+
+		var go_btn := Button.new()
+		go_btn.custom_minimum_size = Vector2(108, 44)
+		if is_ready:
+			go_btn.text = "直接進入"
+			go_btn.modulate = Color(0.72, 1.0, 0.78)
+			go_btn.pressed.connect(func() -> void: open_tab(target_tab))
+		else:
+			go_btn.text = "待建造"
+			go_btn.disabled = true
+		frow.add_child(go_btn)
+
 
 
 

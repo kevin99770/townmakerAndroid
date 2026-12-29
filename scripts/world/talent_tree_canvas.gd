@@ -369,7 +369,7 @@ func _draw() -> void:
 		var ntype: String = str(n.get("type", "minor"))
 		var br: String = str(n.get("branch", "core"))
 		var bcol: Color = _branch_color(br)
-		var base_r: float = 28.0 if ntype == "keystone" else (25.0 if ntype == "start" else (22.0 if ntype == "notable" else 17.0))
+		var base_r: float = 31.0 if ntype == "keystone" else (24.0 if ntype == "start" else (22.0 if ntype == "notable" else 14.0))
 		var radius: float = base_r * zoom
 		var is_active: bool = (nid == start_id) or allocated.has(nid)
 		var can_pick: bool = talent_calc != null and talent_calc.can_allocate(nid, allocated, player_level)
@@ -404,21 +404,20 @@ func _draw() -> void:
 			draw_colored_polygon(star, Color(1.0, 0.98, 0.85, (0.90 if is_active else 0.55) * filter_alpha))
 
 		if ntype == "keystone":
-			var k_col := Color(1.0, 0.88, 0.45, (0.96 if (is_active or can_pick) else 0.48) * filter_alpha)
-			draw_arc(pos, radius + 3.5 * zoom, 0.0, TAU, 8, k_col, maxf(2.0, 3.0 * zoom), false)
-			if br == "hybrid":
-				draw_arc(pos, radius + 7.0 * zoom, 0.0, TAU, 8, Color(0.55, 0.95, 1.0, 0.65 * filter_alpha), 1.8, false)
+			var k_col := Color(1.0, 0.88, 0.42, (0.98 if (is_active or can_pick) else 0.52) * filter_alpha)
+			draw_arc(pos, radius + 3.5 * zoom, 0.0, TAU, 8, k_col, maxf(2.4, 3.4 * zoom), false)
+			draw_arc(pos, radius + 7.5 * zoom, 0.0, TAU, 8, Color(0.55, 0.95, 1.0, (0.76 if br == "hybrid" else 0.40) * filter_alpha), 2.0, false)
 		elif ntype == "notable":
 			var pts := PackedVector2Array([
-				pos + Vector2(0, -radius - 4.0 * zoom),
-				pos + Vector2(radius + 4.0 * zoom, 0),
-				pos + Vector2(0, radius + 4.0 * zoom),
-				pos + Vector2(-radius - 4.0 * zoom, 0),
-				pos + Vector2(0, -radius - 4.0 * zoom)
+				pos + Vector2(0, -radius - 4.5 * zoom),
+				pos + Vector2(radius + 4.5 * zoom, 0),
+				pos + Vector2(0, radius + 4.5 * zoom),
+				pos + Vector2(-radius - 4.5 * zoom, 0),
+				pos + Vector2(0, -radius - 4.5 * zoom)
 			])
-			draw_polyline(pts, Color(1.0, 0.95, 0.78, (0.94 if (is_active or can_pick) else 0.46) * filter_alpha), 2.2, false)
+			draw_polyline(pts, Color(1.0, 0.95, 0.78, (0.96 if (is_active or can_pick) else 0.50) * filter_alpha), 2.5, false)
 		else:
-			draw_arc(pos, radius, 0.0, TAU, 20, Color(0.95, 0.95, 0.95, (0.88 if (is_active or can_pick) else 0.36) * filter_alpha), 2.0, false)
+			draw_arc(pos, radius, 0.0, TAU, 18, Color(0.92, 0.94, 0.98, (0.85 if (is_active or can_pick) else 0.34) * filter_alpha), 1.6, false)
 
 		if font != null:
 			if in_preview:
@@ -430,6 +429,6 @@ func _draw() -> void:
 			var lbl_w: float = 128.0 * maxf(0.85, zoom)
 			draw_string(font, pos + Vector2(-lbl_w * 0.5, radius + 16.0 * maxf(0.85, zoom)), label, HORIZONTAL_ALIGNMENT_CENTER, lbl_w, font_minor if ntype == "minor" else font_notable, lcol)
 
-	# 3. 左下角微型操作提示
+	# 3. 左下角三階圖例與操作提示
 	if font != null:
-		draw_string(font, Vector2(14.0, size.y - 12.0), "拖曳平移｜雙指捏合／滾輪縮放 %.0f%%｜金色虛線＝四樹跨界交聯橋樑" % (zoom * 100.0), HORIZONTAL_ALIGNMENT_LEFT, size.x - 28.0, 14, Color(0.85, 0.88, 0.95, 0.72))
+		draw_string(font, Vector2(14.0, size.y - 12.0), "● 小天賦（基礎微幅）｜◆ 中天賦（顯著強化）｜❂ 大天賦（規則質變核心）｜縮放 %.0f%%｜金色虛線＝跨界橋" % (zoom * 100.0), HORIZONTAL_ALIGNMENT_LEFT, size.x - 28.0, 14, Color(0.88, 0.90, 0.96, 0.78))

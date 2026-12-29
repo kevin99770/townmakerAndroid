@@ -29,11 +29,16 @@ var bgm_btn: Button
 var gems_label: Label
 var cosmetics_quick_btn: Button
 var ach_btn: Button
+var realm_nav_btn: Button
 var tool_buttons: Dictionary = {}
 var tutorial_banner: PanelContainer
+var tutorial_title_lbl: Label
+var tutorial_desc_lbl: Label
+var tutorial_action_btn: Button
 
 var build_mode: bool = false
 var selected_map_mods: Array[String] = []
+var selected_realm_start_floor: int = 1
 var selected_id: String = "env_fire_crystal"
 var remove_mode: bool = false
 var flip_mode: bool = false
@@ -54,27 +59,14 @@ func _ready() -> void:
 	SceneRouter.transition_blocked.connect(_on_transition_blocked)
 	_refresh()
 	if not SceneRouter.last_realm_summary.is_empty():
-		var rs: Dictionary = SceneRouter.last_realm_summary
-		var kept_cards_d: Dictionary = rs.get("kept_cards", {})
-		var lost_cards_n: int = int(rs.get("lost_cards_count", 0))
-		var card_note: String = ""
-		if not kept_cards_d.is_empty():
-			card_note = "｜功能卡 +%s" % DataDB.format_craft_cards(kept_cards_d)
-		elif lost_cards_n > 0:
-			card_note = "｜功能卡遺失 %d 張" % lost_cards_n
-		_show_toast("秘境結算（%s）：材料保留 %.0f%% %s｜裝備 +%d / 遺失 %d%s" % [
-			str(rs.get("exit_type", "")),
-			float(rs.get("material_ratio", 0.0)) * 100.0,
-			DataDB.format_materials(rs.get("kept_materials", {})),
-			int(rs.get("kept_equipment_count", 0)),
-			int(rs.get("lost_equipment_count", 0)),
-			card_note
-		], 5.5)
+		var rs: Dictionary = SceneRouter.last_realm_summary.duplicate(true)
+		SceneRouter.last_realm_summary = {}
+		_open_realm_run_summary_modal(rs)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		for mname: String in ["RealmPreviewModal", "EnvPresetsModal"]:
+		for mname: String in ["RealmRunSummaryModal", "RealmPreviewModal", "EnvPresetsModal"]:
 			var m: Node = get_node_or_null(mname)
 			if m != null:
 				m.queue_free()
@@ -172,25 +164,40 @@ func _build_ui() -> void:
 
 	var tower_btn := Button.new()
 	tower_btn.text = "主塔"
-	tower_btn.custom_minimum_size = Vector2(88, 46)
+	tower_btn.custom_minimum_size = Vector2(84, 46)
 	tower_btn.pressed.connect(func() -> void:
 		AudioManager.play("door")
 		SceneRouter.go_to_tower()
 	)
 	nav_row.add_child(tower_btn)
 
-	var realm_btn := Button.new()
-	realm_btn.text = "秘境"
-	realm_btn.custom_minimum_size = Vector2(88, 46)
-	realm_btn.pressed.connect(func() -> void:
+	realm_nav_btn = Button.new()
+	realm_nav_btn.text = "秘境"
+	realm_nav_btn.custom_minimum_size = Vector2(92, 46)
+	realm_nav_btn.pressed.connect(func() -> void:
+		if not GameState.is_realm_unlocked():
+			AudioManager.play("error")
+			var max_f: int = int(GameState.tower.get("unlocked_max_floor", 1))
+			_show_toast("🔒 隨機秘境需先通關固定主塔 20F（擊敗穹岩古王）才解鎖！目前最高：%dF / 20F" % max_f, 4.2)
+			return
 		AudioManager.play("tap")
 		_open_realm_preview_modal()
 	)
-	nav_row.add_child(realm_btn)
+	nav_row.add_child(realm_nav_btn)
+
+	var overview_btn := Button.new()
+	overview_btn.text = "🏘領地"
+	overview_btn.custom_minimum_size = Vector2(90, 46)
+	overview_btn.modulate = Color(0.88, 0.98, 0.84)
+	overview_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		modals.open_tab("overview")
+	)
+	nav_row.add_child(overview_btn)
 
 	var codex_btn := Button.new()
 	codex_btn.text = "圖鑑"
-	codex_btn.custom_minimum_size = Vector2(76, 46)
+	codex_btn.custom_minimum_size = Vector2(74, 46)
 	codex_btn.pressed.connect(func() -> void:
 		modals.open_tab("codex")
 	)
@@ -252,37 +259,53 @@ func _build_ui() -> void:
 	env_summary_label.modulate = Color(0.95, 0.94, 0.80)
 	env_badge.add_child(env_summary_label)
 
-	# 首次進入家園的精簡導覽提示卡（可關閉不再顯示）
+	# 漸進式 8 階段「冒險引導條」（不遮擋建造抽屜，支援一鍵前往／領取獎勵／暫時隱藏）
 	tutorial_banner = PanelContainer.new()
-	tutorial_banner.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.98, 0.84, 0.42, 0.92), 0.90, 18, 12))
+	tutorial_banner.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.98, 0.84, 0.42, 0.92), 0.90, 18, 10))
 	tutorial_banner.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	tutorial_banner.offset_left = -410
-	tutorial_banner.offset_right = 410
-	tutorial_banner.offset_top = -126
-	tutorial_banner.offset_bottom = -24
-	tutorial_banner.visible = not bool(GameState.player.get("homeland_tutorial_done", false))
+	tutorial_banner.offset_left = -430
+	tutorial_banner.offset_right = 430
+	tutorial_banner.offset_top = -124
+	tutorial_banner.offset_bottom = -20
 	add_child(tutorial_banner)
 
 	var tut_row := HBoxContainer.new()
-	tut_row.add_theme_constant_override("separation", 14)
+	tut_row.add_theme_constant_override("separation", 12)
 	tutorial_banner.add_child(tut_row)
-	var tut_lbl := Label.new()
-	tut_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tut_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tut_lbl.add_theme_font_size_override("font_size", 17)
-	tut_lbl.modulate = Color(1.0, 0.96, 0.86)
-	tut_lbl.text = "歡迎來到你的家園！\n• 點擊建築進入鐵匠鋪／煉金屋／商店／天賦碑／市民房屋（可派委託！）　• 點居民打招呼\n• 擺放木／水／火／土環境設施只會強化「秘境怪」並觸發逆向掉落，可用右下「⟲/⟳」旋轉視角與「透視」輔助建造！"
-	tut_row.add_child(tut_lbl)
-	var tut_ok := Button.new()
-	tut_ok.text = "知道了"
-	tut_ok.custom_minimum_size = Vector2(110, 48)
-	tut_ok.pressed.connect(func() -> void:
+
+	var tut_txt_vb := VBoxContainer.new()
+	tut_txt_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tut_txt_vb.add_theme_constant_override("separation", 3)
+	tut_row.add_child(tut_txt_vb)
+
+	tutorial_title_lbl = Label.new()
+	tutorial_title_lbl.add_theme_font_size_override("font_size", 18)
+	tutorial_title_lbl.modulate = Color(1.0, 0.92, 0.56)
+	tut_txt_vb.add_child(tutorial_title_lbl)
+
+	tutorial_desc_lbl = Label.new()
+	tutorial_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_desc_lbl.add_theme_font_size_override("font_size", 15)
+	tutorial_desc_lbl.modulate = Color(0.94, 0.95, 0.92)
+	tut_txt_vb.add_child(tutorial_desc_lbl)
+
+	tutorial_action_btn = Button.new()
+	tutorial_action_btn.text = "前往 ▶"
+	tutorial_action_btn.custom_minimum_size = Vector2(156, 52)
+	tutorial_action_btn.pressed.connect(_on_tutorial_action_pressed)
+	tut_row.add_child(tutorial_action_btn)
+
+	var tut_hide := Button.new()
+	tut_hide.text = "✕"
+	tut_hide.custom_minimum_size = Vector2(44, 52)
+	tut_hide.tooltip_text = "暫時隱藏冒險引導（可於「設定」重新開啟）"
+	tut_hide.pressed.connect(func() -> void:
 		AudioManager.play("tap")
-		GameState.player["homeland_tutorial_done"] = true
-		tutorial_banner.visible = false
+		GameState.set_tutorial_hidden(true)
 		SaveManager.save_game()
+		_show_toast("已隱藏冒險引導條，隨時可於「設定」重新開啟。", 2.4)
 	)
-	tut_row.add_child(tut_ok)
+	tut_row.add_child(tut_hide)
 
 	# 3. 浮動提示條 Toast
 	toast_panel = PanelContainer.new()
@@ -593,8 +616,6 @@ func _toggle_build_mode() -> void:
 		flip_mode = false
 		canvas.road_mode = ""
 		canvas.flip_mode = false
-	if tutorial_banner != null and build_mode:
-		tutorial_banner.visible = false
 	build_drawer.visible = build_mode
 	canvas.build_mode = build_mode
 	canvas.remove_mode = remove_mode
@@ -605,6 +626,7 @@ func _toggle_build_mode() -> void:
 	else:
 		_show_toast("瀏覽模式：點擊功能建築進入面板，或點擊居民打招呼")
 	_highlight_tools()
+	_refresh_tutorial_banner()
 	canvas.queue_redraw()
 
 
@@ -752,6 +774,12 @@ func _open_realm_preview_modal() -> void:
 		if str(DataDB.get_skill(sid).get("element", "")) == counter_elem:
 			has_counter_skill = true
 
+	if not GameState.is_realm_unlocked():
+		AudioManager.play("error")
+		var max_f_lock: int = int(GameState.tower.get("unlocked_max_floor", 1))
+		_show_toast("🔒 隨機秘境需先通關固定主塔 20F（擊敗穹岩古王）才解鎖！目前最高：%dF / 20F" % max_f_lock, 4.2)
+		return
+
 	var layer := CanvasLayer.new()
 	layer.name = "RealmPreviewModal"
 	layer.layer = 20
@@ -762,24 +790,85 @@ func _open_realm_preview_modal() -> void:
 	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dimmer)
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(center)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(margin)
+	UIThemeHelperRef.apply_safe_margins(margin, 140, 46, 140, 46)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(840, 520)
-	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.96, 18, 28, 22))
-	center.add_child(card)
+	card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_wood_panel(0.96, 18, 26, 20))
+	margin.add_child(card)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	card.add_child(vbox)
+	var outer_vb := VBoxContainer.new()
+	outer_vb.add_theme_constant_override("separation", 10)
+	card.add_child(outer_vb)
 
 	var t_lbl := Label.new()
-	t_lbl.text = "隨機秘境 — 環境威脅與逆向掉落預覽"
-	t_lbl.add_theme_font_size_override("font_size", 28)
+	t_lbl.text = "隨機秘境 — 起始層檢查點、環境威脅與逆向掉落預覽"
+	t_lbl.add_theme_font_size_override("font_size", 26)
 	t_lbl.modulate = Color(1.0, 0.90, 0.52)
-	vbox.add_child(t_lbl)
+	outer_vb.add_child(t_lbl)
+
+	var scroll := TouchScrollContainerRef.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer_vb.add_child(scroll)
+
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 10)
+	scroll.add_child(vbox)
+
+	# ── 起始層數檢查點選擇列（1F / 5F / 10F / 15F / 20F… 依歷史最高層每 5 層解鎖） ──
+	selected_realm_start_floor = GameState.sanitize_realm_start_floor(selected_realm_start_floor)
+	var avail_starts: Array[int] = GameState.get_available_realm_start_floors()
+	var next_cp: int = GameState.get_next_realm_checkpoint_floor()
+	var best_r: int = GameState.get_best_realm_floor()
+	var f_scale_cfg: Dictionary = DataDB.realm_rules.get("floor_scaling", {})
+	var est_hp_m: float = float(f_scale_cfg.get("base_hp_mult", 1.40)) * (1.0 + float(selected_realm_start_floor - 1) * float(f_scale_cfg.get("enemy_hp_per_floor", 0.22)))
+	var est_atk_m: float = float(f_scale_cfg.get("base_atk_mult", 1.32)) * (1.0 + float(selected_realm_start_floor - 1) * float(f_scale_cfg.get("enemy_atk_per_floor", 0.16)))
+
+	var cp_card := PanelContainer.new()
+	cp_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.56, 0.88, 1.0, 0.82), 0.84, 14, 10))
+	vbox.add_child(cp_card)
+	var cp_vb := VBoxContainer.new()
+	cp_vb.add_theme_constant_override("separation", 8)
+	cp_card.add_child(cp_vb)
+
+	var cp_hdr := Label.new()
+	cp_hdr.add_theme_font_size_override("font_size", 18)
+	cp_hdr.modulate = Color(0.76, 0.94, 1.0)
+	cp_hdr.text = "【起始層數檢查點】（歷史最高：%s｜目前起跳：%dF｜預估怪 HP×%.2f・攻×%.2f｜掉裝基礎 iLv.%d）" % [
+		("%dF" % best_r) if best_r > 0 else "首次挑戰",
+		selected_realm_start_floor, est_hp_m, est_atk_m, selected_realm_start_floor
+	]
+	cp_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cp_vb.add_child(cp_hdr)
+
+	var cp_row := HFlowContainer.new()
+	cp_row.add_theme_constant_override("h_separation", 8)
+	cp_row.add_theme_constant_override("v_separation", 6)
+	cp_vb.add_child(cp_row)
+	for fl_opt: int in avail_starts:
+		var target_fl: int = fl_opt
+		var fb := Button.new()
+		var is_sel_fl: bool = (target_fl == selected_realm_start_floor)
+		fb.text = ("▶ %dF 起跳" % target_fl) if is_sel_fl else ("%dF" % target_fl)
+		fb.custom_minimum_size = Vector2(108 if is_sel_fl else 78, 42)
+		if is_sel_fl:
+			fb.modulate = Color(1.0, 0.90, 0.45)
+		fb.pressed.connect(func() -> void:
+			selected_realm_start_floor = target_fl
+			AudioManager.play("tap")
+			layer.queue_free()
+			_open_realm_preview_modal()
+		)
+		cp_row.add_child(fb)
+
+	var next_cp_btn := Button.new()
+	next_cp_btn.text = "🔒 %dF（曾達 %dF 解鎖）" % [next_cp, next_cp]
+	next_cp_btn.custom_minimum_size = Vector2(210, 42)
+	next_cp_btn.disabled = true
+	cp_row.add_child(next_cp_btn)
 
 	var active_cnt: int = 0
 	for ek4: String in ["wood", "water", "fire", "earth"]:
@@ -788,7 +877,7 @@ func _open_realm_preview_modal() -> void:
 	var dual_rules: Dictionary = DataDB.get_dual_element_rules()
 	var dual_note: String = ""
 	if active_cnt >= 2:
-		dual_note = "\n\n【混搭雙屬性菁英】\n偵測到 %d 種環境權重 → 菁英 %d%%／小黃王 %d%% 機率強化雙屬性（同時排除 2 種碎片，掉落 ×%.2f、掉裝 +%d%%、稀有 +%d%%）！" % [
+		dual_note = "\n【混搭雙屬性菁英】偵測到 %d 種環境權重 → 菁英 %d%%／小黃王 %d%% 雙屬性強化（排除 2 種碎片，掉落 ×%.2f、掉裝 +%d%%、稀有 +%d%%）！" % [
 			active_cnt,
 			int(round(float(dual_rules.get("elite_chance", 0.45)) * 100.0)),
 			int(round(float(dual_rules.get("gold_boss_chance", 0.65)) * 100.0)),
@@ -799,14 +888,12 @@ func _open_realm_preview_modal() -> void:
 
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size", 19)
+	body.add_theme_font_size_override("font_size", 17)
 	body.text = (
 		"當前家園權重：木 %d｜水 %d｜火 %d｜土 %d（稀有度加成 +%.0f%%）\n"
 		+ "預估強化屬性分布：%s\n"
-		+ "主要威脅：【%s】強化怪（建議攜帶【%s】屬性克制技能：%s）\n\n"
-		+ "【逆向掉落提示】\n"
-		+ "打強化【%s】怪 → ✖ 排除掉落 %s　｜　✔ 平均掉落 %s\n"
-		+ "（想刷火靈碎片，建議家園多放木／水／土設施！）%s"
+		+ "主要威脅：【%s】強化怪（建議攜帶【%s】屬性克制技能：%s）\n"
+		+ "【逆向掉落】打強化【%s】怪 → ✖ 排除 %s　｜　✔ 平均掉落 %s%s"
 	) % [
 		int(weights.get("wood", 0)), int(weights.get("water", 0)), int(weights.get("fire", 0)), int(weights.get("earth", 0)),
 		rar_bonus,
@@ -913,12 +1000,12 @@ func _open_realm_preview_modal() -> void:
 	var cost_note: String = "免費" if total_mod_cost.is_empty() else DataDB.format_materials(total_mod_cost)
 	mod_sum_lbl.text = "已啟用：%s｜入場消耗：%s%s" % [mod_names, cost_note, "" if can_afford_mods else "（材料不足！）"]
 	mod_sum_lbl.modulate = Color(1.0, 0.56, 0.52) if not can_afford_mods else Color(0.95, 0.88, 0.56)
-	vbox.add_child(mod_sum_lbl)
+	outer_vb.add_child(mod_sum_lbl)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_END
 	btn_row.add_theme_constant_override("separation", 14)
-	vbox.add_child(btn_row)
+	outer_vb.add_child(btn_row)
 
 	var cancel_btn := Button.new()
 	cancel_btn.text = "返回家園"
@@ -930,8 +1017,8 @@ func _open_realm_preview_modal() -> void:
 	btn_row.add_child(cancel_btn)
 
 	var go_btn := Button.new()
-	go_btn.text = "踏入秘境！" if can_afford_mods else "材料不足"
-	go_btn.custom_minimum_size = Vector2(180, 50)
+	go_btn.text = ("從 %dF 踏入秘境！" % selected_realm_start_floor) if can_afford_mods else "材料不足"
+	go_btn.custom_minimum_size = Vector2(210, 50)
 	go_btn.disabled = not can_afford_mods
 	go_btn.modulate = Color(1.0, 0.88, 0.45) if can_afford_mods else Color(1, 1, 1)
 	go_btn.pressed.connect(func() -> void:
@@ -942,7 +1029,7 @@ func _open_realm_preview_modal() -> void:
 			return
 		AudioManager.play("door")
 		layer.queue_free()
-		SceneRouter.enter_new_realm(0, chosen_mods)
+		SceneRouter.enter_new_realm(0, chosen_mods, selected_realm_start_floor)
 	)
 	btn_row.add_child(go_btn)
 
@@ -1119,6 +1206,10 @@ func _refresh() -> void:
 		var ach_claim_cnt: int = GameState.get_claimable_achievement_count()
 		ach_btn.text = ("🏆成就(%d)" % ach_claim_cnt) if ach_claim_cnt > 0 else "🏆成就"
 		ach_btn.modulate = Color(1.0, 0.90, 0.42) if ach_claim_cnt > 0 else Color(1, 1, 1)
+	if realm_nav_btn != null:
+		var r_open: bool = GameState.is_realm_unlocked()
+		realm_nav_btn.text = "秘境" if r_open else "🔒秘境"
+		realm_nav_btn.modulate = Color(0.84, 0.96, 1.0) if r_open else Color(0.72, 0.72, 0.80)
 
 	if sfx_btn != null:
 		sfx_btn.text = "🔊" if AudioManager.is_sfx_enabled() else "🔇"
@@ -1134,18 +1225,272 @@ func _refresh() -> void:
 		var exp_note: String = ""
 		if not exp_d.is_empty():
 			exp_note = " ｜ 委託 %d/%d" % [int(exp_d.get("progress", 0)), int(exp_d.get("required", 1))]
-		env_summary_label.text = "Lv.%d｜繁榮 %d（%s）｜居民 %d/%d%s｜主塔 %dF｜秘境 木%d 水%d 火%d 土%d" % [
+		var realm_tag: String = ("秘境 木%d 水%d 火%d 土%d" % [
+			int(weights.get("wood", 0)), int(weights.get("water", 0)),
+			int(weights.get("fire", 0)), int(weights.get("earth", 0))
+		]) if GameState.is_realm_unlocked() else "秘境待通關20F解鎖"
+		env_summary_label.text = "Lv.%d｜繁榮 %d（%s）｜居民 %d/%d%s｜主塔 %dF｜%s" % [
 			lv,
 			int(pros["score"]), str(pros["rank_zh"]),
 			res_count, res_cap, exp_note,
 			int(GameState.tower.get("current_floor", 1)),
-			int(weights.get("wood", 0)), int(weights.get("water", 0)),
-			int(weights.get("fire", 0)), int(weights.get("earth", 0))
+			realm_tag
 		]
+	_refresh_tutorial_banner()
 	_highlight_tools()
 	canvas.queue_redraw()
+
+
+func _refresh_tutorial_banner() -> void:
+	if tutorial_banner == null or tutorial_title_lbl == null or tutorial_desc_lbl == null or tutorial_action_btn == null:
+		return
+	var st: Dictionary = GameState.get_tutorial_status()
+	var cur: Dictionary = st.get("current_step", {})
+	if build_mode or bool(st.get("hidden", false)) or bool(st.get("all_completed", false)) or cur.is_empty():
+		tutorial_banner.visible = false
+		return
+	tutorial_banner.visible = true
+	var st_def: Dictionary = cur.get("def", {})
+	var order_i: int = int(cur.get("order", 1))
+	var total_n: int = int(st.get("total_steps", 8))
+	var is_claimable: bool = bool(cur.get("claimable", false))
+	var prog_txt: String = "%d/%d" % [int(cur.get("current", 0)), int(cur.get("target", 1))]
+	tutorial_title_lbl.text = "🧭 冒險引導 %d/%d：%s（%s）%s" % [
+		order_i, total_n,
+		str(st_def.get("title_zh", "")),
+		"已達成！" if is_claimable else prog_txt,
+		"  ✨ 可領獎" if is_claimable else ""
+	]
+	tutorial_title_lbl.modulate = Color(0.66, 1.0, 0.72) if is_claimable else Color(1.0, 0.92, 0.56)
+	tutorial_desc_lbl.text = "%s\n💡 %s" % [str(st_def.get("desc_zh", "")), str(st_def.get("tip_zh", ""))]
+	if is_claimable:
+		tutorial_action_btn.text = "🎁 領取獎勵"
+		tutorial_action_btn.modulate = Color(0.66, 1.0, 0.72)
+	else:
+		tutorial_action_btn.text = str(st_def.get("action_label_zh", "前往")) + " ▶"
+		tutorial_action_btn.modulate = Color(1.0, 0.92, 0.56)
+
+
+func _on_tutorial_action_pressed() -> void:
+	var st: Dictionary = GameState.get_tutorial_status()
+	var cur: Dictionary = st.get("current_step", {})
+	if cur.is_empty():
+		_refresh_tutorial_banner()
+		return
+	var sid: String = str(cur.get("id", ""))
+	if bool(cur.get("claimable", false)):
+		var res: Dictionary = GameState.claim_tutorial_step(sid)
+		if bool(res.get("ok", false)):
+			SaveManager.save_game()
+			AudioManager.play("level_up")
+			var post_st: Dictionary = GameState.get_tutorial_status()
+			if bool(post_st.get("all_completed", false)):
+				_show_toast("🎓 恭喜完成全部 8 階段冒險引導！獲得：%s" % str(res.get("reward_text", "")), 4.5)
+			else:
+				_show_toast("🎁 完成引導【%s】！獲得：%s" % [str(res.get("title_zh", "")), str(res.get("reward_text", ""))], 3.8)
+			_refresh()
+		else:
+			AudioManager.play("error")
+		return
+
+	var st_def: Dictionary = cur.get("def", {})
+	var act_type: String = str(st_def.get("action_type", ""))
+	var act_target: String = str(st_def.get("action_target", ""))
+	match act_type:
+		"open_tab":
+			modals.open_tab(act_target)
+		"go_tower":
+			AudioManager.play("door")
+			SceneRouter.go_to_tower()
+		"toggle_build":
+			if not build_mode:
+				_toggle_build_mode()
+		"open_realm":
+			if GameState.is_realm_unlocked():
+				AudioManager.play("tap")
+				_open_realm_preview_modal()
+			else:
+				AudioManager.play("error")
+				_show_toast("🔒 請先征服固定主塔 20F（擊敗穹岩古王）後再進入隨機秘境！", 3.8)
+		_:
+			AudioManager.play("tap")
 
 
 func _on_transition_blocked(reason: String) -> void:
 	AudioManager.play("error")
 	_show_toast("切換被阻擋：%s" % reason)
+
+
+func _open_realm_run_summary_modal(rs: Dictionary) -> void:
+	var old_m: Node = get_node_or_null("RealmRunSummaryModal")
+	if old_m != null:
+		old_m.queue_free()
+
+	var exit_type: String = str(rs.get("exit_type", "retreat"))
+	var is_clear: bool = (exit_type == "clear")
+	var is_death: bool = (exit_type == "death")
+	var run_stats: Dictionary = rs.get("run_stats", {})
+	var is_new_rec: bool = bool(rs.get("is_new_floor_record", false))
+
+	var layer := CanvasLayer.new()
+	layer.name = "RealmRunSummaryModal"
+	layer.layer = 26
+	add_child(layer)
+
+	var dimmer := ColorRect.new()
+	dimmer.color = Color(0.03, 0.03, 0.07, 0.80)
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dimmer)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 190)
+	margin.add_theme_constant_override("margin_right", 190)
+	margin.add_theme_constant_override("margin_top", 70)
+	margin.add_theme_constant_override("margin_bottom", 70)
+	layer.add_child(margin)
+	UIThemeHelperRef.apply_safe_margins(margin, 190, 70, 190, 70)
+
+	var border_col: Color = Color(1.0, 0.86, 0.36, 0.96) if is_clear else (Color(0.96, 0.40, 0.36, 0.96) if is_death else Color(0.56, 0.86, 1.0, 0.94))
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(border_col, 0.96, 26, 20))
+	margin.add_child(frame)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	frame.add_child(vbox)
+
+	var title := Label.new()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 32)
+	title.modulate = border_col.lightened(0.15)
+	var outcome_zh: String = "🏆 秘境凱旋通關！" if is_clear else ("💀 秘境力竭陣亡" if is_death else "🏃 秘境戰術撤退")
+	title.text = "%s%s" % [outcome_zh, "  ✨ 新紀錄！" if is_new_rec else ""]
+	vbox.add_child(title)
+
+	var sub := Label.new()
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 18)
+	sub.modulate = Color(0.86, 0.90, 0.96)
+	var ret_pct: int = int(round(float(rs.get("material_ratio", 0.0)) * 100.0))
+	var eq_rule_zh: String = "裝備與功能卡 100% 帶回" if not is_death else "本次未帶出之新裝備與功能卡已遺失"
+	sub.text = "結算規則：材料保留 %d%%｜%s" % [ret_pct, eq_rule_zh]
+	vbox.add_child(sub)
+
+	var scroll: ScrollContainer = TouchScrollContainerRef.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	scroll.add_child(content)
+
+	# 單局數據卡
+	var stat_card := PanelContainer.new()
+	stat_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.62, 0.72, 0.88, 0.65), 0.76, 16, 10))
+	content.add_child(stat_card)
+	var stat_lbl := Label.new()
+	stat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stat_lbl.add_theme_font_size_override("font_size", 18)
+	stat_lbl.modulate = Color(0.95, 0.96, 0.90)
+	var mods_arr: Array = run_stats.get("map_mod_names", [])
+	var mods_str: String = "、".join(PackedStringArray(mods_arr)) if not mods_arr.is_empty() else "無（標準秘境）"
+	stat_lbl.text = (
+		"【本次秘境戰績】\n"
+		+ "抵達最深層：%dF（通關層數 %d）｜總回合：%d\n"
+		+ "擊殺怪物：%d 隻（藍菁英 %d｜小黃王 %d）\n"
+		+ "奇遇事件：%d 次｜開啟寶箱：%d 個\n"
+		+ "累計獲得：EXP +%d｜星鑽 +%d｜詞條：%s"
+	) % [
+		int(run_stats.get("max_floor_reached", 1)),
+		int(run_stats.get("floors_cleared", 0)),
+		int(run_stats.get("turns_taken", 0)),
+		int(run_stats.get("kills", 0)),
+		int(run_stats.get("elites_slain", 0)),
+		int(run_stats.get("gold_bosses_slain", 0)),
+		int(run_stats.get("events_resolved", 0)),
+		int(run_stats.get("chests_opened", 0)),
+		int(run_stats.get("exp_earned", 0)),
+		int(run_stats.get("gems_earned", 0)),
+		mods_str
+	]
+	stat_card.add_child(stat_lbl)
+
+	# 帶回戰利品摘要卡
+	var loot_card := PanelContainer.new()
+	loot_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.80, 0.42, 0.70), 0.76, 16, 10))
+	content.add_child(loot_card)
+	var loot_vb := VBoxContainer.new()
+	loot_vb.add_theme_constant_override("separation", 6)
+	loot_card.add_child(loot_vb)
+
+	var kept_mats: Dictionary = rs.get("kept_materials", {})
+	var kept_cards_d: Dictionary = rs.get("kept_cards", {})
+	var lost_cards_n: int = int(rs.get("lost_cards_count", 0))
+	var kept_eq_n: int = int(rs.get("kept_equipment_count", 0))
+	var lost_eq_n: int = int(rs.get("lost_equipment_count", 0))
+
+	var loot_hdr := Label.new()
+	loot_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	loot_hdr.add_theme_font_size_override("font_size", 18)
+	loot_hdr.modulate = Color(1.0, 0.92, 0.62)
+	var card_line: String = "功能卡：無"
+	if not kept_cards_d.is_empty():
+		card_line = "帶回功能卡：%s" % DataDB.format_craft_cards(kept_cards_d)
+	elif lost_cards_n > 0:
+		card_line = "遺失功能卡：%d 張" % lost_cards_n
+	loot_hdr.text = "【戰利品結算】\n帶回材料：%s\n裝備：帶回 %d 件%s｜%s" % [
+		DataDB.format_materials(kept_mats) if not kept_mats.is_empty() else "無",
+		kept_eq_n,
+		("（遺失 %d 件）" % lost_eq_n) if lost_eq_n > 0 else "",
+		card_line
+	]
+	loot_vb.add_child(loot_hdr)
+
+	var eq_prev: Array = rs.get("kept_equipment_preview", [])
+	if not eq_prev.is_empty():
+		var eq_parts: PackedStringArray = []
+		for ep_v: Variant in eq_prev:
+			if typeof(ep_v) == TYPE_DICTIONARY:
+				var ep: Dictionary = ep_v
+				eq_parts.append("[Lv.%d %s]%s" % [
+					int(ep.get("item_level", 1)),
+					DataDB.get_rarity_display_name(str(ep.get("rarity", "common"))),
+					str(ep.get("name_zh", "裝備"))
+				])
+		var extra_more: String = (" 等共 %d 件" % kept_eq_n) if kept_eq_n > eq_prev.size() else ""
+		var eq_list_lbl := Label.new()
+		eq_list_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		eq_list_lbl.add_theme_font_size_override("font_size", 16)
+		eq_list_lbl.modulate = Color(0.84, 0.96, 0.88)
+		eq_list_lbl.text = "入庫裝備：%s%s" % ["、".join(eq_parts), extra_more]
+		loot_vb.add_child(eq_list_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(btn_row)
+
+	if kept_eq_n > 0:
+		var go_forge_btn := Button.new()
+		go_forge_btn.text = "前往鐵匠鋪整裝"
+		go_forge_btn.custom_minimum_size = Vector2(210, 52)
+		go_forge_btn.modulate = Color(0.76, 0.98, 0.82)
+		go_forge_btn.pressed.connect(func() -> void:
+			AudioManager.play("tap")
+			layer.queue_free()
+			modals.open_tab("forge")
+		)
+		btn_row.add_child(go_forge_btn)
+
+	var ok_btn := Button.new()
+	ok_btn.text = "收下戰報"
+	ok_btn.custom_minimum_size = Vector2(180, 52)
+	ok_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		layer.queue_free()
+	)
+	btn_row.add_child(ok_btn)
+

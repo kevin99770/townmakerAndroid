@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "description": "漸進式新手冒險引導任務線（8 階段：熟悉家園設施 → 主塔首戰 → 鍛造與天賦 → 5F/20F 主塔征服 → 逆向環境家園 → 無盡隨機秘境）",
+  "steps": [
+    {
+      "id": "tut_visit_forge",
+      "order": 1,
+      "title_zh": "認識鐵匠鋪與武裝",
+      "desc_zh": "點擊村莊「鐵匠鋪」或上方「🏘領地」，檢視初始裝備、裝評與品質評等。",
+      "tip_zh": "裝備分 5 種稀有度與 T1～T5 詞綴階級，星星標記可防誤賣／誤分解！",
+      "action_type": "open_tab",
+      "action_target": "forge",
+      "action_label_zh": "前往鐵匠鋪",
+      "metric": "visited_forge",
+      "target": 1,
+      "rewards": { "materials": { "gold": 35 }, "consumables": { "hp_potion_small": 2 } }
+    },
+    {
+      "id": "tut_first_tower_kill",
+      "order": 2,
+      "title_zh": "踏入固定主塔首戰",
+      "desc_zh": "點擊頂部「主塔」進入 1F，點擊或用左下方向鍵靠近怪物並擊敗第 1 隻敵人。",
+      "tip_zh": "主塔非戰鬥狀態可隨時免費返家整裝；點擊遠處怪物可先看屬性弱點與清掃條件！",
+      "action_type": "go_tower",
+      "action_target": "",
+      "action_label_zh": "前往主塔",
+      "metric": "total_kills",
+      "target": 1,
+      "rewards": { "materials": { "gold": 45, "wood_log": 6 } }
+    },
+    {
+      "id": "tut_allocate_growth",
+      "order": 3,
+      "title_zh": "點亮三階天賦星盤",
+      "desc_zh": "前往「天賦石碑」點亮至少 1 個小／中／大天賦節點（或於「屬性」分配屬性點）。",
+      "tip_zh": "小天賦提供穩健基礎加成、中天賦強化流派特性、大天賦帶來質變核心機制，且家園可隨時免費重置！",
+      "action_type": "open_tab",
+      "action_target": "talent_tree",
+      "action_label_zh": "開啟天賦碑",
+      "metric": "growth_invested",
+      "target": 1,
+      "rewards": { "materials": { "gold": 55 }, "consumables": { "mp_potion_small": 2 } }
+    },
+    {
+      "id": "tut_forge_action",
+      "order": 4,
+      "title_zh": "鍛造或洗鍊專屬裝備",
+      "desc_zh": "於鐵匠鋪完成 1 次鍛造裝備、詞綴洗鍊或裝備淬鍊，強化攻防破防能力。",
+      "tip_zh": "打怪掉落的元素碎片可在鍛造時自由注入 0～4 種元素，大幅提升元素輸出或抗性！",
+      "action_type": "open_tab",
+      "action_target": "forge",
+      "action_label_zh": "前往鐵匠鋪",
+      "metric": "forge_actions",
+      "target": 1,
+      "rewards": { "materials": { "stone_chunk": 6, "wood_shard": 2, "fire_shard": 2 } }
+    },
+    {
+      "id": "tut_defeat_5f_boss",
+      "order": 5,
+      "title_zh": "突破森林之層（5F 頭目）",
+      "desc_zh": "推進固定主塔並擊敗 5F 頭目「翡翠樹衛」，取得首件全局遺物並招募新居民！",
+      "tip_zh": "頭目半血會覺醒二階狂暴；記得善用火屬性技能克制木屬頭目並留意敵方意圖預告！",
+      "action_type": "go_tower",
+      "action_target": "",
+      "action_label_zh": "挑戰主塔",
+      "metric": "tower_max_floor",
+      "target": 6,
+      "rewards": { "materials": { "gold": 90 }, "craft_cards": { "card_lock_reroll": 1 } }
+    },
+    {
+      "id": "tut_clear_tower_20f",
+      "order": 6,
+      "title_zh": "征服 20F 穹岩古王（解鎖秘境）",
+      "desc_zh": "擊敗固定主塔 20F 終極頭目「穹岩古王」，正式開啟無盡隨機秘境與惡夢主塔 NG+！",
+      "tip_zh": "20F 古王半血會從土屬性轉為火屬性，建議善用「流派預設」備好克制技能與抗性裝備。",
+      "action_type": "go_tower",
+      "action_target": "",
+      "action_label_zh": "征服主塔",
+      "metric": "realm_unlocked",
+      "target": 1,
+      "rewards": { "gems": 25, "craft_cards": { "card_divine_roll": 1 } }
+    },
+    {
+      "id": "tut_place_env_facility",
+      "order": 7,
+      "title_zh": "佈置逆向家園環境設施",
+      "desc_zh": "點右下「建造」於家園擺放至少 1 座木／水／火／土環境設施，設計你的秘境生態。",
+      "tip_zh": "逆向核心：家園環境會強化對應屬性秘境怪，而該屬性怪絕不掉自身碎片，只掉其餘三元素！",
+      "action_type": "toggle_build",
+      "action_target": "",
+      "action_label_zh": "開啟建造",
+      "metric": "env_weight_total",
+      "target": 1,
+      "rewards": { "materials": { "gold": 100 }, "craft_cards": { "card_exalt_tier": 1 } }
+    },
+    {
+      "id": "tut_first_realm_run",
+      "order": 8,
+      "title_zh": "初探無盡隨機秘境",
+      "desc_zh": "點擊「秘境」完成 1 局隨機秘境探索並撤離結算；每抵達 5 層即解鎖新起始檢查點！",
+      "tip_zh": "抵達 5F / 10F / 15F / 20F 後，未來進秘境可直接挑選已解鎖的 5 層檢查點起跳！",
+      "action_type": "open_realm",
+      "action_target": "",
+      "action_label_zh": "開啟秘境",
+      "metric": "realm_runs",
+      "target": 1,
+      "rewards": {
+        "gems": 30,
+        "materials": { "wood_shard": 2, "water_shard": 2, "fire_shard": 2, "earth_shard": 2 }
+      }
+    }
+  ]
+}
