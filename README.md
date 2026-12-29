@@ -17,6 +17,7 @@
 | 文件 | 說明 |
 | :--- | :--- |
 | [AGENTS.md](AGENTS.md) | AI 代理程式與開發者協作規則（含預設繁體中文／動態英文切換規則） |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | **新對話快速交接指南**：目前版本快照、系統地圖、技術紅線、驗證指令與新對話開場範本 |
 | [docs/GDD.md](docs/GDD.md) | 遊戲總體設計文件：核心願景、雙模式循環、功能範圍與非目標 |
 | [docs/COMBAT_MECHANICS.md](docs/COMBAT_MECHANICS.md) | 戰鬥與策略機制：屬性克制、異常狀態、多段／必中／命中護盾、速度連擊、2× 倍速、敵方意圖預告、破防＋承傷清掃規則、戰術手冊與即時傷害預覽 |
 | [docs/EQUIPMENT_AND_AFFIXES.md](docs/EQUIPMENT_AND_AFFIXES.md) | 裝備系統總覽：5 稀有度（含翠綠套裝）、16 基底、24 詞綴 `T1～T5` 與 `S+～C` 品質評等、7 套裝、10 傳說、功能卡、淬鍊升等、收藏鎖定、一鍵最強配裝與碎片灌注 |
@@ -35,10 +36,9 @@
 
 ---
 
-## 快速開始（準備進入實作前）
+## 快速開始（本機開專案／新對話接續）
 
-1. 在開發機安裝 **Godot 4.8-stable（Standard 版，非 `.NET` 版）**。
-2. 於 Godot 編輯器中安裝對應版本的 **Export Templates**（`Editor` → `Manage Export Templates...`）。
-3. 配置 Android 打包工具鏈（Godot 4.8 自動安裝，或沿用 Android Studio 的 **OpenJDK 17** 與 **Android SDK**）。
-4. 依據 [docs/WORKFLOW.md](docs/WORKFLOW.md) 的順序展開 **Milestone 0（Godot 專案骨架）**。
-5. 產生美術圖前，請先閱讀 [docs/ART_PIPELINE.md](docs/ART_PIPELINE.md) 鎖定尺寸與風格提示詞，避免素材規格不一致。
+1. **新對話繼續開發**：直接閱讀 [docs/HANDOFF.md](docs/HANDOFF.md) 並貼上文末開場範本即可接續。
+2. **本機開啟編輯器**：安裝 **Godot 4.8-stable（Standard 版，非 `.NET` 版）** 並匯入本專案 `project.godot`。
+3. **Android 打包**：於 Godot 編輯器安裝對應版本 **Export Templates**（`Editor` → `Manage Export Templates...`），並依 [docs/WORKFLOW.md](docs/WORKFLOW.md) 與 [docs/TESTING_AND_RELEASE.md](docs/TESTING_AND_RELEASE.md) 配置 OpenJDK 17 與 Android SDK。
+4. **產生美術圖**：請先閱讀 [docs/ART_PIPELINE.md](docs/ART_PIPELINE.md) 鎖定尺寸與風格提示詞，避免素材規格不一致。

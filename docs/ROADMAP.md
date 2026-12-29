@@ -5,13 +5,13 @@
 
 ---
 
-## Phase 0：規劃與文件建置（目前階段）
+## Phase 0：規劃與文件建置（已完成）
 
 - [x] ✅ 完成首輪 `/grill-me` 核心方向與介面範例確認（技術棧、雙模式、戰鬥方向、家園逆向掉落、橫式 2.5D 等角視角、美術雙場景反差）
 - [x] ✅ 建立 [AGENTS.md](../AGENTS.md) 與 [README.md](../README.md)
 - [x] ✅ 建立核心設計文件（[GDD.md](GDD.md)、[COMBAT_MECHANICS.md](COMBAT_MECHANICS.md)、[HOMELAND_AND_REALM.md](HOMELAND_AND_REALM.md)）
 - [x] ✅ 建立架構、美術管線與工作流（[ARCHITECTURE.md](ARCHITECTURE.md)、[ART_PIPELINE.md](ART_PIPELINE.md)、[WORKFLOW.md](WORKFLOW.md)）
-- [x] ✅ 補齊完整數值參考與工程文件（[EQUIPMENT_AND_AFFIXES.md](EQUIPMENT_AND_AFFIXES.md)、[SKILLS_AND_TALENTS.md](SKILLS_AND_TALENTS.md)、[MONSTERS_AND_TOWER.md](MONSTERS_AND_TOWER.md)、[BUILDINGS_AND_RESIDENTS.md](BUILDINGS_AND_RESIDENTS.md)、[TESTING_AND_RELEASE.md](TESTING_AND_RELEASE.md)、[CHANGELOG.md](CHANGELOG.md)、[OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)）
+- [x] ✅ 補齊完整數值參考與工程文件（[EQUIPMENT_AND_AFFIXES.md](EQUIPMENT_AND_AFFIXES.md)、[SKILLS_AND_TALENTS.md](SKILLS_AND_TALENTS.md)、[MONSTERS_AND_TOWER.md](MONSTERS_AND_TOWER.md)、[BUILDINGS_AND_RESIDENTS.md](BUILDINGS_AND_RESIDENTS.md)、[TESTING_AND_RELEASE.md](TESTING_AND_RELEASE.md)、[CHANGELOG.md](CHANGELOG.md)、[OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)、[HANDOFF.md](HANDOFF.md)）
 - [x] ✅ 補齊「待決定事項」中的 MVP 核心細節（Q1～Q6 已全部定案）
 - [ ] ⏳ 本機桌機準備 Godot 4.8-stable 與 Android Export Templates
 
@@ -41,7 +41,7 @@
 
 ---
 
-## Milestone 2：V1 完整功能與美術整合
+## Milestone 2：V1 完整功能與美術整合（目前階段：`v1.18.0-test` 實機試玩與迭代）
 
 - [x] ✅ 串接家園四大功能建築 UI：**鐵匠鋪／工坊**、**煉金屋／廚房**、**商店／交易站**、**天賦樹／技能調整面板（類 PoE 骨架）**（`data/recipes.json`、`data/talent_tree.json`、`TalentCalc`、`HomelandModals`、`TalentTreeCanvas`）
 - [x] ✅ 實作 D2 式**隨機裝備詞綴生成器**（`data/affixes.json`、`LootGenerator`，支援白／藍／黃／橘稀有度、環境稀有度加成、洗鍊詞綴與非戰鬥換裝）

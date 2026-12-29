@@ -31,6 +31,7 @@
    - 開發與驗證流程：`docs/WORKFLOW.md`
    - 測試、洩漏排查與上架：`docs/TESTING_AND_RELEASE.md`
    - Android 實機試玩清單：`docs/PLAYTEST_CHECKLIST.md`
+   - 新對話交接快照：`docs/HANDOFF.md`
    - 里程碑與待辦清單：`docs/ROADMAP.md`
    - 版本演進紀錄：`docs/CHANGELOG.md`
    - 待討論事項追蹤：`docs/OPEN_QUESTIONS.md`

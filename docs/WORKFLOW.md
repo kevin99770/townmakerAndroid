@@ -83,7 +83,7 @@
 
 ## 7. 自動化 CI 與 Android 匯出輔助腳本
 
-- **GitHub Actions CI**：[.github/workflows/godot-ci.yml](../.github/workflows/godot-ci.yml) — 每次 push / PR 至 `main` 時自動下載 Godot `4.8-stable` headless 版，驗證 39 份 JSON 語法、專案匯入、全部 **6 組**無頭測試套件與啟動檢查。完整驗證指令、`ObjectDB` 洩漏排查與 Google Play API 36 上架清單見 [TESTING_AND_RELEASE.md](TESTING_AND_RELEASE.md)。
+- **GitHub Actions CI**：[.github/workflows/godot-ci.yml](../.github/workflows/godot-ci.yml) — 每次 push / PR 至 `main` 時自動下載 Godot `4.8-stable` headless 版，驗證 42 份 JSON 語法、專案匯入、全部 **6 組**無頭測試套件與啟動檢查。完整驗證指令、`ObjectDB` 洩漏排查與 Google Play API 36 上架清單見 [TESTING_AND_RELEASE.md](TESTING_AND_RELEASE.md)。
 - **版本演進紀錄**：各版本摘要與提交雜湊另獨立維護於 [CHANGELOG.md](CHANGELOG.md)。
 - **Android 匯出腳本**：[scripts/tools/export_android.sh](../scripts/tools/export_android.sh) — 在本機桌機已安裝 Godot、Export Templates、JDK 17 與 Android SDK 並建立好 `export_presets.cfg` 後執行：
   - Debug APK：`./scripts/tools/export_android.sh debug`
