@@ -151,7 +151,8 @@ static func make_item_grid_tile(
 	tile_size: Vector2 = Vector2(92, 92),
 	is_equipped: bool = false,
 	custom_top_badge: String = "",
-	custom_top_color: Color = Color(1.0, 0.90, 0.42)
+	custom_top_color: Color = Color(1.0, 0.90, 0.42),
+	show_upgrade_arrow: bool = false
 ) -> Button:
 	var btn := Button.new()
 	btn.custom_minimum_size = tile_size
@@ -262,8 +263,9 @@ static func make_item_grid_tile(
 		right_badge.text = ("符%d/%d" % [scnt, slim]) if scnt > 0 else ("Lv.%d" % ilvl)
 		right_badge.modulate = Color(0.76, 0.94, 1.0) if scnt > 0 else Color(0.90, 0.88, 0.80)
 	else:
-		right_badge.text = "Lv.%d" % ilvl
-		right_badge.modulate = Color(1.0, 0.56, 0.52) if not can_eq else Color(0.90, 0.88, 0.80)
+		var show_upg: bool = show_upgrade_arrow and can_eq
+		right_badge.text = ("▲Lv.%d" % ilvl) if show_upg else ("Lv.%d" % ilvl)
+		right_badge.modulate = Color(1.0, 0.56, 0.52) if not can_eq else (Color(0.45, 1.0, 0.62) if show_upg else Color(0.90, 0.88, 0.80))
 	top_bar.add_child(right_badge)
 
 	var eq_tex: Texture2D = SpriteLibraryRef.get_item_icon(item_def)

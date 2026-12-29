@@ -707,4 +707,109 @@ static func evaluate_equipment_roll_quality(eq: Dictionary) -> Dictionary:
 	}
 
 
+## 無頭比對候選裝備與目前穿戴裝備之裝評差值與可穿戴狀態（飾品自動對比空槽或較弱槽位）。
+static func compare_equipment_against_equipped(candidate: Dictionary, equipped: Dictionary, items_by_id: Dictionary, player_level: int = 1) -> Dictionary:
+	if candidate.is_empty():
+		return {"valid": false}
+	var cand_iid: String = str(candidate.get("item_id", ""))
+	var cand_def: Dictionary = items_by_id.get(cand_iid, {})
+	var slot_type: String = str(candidate.get("slot", cand_def.get("slot", "weapon")))
+	var target_slot: String = slot_type
+	if slot_type == "accessory":
+		var a1: Variant = equipped.get("accessory_1", null)
+		var a2: Variant = equipped.get("accessory_2", null)
+		if typeof(a1) != TYPE_DICTIONARY or (a1 as Dictionary).is_empty():
+			target_slot = "accessory_1"
+		elif typeof(a2) != TYPE_DICTIONARY or (a2 as Dictionary).is_empty():
+			target_slot = "accessory_2"
+		else:
+			var s1: float = compute_equipment_power_score(a1 as Dictionary, items_by_id.get(str((a1 as Dictionary).get("item_id", "")), {}))
+			var s2: float = compute_equipment_power_score(a2 as Dictionary, items_by_id.get(str((a2 as Dictionary).get("item_id", "")), {}))
+			target_slot = "accessory_1" if s1 <= s2 else "accessory_2"
+
+	var cand_score: float = compute_equipment_power_score(candidate, cand_def)
+	var curr_eq: Variant = equipped.get(target_slot, null)
+	var has_curr: bool = (typeof(curr_eq) == TYPE_DICTIONARY and not (curr_eq as Dictionary).is_empty())
+	var curr_score: float = 0.0
+	if has_curr:
+		var curr_d: Dictionary = curr_eq
+		curr_score = compute_equipment_power_score(curr_d, items_by_id.get(str(curr_d.get("item_id", "")), {}))
+	var score_delta: float = snappedf(cand_score - curr_score, 0.1)
+	var is_upgrade: bool = (not has_curr) or (score_delta > 0.05)
+	var req_lvl: int = max(1, int(candidate.get("req_level", 1)))
+	var can_equip_now: bool = (player_level >= req_lvl)
+	var quality: Dictionary = evaluate_equipment_roll_quality(candidate)
+	var best_tier: int = 0
+	for a_v: Variant in candidate.get("affixes", []):
+		if typeof(a_v) != TYPE_DICTIONARY:
+			continue
+		var tn: int = int((a_v as Dictionary).get("tier", 0))
+		if tn > 0 and (best_tier == 0 or tn < best_tier):
+			best_tier = tn
+	return {
+		"valid": true,
+		"target_slot": target_slot,
+		"has_equipped": has_curr,
+		"cand_score": cand_score,
+		"curr_score": curr_score,
+		"score_delta": score_delta,
+		"is_upgrade": is_upgrade,
+		"can_equip_now": can_equip_now,
+		"req_level": req_lvl,
+		"quality": quality,
+		"best_tier": best_tier
+	}
+
+
+## 無頭依指定規則回傳排序後的背包原始索引陣列（絕不更動原背包陣列）。
+static func sort_equipment_indices(inv: Array, items_by_id: Dictionary, sort_mode: String = "default") -> Array[int]:
+	var out: Array[int] = []
+	var entries: Array[Dictionary] = []
+	var rarity_ranks := {"unique": 5, "set": 4, "rare": 3, "magic": 2, "common": 1}
+	for i in range(inv.size()):
+		if typeof(inv[i]) != TYPE_DICTIONARY:
+			continue
+		var eq: Dictionary = inv[i]
+		if sort_mode == "default" or sort_mode.is_empty():
+			out.append(i)
+			continue
+		var idef: Dictionary = items_by_id.get(str(eq.get("item_id", "")), {})
+		var q: Dictionary = evaluate_equipment_roll_quality(eq)
+		entries.append({
+			"idx": i,
+			"score": compute_equipment_power_score(eq, idef),
+			"quality_pct": float(q.get("score_pct", 0.0)),
+			"ilvl": max(1, int(eq.get("item_level", 1))),
+			"rarity_rank": int(rarity_ranks.get(str(eq.get("rarity", "common")), 1))
+		})
+	if sort_mode == "default" or sort_mode.is_empty():
+		return out
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		match sort_mode:
+			"power_desc":
+				if absf(float(a["score"]) - float(b["score"])) > 0.001:
+					return float(a["score"]) > float(b["score"])
+			"quality_desc":
+				if absf(float(a["quality_pct"]) - float(b["quality_pct"])) > 0.001:
+					return float(a["quality_pct"]) > float(b["quality_pct"])
+				if absf(float(a["score"]) - float(b["score"])) > 0.001:
+					return float(a["score"]) > float(b["score"])
+			"ilvl_desc":
+				if int(a["ilvl"]) != int(b["ilvl"]):
+					return int(a["ilvl"]) > int(b["ilvl"])
+				if absf(float(a["score"]) - float(b["score"])) > 0.001:
+					return float(a["score"]) > float(b["score"])
+			"rarity_desc":
+				if int(a["rarity_rank"]) != int(b["rarity_rank"]):
+					return int(a["rarity_rank"]) > int(b["rarity_rank"])
+				if absf(float(a["score"]) - float(b["score"])) > 0.001:
+					return float(a["score"]) > float(b["score"])
+		return int(a["idx"]) < int(b["idx"])
+	)
+	for ent: Dictionary in entries:
+		out.append(int(ent["idx"]))
+	return out
+
+
+
 

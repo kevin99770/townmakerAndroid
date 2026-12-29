@@ -1956,6 +1956,108 @@ func _run_all() -> void:
 	game_state.from_save_dict(legacy18)
 	_assert_true(game_state.player.has("tutorial_progress"), "舊存檔遷移應自動補齊 tutorial_progress")
 
+	# 32. v1.19.0：裝備即時比對、背包智慧排序、批次分解精準預覽、主塔 20F 通關榮耀總覽與秘境奇遇裝備回傳
+	var lg19 := LootGenerator.new(data_db.affixes_data)
+	var rng19 := RandomNumberGenerator.new()
+	rng19.seed = 11900
+	game_state.reset_new_game()
+	game_state.player["level"] = 10
+
+	# (1) compare_equipment_against_equipped：武器升級／降級、等級不足鎖定、飾品自動比對空槽／較弱槽
+	var worn_sword19: Dictionary = lg19.generate_equipment("starter_sword", 0.0, rng19, "common", 1)
+	var strong_gs19: Dictionary = lg19.generate_equipment("flame_greatsword", 0.5, rng19, "rare", 8)
+	var over_lvl_gs19: Dictionary = lg19.generate_equipment("flame_greatsword", 0.5, rng19, "rare", 15)
+	var weak_ring19: Dictionary = lg19.generate_equipment("copper_ring", 0.0, rng19, "common", 1)
+	var strong_ring19: Dictionary = lg19.generate_equipment("ruby_signet", 0.4, rng19, "rare", 6)
+	var eq_map19 := {"weapon": strong_gs19, "armor": null, "accessory_1": null, "accessory_2": null}
+	var cmp_down: Dictionary = LootGenerator.compare_equipment_against_equipped(worn_sword19, eq_map19, data_db.items_by_id, 10)
+	_assert_true(bool(cmp_down.get("valid", false)) and not bool(cmp_down.get("is_upgrade", true)) and float(cmp_down.get("score_delta", 0.0)) < 0.0, "低裝評武器比對高裝評武器時應判定為降級 (score_delta < 0)")
+	var eq_map19b := {"weapon": worn_sword19, "armor": null, "accessory_1": null, "accessory_2": null}
+	var cmp_up: Dictionary = LootGenerator.compare_equipment_against_equipped(strong_gs19, eq_map19b, data_db.items_by_id, 10)
+	_assert_true(bool(cmp_up.get("is_upgrade", false)) and float(cmp_up.get("score_delta", 0.0)) > 0.0 and bool(cmp_up.get("can_equip_now", false)), "高裝評可穿戴武器比對初始短劍時應判定為升級且可穿戴")
+	var cmp_lock: Dictionary = LootGenerator.compare_equipment_against_equipped(over_lvl_gs19, eq_map19b, data_db.items_by_id, 10)
+	_assert_true(not bool(cmp_lock.get("can_equip_now", true)) and int(cmp_lock.get("req_level", 1)) == 15, "需求等級高於角色等級時 can_equip_now 應為 false")
+	var cmp_acc_empty: Dictionary = LootGenerator.compare_equipment_against_equipped(weak_ring19, eq_map19b, data_db.items_by_id, 10)
+	_assert_true(str(cmp_acc_empty.get("target_slot", "")) == "accessory_1" and bool(cmp_acc_empty.get("is_upgrade", false)), "飾品1為空時應自動比對空槽 accessory_1 並標記升級")
+	var eq_map19c := {"weapon": worn_sword19, "armor": null, "accessory_1": strong_ring19, "accessory_2": weak_ring19}
+	var cmp_acc_weak: Dictionary = LootGenerator.compare_equipment_against_equipped(strong_ring19, eq_map19c, data_db.items_by_id, 10)
+	_assert_eq(str(cmp_acc_weak.get("target_slot", "")), "accessory_2", "雙飾品皆已穿戴時應自動比對裝評較弱的 accessory_2")
+
+	# (2) sort_equipment_indices：5 種排序模式皆回傳正確排列且絕不更動原陣列
+	var sort_inv19: Array = [
+		lg19.generate_equipment("starter_sword", 0.0, rng19, "common", 2),
+		lg19.generate_equipment("flame_greatsword", 0.6, rng19, "unique", 10),
+		lg19.generate_equipment("copper_ring", 0.2, rng19, "magic", 14),
+		lg19.generate_equipment("ward_mail", 0.4, rng19, "rare", 6),
+		lg19.generate_equipment("sylvan_robe", 0.5, rng19, "set", 8)
+	]
+	var orig_first_uid: String = str((sort_inv19[0] as Dictionary).get("uid", ""))
+	var idx_def: Array[int] = LootGenerator.sort_equipment_indices(sort_inv19, data_db.items_by_id, "default")
+	_assert_eq(idx_def, [0, 1, 2, 3, 4] as Array[int], "default 排序應維持原始順序 0..4")
+	for smode: String in ["power_desc", "quality_desc", "ilvl_desc", "rarity_desc"]:
+		var s_idxs: Array[int] = LootGenerator.sort_equipment_indices(sort_inv19, data_db.items_by_id, smode)
+		_assert_eq(s_idxs.size(), 5, "排序模式 %s 應保留全部 5 個索引" % smode)
+		var uniq_check := {}
+		for xi: int in s_idxs:
+			uniq_check[xi] = true
+		_assert_eq(uniq_check.size(), 5, "排序模式 %s 索引不可重複" % smode)
+		for k in range(s_idxs.size() - 1):
+			var ea: Dictionary = sort_inv19[s_idxs[k]]
+			var eb: Dictionary = sort_inv19[s_idxs[k + 1]]
+			if smode == "power_desc":
+				_assert_true(LootGenerator.compute_equipment_power_score(ea, data_db.get_item(str(ea["item_id"]))) >= LootGenerator.compute_equipment_power_score(eb, data_db.get_item(str(eb["item_id"]))), "power_desc 應嚴格遞減")
+			elif smode == "ilvl_desc":
+				_assert_true(int(ea["item_level"]) >= int(eb["item_level"]), "ilvl_desc 應嚴格遞減")
+			elif smode == "quality_desc":
+				_assert_true(float(LootGenerator.evaluate_equipment_roll_quality(ea)["score_pct"]) >= float(LootGenerator.evaluate_equipment_roll_quality(eb)["score_pct"]), "quality_desc 應嚴格遞減")
+			elif smode == "rarity_desc":
+				var rmap := {"unique": 5, "set": 4, "rare": 3, "magic": 2, "common": 1}
+				_assert_true(int(rmap[str(ea["rarity"])]) >= int(rmap[str(eb["rarity"])]), "rarity_desc 應嚴格遞減")
+	_assert_eq(str((sort_inv19[0] as Dictionary).get("uid", "")), orig_first_uid, "sort_equipment_indices 不可異動原背包陣列順序")
+
+	# (3) preview_salvage_batch 與實際 salvage_inventory_by_max_rarity 完全吻合且保護收藏／高階裝
+	var fav_common19: Dictionary = lg19.generate_equipment("starter_sword", 0.0, rng19, "common", 1)
+	fav_common19["is_favorite"] = true
+	game_state.player["inventory_equipment"] = [
+		lg19.generate_equipment("starter_sword", 0.0, rng19, "common", 3),
+		fav_common19,
+		lg19.generate_equipment("copper_ring", 0.1, rng19, "magic", 5),
+		lg19.generate_equipment("flame_greatsword", 0.4, rng19, "rare", 6),
+		lg19.generate_equipment("sylvan_robe", 0.5, rng19, "set", 6),
+		lg19.generate_equipment("element_blade", 0.6, rng19, "unique", 6)
+	]
+	var prev_m19: Dictionary = game_state.preview_salvage_batch("magic")
+	_assert_eq(int(prev_m19.get("count", 0)), 2, "preview_salvage_batch(magic) 應只納入 2 件未上鎖藍白裝")
+	_assert_eq(int(prev_m19.get("skipped_favorites", 0)), 1, "應統計略過 1 件收藏鎖定裝")
+	_assert_eq(int(prev_m19.get("skipped_protected", 0)), 3, "應統計保護 3 件黃／綠／橘高階裝")
+	var gold_pre19: int = int(game_state.player["materials"]["gold"])
+	var stone_pre19: int = int(game_state.player["materials"]["stone_chunk"])
+	var actual_sv19: Dictionary = game_state.salvage_inventory_by_max_rarity("magic", rng19)
+	_assert_eq(int(actual_sv19.get("count", 0)), int(prev_m19.get("count", 0)), "預覽分解件數應與實際分解完全一致")
+	_assert_eq(int(game_state.player["materials"]["gold"]) - gold_pre19, int(prev_m19.get("gold", 0)), "預覽金幣收益應與實際入帳完全一致")
+	_assert_eq(int(game_state.player["materials"]["stone_chunk"]) - stone_pre19, int(prev_m19.get("stone_chunk", 0)), "預覽石材收益應與實際入帳完全一致")
+
+	# (4) 主塔 20F 首通／重複通關旗標、惡夢裝備掉落回傳與 build_tower_clear_summary
+	game_state.reset_new_game()
+	var monarch20_u: Dictionary = game_state.build_tower_enemy_unit({"id": "t20_boss", "enemy_id": "boss_cavern_monarch"}, 20)
+	var clr_res1: Dictionary = game_state.settle_tower_enemy_victory(monarch20_u, 20, "t20_boss_1", rng19, false)
+	_assert_true(bool(clr_res1.get("cleared_tower_20f", false)) and bool(clr_res1.get("first_tower_20f_clear", false)), "首通 20F 穹岩古王應回傳 cleared_tower_20f=true 且 first_tower_20f_clear=true")
+	var clr_res2: Dictionary = game_state.settle_tower_enemy_victory(monarch20_u, 20, "t20_boss_2", rng19, false)
+	_assert_true(bool(clr_res2.get("cleared_tower_20f", false)) and not bool(clr_res2.get("first_tower_20f_clear", true)), "重複通關普通 20F 時 first_tower_20f_clear 應為 false")
+	var clr_sum19: Dictionary = game_state.build_tower_clear_summary(false, true)
+	_assert_true(bool(clr_sum19.get("realm_unlocked", false)) and int(clr_sum19.get("relic_count", 0)) >= 1 and clr_sum19.has("active_keystones") and clr_sum19.has("bestiary_discovered"), "build_tower_clear_summary 應包含完整通關榮耀與終局解鎖資訊")
+	game_state.set_tower_difficulty("nightmare")
+	var nm_boss20_u: Dictionary = game_state.build_tower_enemy_unit({"id": "nm20_boss", "enemy_id": "boss_cavern_monarch"}, 20)
+	var nm_clr_res: Dictionary = game_state.settle_tower_enemy_victory(nm_boss20_u, 20, "nm20_boss_1", rng19, false)
+	_assert_true(not (nm_clr_res.get("dropped_equipment", {}) as Dictionary).is_empty(), "惡夢 20F 頭目必掉裝備並回傳非空 dropped_equipment")
+
+	# (5) 秘境奇遇事件裝備回傳 dropped_equipment
+	game_state.start_realm_run(11901, [], 1)
+	var ev_entry19 := {"event_id": "cursed_altar", "resolved": false, "cell": [2, 2]}
+	var ev_hero19: Dictionary = game_state.build_player_combat_unit()
+	var ev_res19: Dictionary = game_state.resolve_realm_event_choice(ev_entry19, "blood_gear", ev_hero19, rng19)
+	_assert_true(bool(ev_res19.get("ok", false)) and not (ev_res19.get("dropped_equipment", {}) as Dictionary).is_empty(), "秘境奇遇獲得裝備時應於回傳字典帶出 dropped_equipment")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

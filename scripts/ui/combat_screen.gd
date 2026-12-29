@@ -1006,13 +1006,20 @@ func _handle_victory() -> void:
 	var lv_res: Dictionary = res.get("lv_res", {})
 	var base_drops: Dictionary = res.get("drops", {})
 	var bonus_notes: PackedStringArray = res.get("bonus_notes", PackedStringArray())
+	var dropped_eq: Dictionary = res.get("dropped_equipment", {})
+
+	if bool(res.get("cleared_tower_20f", false)):
+		SceneRouter.pending_tower_clear_summary = GameState.build_tower_clear_summary(
+			GameState.is_tower_nightmare(),
+			bool(res.get("first_tower_20f_clear", false))
+		)
 
 	_pending_result_is_win = true
 	_pending_result_notice = str(res.get("notice", ""))
 	_append_log("[color=#FFD54F]勝利！%s[/color]" % _pending_result_notice)
 	AudioManager.play("level_up" if bool(lv_res.get("leveled_up", false)) else "victory")
 	SaveManager.save_game()
-	_show_result_overlay(true, exp_gain, lv_res, base_drops, bonus_notes)
+	_show_result_overlay(true, exp_gain, lv_res, base_drops, bonus_notes, dropped_eq)
 
 
 func _handle_defeat() -> void:
@@ -1024,7 +1031,7 @@ func _handle_defeat() -> void:
 	_show_result_overlay(false, 0, {}, {}, PackedStringArray())
 
 
-func _show_result_overlay(is_win: bool, exp_gain: int, lv_res: Dictionary, drops: Dictionary, bonus_notes: PackedStringArray) -> void:
+func _show_result_overlay(is_win: bool, exp_gain: int, lv_res: Dictionary, drops: Dictionary, bonus_notes: PackedStringArray, dropped_eq: Dictionary = {}) -> void:
 	var old_res: Node = get_node_or_null("CombatResultOverlay")
 	if old_res != null:
 		old_res.queue_free()
@@ -1082,6 +1089,12 @@ func _show_result_overlay(is_win: bool, exp_gain: int, lv_res: Dictionary, drops
 		for note: String in bonus_notes:
 			if not note.begins_with("★ 升級"):
 				lines.append("★ " + note)
+		if not dropped_eq.is_empty():
+			var cmp: Dictionary = GameState.compare_equipment_to_worn(dropped_eq)
+			var delta_s: float = float(cmp.get("score_delta", 0.0))
+			var upg_tag: String = ("⬆ 戰力升級 +%.1f" % delta_s) if bool(cmp.get("is_upgrade", false)) else ("＝ 持平" if absf(delta_s) <= 0.05 else ("⬇ %.1f" % delta_s))
+			var lv_tag: String = "" if bool(cmp.get("can_equip_now", true)) else (" 🔒需求Lv.%d" % int(cmp.get("req_level", 1)))
+			lines.append("🎁 裝備評比：%s（%s）%s" % [upg_tag, EquipmentGridUIRef.format_equip_delta(dropped_eq), lv_tag])
 		body_lbl.text = "\n".join(lines)
 	else:
 		var floor_num: int = int(combat_ctx.get("floor", GameState.tower.get("current_floor", 1)))
@@ -1097,7 +1110,10 @@ func _show_result_overlay(is_win: bool, exp_gain: int, lv_res: Dictionary, drops
 	vbox.add_child(btn_box)
 
 	var ok_btn := Button.new()
-	ok_btn.text = "返回主塔" if is_win else "退回主題首層"
+	if is_win and not SceneRouter.pending_tower_clear_summary.is_empty():
+		ok_btn.text = "🏆 查看主塔通關榮耀"
+	else:
+		ok_btn.text = "返回主塔" if is_win else "退回主題首層"
 	ok_btn.custom_minimum_size = Vector2(280, 66)
 	ok_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")

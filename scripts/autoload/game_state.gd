@@ -2713,6 +2713,7 @@ func resolve_realm_event_choice(
 	var rar_bonus: float = float((realm.get("floor_state", {}) as Dictionary).get("rarity_bonus", 0.0))
 	var summary_parts: PackedStringArray = []
 	var hp_healed: int = 0
+	var dropped_eq: Dictionary = {}
 
 	if hp_lost > 0:
 		summary_parts.append("獻祭 HP -%d" % hp_lost)
@@ -2770,6 +2771,7 @@ func resolve_realm_event_choice(
 				force_r = "set"
 			var eq: Dictionary = loot_gen.generate_equipment("", rar_bonus, gen, force_r, floor_idx + 1)
 			add_realm_pending_equipment(eq)
+			dropped_eq = eq
 			summary_parts.append("獲臨時裝備：[Lv.%d %s]%s" % [int(eq.get("item_level", floor_idx + 1)), DataDB.get_rarity_display_name(str(eq.get("rarity", force_r))), str(eq.get("name_zh", ""))])
 		"pending_card":
 			var c_src: String = str(eff.get("source", "realm_gold_boss"))
@@ -2818,6 +2820,7 @@ func resolve_realm_event_choice(
 				var lg2 := LootGeneratorRef.new(DataDB.affixes_data)
 				var eq2: Dictionary = lg2.generate_equipment("", rar_bonus + 0.15, gen, str(eff.get("min_rarity", "magic")), floor_idx)
 				add_realm_pending_equipment(eq2)
+				dropped_eq = eq2
 				var ev_card: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "realm_chest", gen)
 				var ev_card_note := ""
 				if not ev_card.is_empty():
@@ -2846,7 +2849,8 @@ func resolve_realm_event_choice(
 		"message": "｜".join(summary_parts),
 		"hp_lost": hp_lost,
 		"hp_healed": hp_healed,
-		"effect_kind": kind
+		"effect_kind": kind,
+		"dropped_equipment": dropped_eq
 	}
 
 
@@ -3162,6 +3166,10 @@ func settle_tower_enemy_victory(
 			var c_def: Dictionary = DataDB.get_craft_card(boss_card_id)
 			bonus_notes.append("功能卡【%s】×1" % str(c_def.get("name_zh", boss_card_id)))
 
+	var dropped_eq: Dictionary = {}
+	var cleared_tower_20f: bool = false
+	var first_tower_20f_clear: bool = false
+
 	if is_nm:
 		var eq_ilvl: int = floor_num + int(nm_cfg.get("equip_ilvl_bonus", 8))
 		var should_drop_eq: bool = is_boss or (drop_rng.randf() < float(nm_cfg.get("equip_drop_chance", 0.35)))
@@ -3175,6 +3183,7 @@ func settle_tower_enemy_victory(
 			var inv: Array = player.get("inventory_equipment", [])
 			inv.append(nm_eq)
 			player["inventory_equipment"] = inv
+			dropped_eq = nm_eq
 			bonus_notes.append("惡夢裝備【%s】(iLv.%d)" % [str(nm_eq.get("name_zh", "裝備")), int(nm_eq.get("item_level", eq_ilvl))])
 		if is_boss:
 			var nm_gems: int = int(nm_cfg.get("boss_bonus_gems", 10))
@@ -3190,6 +3199,7 @@ func settle_tower_enemy_victory(
 					bonus_notes.append("惡夢加碼卡【%s】×1" % str(nm_cdef.get("name_zh", nm_cid)))
 
 	if str(enemy_def.get("id", "")) == str(nm_cfg.get("unlock_boss_id", "boss_cavern_monarch")):
+		cleared_tower_20f = true
 		var joined_20: Array[Dictionary] = check_and_unlock_residents(floor_num)
 		for rd: Dictionary in joined_20:
 			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
@@ -3198,6 +3208,7 @@ func settle_tower_enemy_victory(
 		else:
 			bonus_notes.append("★ 恭喜通關固定主塔 20F！")
 			if unlock_tower_nightmare():
+				first_tower_20f_clear = true
 				bonus_notes.append("🔥 已正式解鎖【無盡隨機秘境】與【惡夢主塔 NG+】！回村可佈置環境挑戰無盡秘境")
 	elif is_boss:
 		var joined_b: Array[Dictionary] = check_and_unlock_residents(floor_num)
@@ -3217,7 +3228,10 @@ func settle_tower_enemy_victory(
 		"lv_res": lv_res,
 		"drops": base_drops,
 		"bonus_notes": bonus_notes,
-		"notice": notice
+		"notice": notice,
+		"dropped_equipment": dropped_eq,
+		"cleared_tower_20f": cleared_tower_20f,
+		"first_tower_20f_clear": first_tower_20f_clear
 	}
 
 
@@ -3689,6 +3703,93 @@ func claim_tutorial_step(step_id: String) -> Dictionary:
 		"title_zh": str(st_def.get("title_zh", step_id)),
 		"reward_text": "、".join(reward_parts)
 	}
+
+
+## ─── v1.19.0 裝備即時比對、批次分解預覽與主塔 20F 通關榮耀總覽 ───
+
+func compare_equipment_to_worn(candidate: Dictionary) -> Dictionary:
+	return LootGeneratorRef.compare_equipment_against_equipped(
+		candidate,
+		player.get("equipment", {}),
+		DataDB.items_by_id,
+		int(player.get("level", 1))
+	)
+
+
+func preview_salvage_batch(max_rarity: String) -> Dictionary:
+	var allowed: Array[String] = []
+	if max_rarity == "common":
+		allowed = ["common"]
+	elif max_rarity == "magic":
+		allowed = ["common", "magic"]
+	else:
+		return {"ok": false, "count": 0, "gold": 0, "stone_chunk": 0, "random_shards": 0, "skipped_favorites": 0, "skipped_protected": 0}
+	var count: int = 0
+	var gold: int = 0
+	var stone: int = 0
+	var shards: int = 0
+	var fav_skip: int = 0
+	var prot_skip: int = 0
+	for eq_v: Variant in player.get("inventory_equipment", []):
+		if typeof(eq_v) != TYPE_DICTIONARY:
+			continue
+		var eq: Dictionary = eq_v
+		var rid: String = str(eq.get("rarity", "common"))
+		if bool(eq.get("is_favorite", false)):
+			fav_skip += 1
+			continue
+		if allowed.has(rid):
+			var prev: Dictionary = get_salvage_preview(eq)
+			count += 1
+			gold += int(prev.get("gold", 0))
+			stone += int(prev.get("stone_chunk", 0))
+			shards += int(prev.get("random_shards", 0))
+		else:
+			prot_skip += 1
+	return {
+		"ok": count > 0,
+		"count": count,
+		"gold": gold,
+		"stone_chunk": stone,
+		"random_shards": shards,
+		"skipped_favorites": fav_skip,
+		"skipped_protected": prot_skip
+	}
+
+
+func build_tower_clear_summary(is_nightmare: bool, first_normal_clear: bool) -> Dictionary:
+	var hero_u: Dictionary = build_player_combat_unit()
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
+	var ks_names: Array[String] = []
+	for nd: Dictionary in tc.get_active_keystones(player.get("allocated_talents", [])):
+		ks_names.append(str(nd.get("name_zh", nd.get("id", ""))))
+	var set_names: Array[String] = []
+	for sd: Dictionary in get_active_equipment_sets():
+		set_names.append(str(sd.get("name_zh", sd.get("id", ""))))
+	var best_sum: Dictionary = get_bestiary_summary()
+	var stats_log: Dictionary = player.get("stats_log", {})
+	var nm_cfg: Dictionary = (DataDB.combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
+	return {
+		"is_nightmare": is_nightmare,
+		"first_normal_clear": first_normal_clear,
+		"level": int(player.get("level", 1)),
+		"atk": int(hero_u.get("atk", 0)),
+		"def": int(hero_u.get("def", 0)),
+		"speed": int(hero_u.get("speed", 10)),
+		"max_hp": int(hero_u.get("max_hp", 120)),
+		"active_keystones": ks_names,
+		"active_sets": set_names,
+		"total_kills": int(stats_log.get("total_kills", 0)),
+		"quick_sweeps": int(stats_log.get("quick_sweeps", 0)),
+		"relic_count": (player.get("relics", []) as Array).size(),
+		"resident_count": (player.get("residents", []) as Array).size(),
+		"bestiary_discovered": int(best_sum.get("discovered", 0)),
+		"bestiary_total": int(best_sum.get("total_species", 16)),
+		"gems": get_gems(),
+		"nightmare_ilvl_bonus": int(nm_cfg.get("equip_ilvl_bonus", 8)),
+		"realm_unlocked": is_realm_unlocked()
+	}
+
 
 
 

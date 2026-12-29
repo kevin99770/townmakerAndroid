@@ -14,6 +14,7 @@ const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const RealmMapDeviceRef = preload("res://scripts/core/realm_map_device.gd")
 const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
+const LootDropBannerRef = preload("res://scripts/ui/loot_drop_banner.gd")
 
 const STEP_DURATION: float = 0.14
 const ENEMY_STEP_DURATION: float = 0.12
@@ -155,7 +156,7 @@ func _ensure_floor_loaded() -> bool:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		for mname: String in ["TacticalGuideModal", "RealmStorageModal", "RealmEnemyInspectModal", "RealmRetreatConfirmModal", "RealmPortalModal", "RealmEventModal"]:
+		for mname: String in ["TacticalGuideModal", "RealmStorageModal", "RealmEnemyInspectModal", "RealmRetreatConfirmModal", "RealmPortalModal", "RealmEventModal", "LootDropBanner"]:
 			var modal: Node = get_node_or_null(mname)
 			if modal != null:
 				modal.queue_free()
@@ -1098,6 +1099,9 @@ func _open_event_modal(ev_entry: Dictionary) -> void:
 			status_label.text = msg_ev
 			_spawn_cell_popup(_get_player_cell(), "✦奇遇完成", ev_col.lightened(0.32), 24)
 			_refresh()
+			var ev_eq: Dictionary = rres.get("dropped_equipment", {})
+			if not ev_eq.is_empty():
+				LootDropBannerRef.show_drop(self, ev_eq, false, "秘境奇遇戰利品（待結算）", func() -> void: _open_storage_modal())
 		)
 		vbox.add_child(cb)
 
@@ -1466,6 +1470,7 @@ func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> 
 		var r_zh: String = DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common")))
 		loot_note = "＋[Lv.%d %s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", ""))]
 		_spawn_cell_popup(ec, "★Lv.%d[%s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", "")).left(4)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 21)
+		LootDropBannerRef.show_drop(self, rolled_eq, false, "秘境待結算戰利品（探索中禁換裝）", func() -> void: _open_storage_modal())
 	var r_tier: String = str(e.get("rarity_tier", "normal"))
 	var card_src: String = "realm_gold_boss" if is_gold_boss else ("realm_elite" if r_tier == "elite" else "realm_normal")
 	var card_extra: float = float((GameState.realm.get("map_device_effects", {}) as Dictionary).get("extra_card_drop_bonus", 0.0))
