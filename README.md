@@ -28,6 +28,7 @@
 | [docs/ART_PIPELINE.md](docs/ART_PIPELINE.md) | 視覺風格規範、統一 2:1 等角規格、Google Gemini 產圖提示詞範本與資產清單 |
 | [docs/WORKFLOW.md](docs/WORKFLOW.md) | 開發流程、Git 規範、環境準備、資料變更與 Android 打包驗證清單 |
 | [docs/TESTING_AND_RELEASE.md](docs/TESTING_AND_RELEASE.md) | 無頭 CI、6 套測試（1,955 項檢查）、`ObjectDB` 洩漏排查、Android 紅線與 Google Play 上架清單 |
+| [docs/PLAYTEST_CHECKLIST.md](docs/PLAYTEST_CHECKLIST.md) | Android 實機試玩驗收手冊（`v1.16.0-test` 15 分鐘實測步驟與回饋範本） |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 里程碑規劃（MVP → V1 → V2+）、任務追蹤與待決定事項彙整 |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | `v0.1.0`（Milestone 0）～`v1.16.0` 完整版本演進與提交紀錄 |
 | [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) | 待討論／保留設計議題集中追蹤（`T1～T5` 門檻與天賦／技能試玩平衡微調等） |

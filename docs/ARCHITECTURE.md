@@ -20,101 +20,130 @@
 
 ---
 
-## 2. 預定專案目錄結構（Milestone 0 建立）
+## 2. 專案目錄結構（現況 `v1.16.0`）
 
 ```text
 townmakerAndroid/
 ├── AGENTS.md                  # AI 協作與語言規則
 ├── README.md                  # 專案導覽
-├── docs/                      # 設計、架構、美術與流程文件
-├── project.godot              # Godot 4 專案檔（Milestone 0 建立）
-├── export_presets.cfg         # Android 匯出設定（不含金鑰密碼）
-├── assets/                    # 外部 Google Gemini 產出的正式美術與音效
+├── docs/                      # 設計、數值、架構、美術、試玩與驗證文件
+├── project.godot              # Godot 4.8-stable 專案檔（1920×1080 Landscape / mobile）
+├── export_presets.cfg         # 本機 Android 匯出設定（嚴禁提交至 Git）
+├── assets/                    # 外部 Google Gemini 正式去背美術與字型
 │   ├── tiles/                 # 等角地面／牆壁磚塊
 │   ├── homeland/              # 家園建築與環境設施（3+4 溫和賽璐璐奇幻風）
 │   ├── tower/                 # 魔塔／秘境物件、門、寶箱、樓梯（沉穩奇幻風）
-│   ├── characters/            # 主角與怪物立繪／地圖精靈
-│   ├── icons/                 # 技能、道具、材料、屬性、UI 圖示
-│   ├── fonts/                 # 繁體中文字型（NotoSansTC-Regular.otf + OFL 授權）
-│   └── audio/                 # BGM 與 SFX
-├── data/                      # 資料驅動設定檔（JSON）
+│   ├── characters/            # 主角與 16 種怪物／頭目立繪
+│   ├── icons/                 # 技能、道具、裝備、材料與 UI 圖示
+│   └── fonts/                 # 繁體中文字型（NotoSansTC-Regular.otf + OFL 授權）
+├── data/                      # 資料驅動設定檔（共 41 份 JSON，皆含 schema_version）
 │   ├── elements.json          # 屬性列表與克制倍率表
-│   ├── statuses.json          # 異常狀態定義
-│   ├── combat_balance.json    # 傷害公式常數、抗性上限等
-│   ├── skills.json            # 技能資料
-│   ├── enemies.json           # 怪物資料與基礎掉落
-│   ├── items.json             # 材料、藥水、裝備基底與消耗品
-│   ├── affixes.json           # D2 式隨機詞綴池與稀有度權重
-│   ├── buildings.json         # 家園建築與環境設施屬性權重
-│   ├── talent_tree.json       # 類 PoE 天賦樹節點與連線圖
-│   ├── realm_rules.json       # 隨機秘境生成規則與逆向掉落參數
-│   └── tower_floors/          # 固定主塔手工樓層 JSON（floor_001.json ...）
+│   ├── statuses.json          # 異常狀態定義與潮濕→冰凍升級
+│   ├── combat_balance.json    # 傷害公式、升級、技能強化、頭目二階、惡夢主塔與怪物縮放
+│   ├── skills.json            # 14 招主動技能（5 基礎＋9 裝備專屬）
+│   ├── enemies.json           # 16 種怪物資料、頭目二階與基礎掉落
+│   ├── items.json             # 材料、藥水、16 種裝備基底與消耗品
+│   ├── affixes.json           # 5 稀有度（含翠綠套裝）、T1～T5 詞綴階級、24 詞綴、8 套裝範本、10 傳說
+│   ├── sets.json              # 7 套雙件裝備共鳴
+│   ├── runes.json             # 符文定義與鑲嵌加成
+│   ├── relics.json            # 主塔 Boss 全局遺物
+│   ├── craft_cards.json       # 3 種裝備調整功能卡與掉落率
+│   ├── recipes.json           # 鐵匠鋪／煉金屋／商店配方、分解與淬鍊規則
+│   ├── buildings.json         # 14 種家園功能建築、環境設施與繁榮裝飾
+│   ├── residents.json         # 8 位家園居民職能與招募條件
+│   ├── expeditions.json       # 3 條居民委託派遣任務
+│   ├── gacha.json             # 幸運拉霸攤機率表與雙保底規則
+│   ├── cosmetics.json         # 免費星鑽與純視覺外觀工坊
+│   ├── achievements.json      # 4 大分類 16 項里程碑成就
+│   ├── talent_tree.json       # 53 節點四象限跨界交聯天賦星盤（9 核心）
+│   ├── realm_rules.json       # 隨機秘境生成、5 地貌、5 環境詞綴、8 地圖裝置詞條、逆向掉落、遠程反風箏
+│   ├── realm_events.json      # 8 種秘境程序奇遇事件房
+│   └── tower_floors/          # 固定主塔 20 層手工樓層（floor_001.json ～ floor_020.json）
 ├── scenes/                    # Godot 場景檔（.tscn）
-│   ├── main/                  # App 啟動與 SceneRouter
-│   ├── homeland/              # 家園 2.5D 等角地圖與建造模式
-│   ├── tower/                 # 固定主塔探索場景
-│   ├── realm/                 # 隨機秘境探索場景
-│   ├── combat/                # 固定主塔專用：獨立回合制戰鬥畫面
-│   └── ui/                    # HUD、背包、鐵匠鋪、煉金屋、商店、天賦樹面板
+│   ├── main/                  # App 啟動與主入口（main_entry.tscn）
+│   ├── homeland/              # 家園場景（homeland.tscn）
+│   ├── tower/                 # 固定主塔場景（tower.tscn）
+│   ├── realm/                 # 隨機秘境場景（realm.tscn）
+│   └── combat/                # 固定主塔專用：獨立回合制戰鬥場景（combat_screen.tscn）
 ├── scripts/
-│   ├── autoload/              # GameState, DataDB, SaveManager, SceneRouter
-│   ├── core/                  # 純邏輯規則引擎（不依賴畫面）
-│   │   ├── combat_engine.gd
-│   │   ├── status_system.gd
-│   │   ├── drop_resolver.gd   # 含「逆向掉落」規則
-│   │   ├── environment_calc.gd# 家園環境權重計算
-│   │   ├── loot_generator.gd  # 隨機詞綴裝備生成
-│   │   ├── talent_calc.gd     # 天賦樹效果匯總
-│   │   └── realm_generator.gd # 隨機秘境地圖生成
-│   ├── world/                 # Isometric 地圖渲染（iso_grid.gd、homeland/tower/realm_canvas.gd）與尋路
-│   └── ui/                    # UI 面板控制器（含獨立戰鬥 combat_screen.gd）
-└── tests/                     # 核心邏輯單元測試（例如 GUT 或純 GDScript test runner）
+│   ├── autoload/              # GameState, DataDB, SaveManager, SceneRouter, AudioManager
+│   ├── core/                  # 13 個純無頭邏輯引擎（不依賴畫面節點）
+│   │   ├── combat_engine.gd   # 戰鬥公式、連擊、二階、意圖預告、單怪／整層掃蕩
+│   │   ├── status_system.gd   # 異常狀態疊層、DOT 與冰凍升級
+│   │   ├── enemy_scaler.gd    # 主塔／秘境共用層數成長、百分比詞綴與惡夢縮放
+│   │   ├── drop_resolver.gd   # 單屬／雙屬嚴格排除逆向掉落
+│   │   ├── environment_calc.gd# 家園環境權重計算與怪物強化轉換
+│   │   ├── loot_generator.gd  # D2 隨機裝、T1～T5、翠綠套裝、淬鍊升等與裝備評分
+│   │   ├── element_infusion.gd# 0～4 種元素碎片風險注入鍛造
+│   │   ├── craft_card_system.gd # 鎖定／神聖／昇華三類功能卡演算
+│   │   ├── talent_calc.gd     # 53 節點星盤 BFS 連通退點、最短路徑與核心效果匯總
+│   │   ├── realm_generator.gd # 秘境連通地貌、菁英／雙屬小黃王與事件房程序生成
+│   │   ├── realm_map_device.gd# 地圖裝置詞條疊加與成本計算
+│   │   ├── slot_machine.gd    # 幸運拉霸機率與 5/15 抽雙保底
+│   │   └── achievement_system.gd # 16 項里程碑成就進度評估與領獎驗證
+│   ├── world/                 # 2.5D 等角核心與自繪畫布（iso_grid.gd、homeland/tower/realm/talent_tree_canvas.gd、sprite_library.gd、cosmetic_vfx.gd）
+│   ├── ui/                    # 場景控制器與共用元件（combat_screen.gd、homeland_modals.gd、equipment_grid_ui.gd、touch_scroll_container.gd、iso_dpad.gd、combat_vfx.gd、ui_theme_helper.gd）
+│   └── tools/                 # Android 打包與資產處理輔助腳本
+└── tests/                     # 6 套純 GDScript 無頭自動化測試（1,955 項檢查）
 ```
 
 ---
 
 ## 3. 2.5D 等角視角（Isometric）實作重點
 
-- **地塊引擎**：使用 Godot 4 原生 **`TileMapLayer`**，將 `TileSet` 設為 **`TILE_SHAPE_ISOMETRIC`**（2:1 菱形比例，例如邏輯格尺寸 `128×64` 或 `256×128`）。
-- **深度遮擋排序**：建築、環境水晶、樹木、主角、怪物統一放在同一個開啟 **`y_sort_enabled = true`** 的父節點下，並將每個物件圖片的視覺錨點對齊**底座中心底部**（Footprint Bottom-Center），避免穿模或浮空。
-- **觸控操作（Android 橫式）**：
-  - 單指點擊地板／相鄰怪物：移動一格（或 A* 尋路前往）或發起攻擊／互動。
-  - 單指拖曳／雙指縮放：檢視家園全貌或探索較大地圖（`Camera2D` 邊界夾取）。
-  - 長按（或點擊資訊圖示）：顯示怪物詳細數值、抗性與**預期掉落屬性**。
+- **自繪 2:1 等角引擎（`IsoGrid` + `*Canvas`）**：為確保家園 `0° / 90° / 180° / 270°` 四向旋轉、建築鏡像翻轉（`flip_h`）、透視（X-Ray）半透明建造、程序地貌與手機效能可控，三大探索畫面皆採統一無頭幾何核心 [iso_grid.gd](../scripts/world/iso_grid.gd) 搭配專屬自繪畫布（`HomelandCanvas`、`TowerCanvas`、`RealmCanvas`）：
+  - 深度排序採旋轉後等角深度（`rot_x + rot_y`）搭配 `SpriteLibrary.draw_bottom_aligned()` 底座中心對齊，避免穿模或浮空。
+  - 手機效能最佳化：採視口裁切、地板靜態多邊形快取、關閉高開銷抗鋸齒折線與待機降頻重繪。
+- **行動端觸控操作（Android 橫式）**：
+  - 全介面捲動區統一使用 [touch_scroll_container.gd](../scripts/ui/touch_scroll_container.gd)，支援單指直滑與慣性捲動，並具備 `handles_own_drag` 防與星盤／地圖畫布搶手勢保護。
+  - 主塔與秘境配置左下角 2.5D 等角虛擬方向鍵 [iso_dpad.gd](../scripts/ui/iso_dpad.gd)、點擊地板波紋尋路、雙指捏合縮放與單指拖曳平移。
+  - 點擊遠處怪物可開啟情資彈窗（主塔附單怪掃蕩評估；秘境明示強化屬性與逆向排除碎片）。
 
 ---
 
 ## 4. 狀態快照與存檔設計
 
-- **存檔位置**：Godot `user://save_slot_0.json`（純單機離線本地存檔，Android 會自動存入 App 私有儲存區）。
-- **存檔結構概要**：
+- **存檔位置**：Godot `user://save_slot_0.json`（純單機離線本地存檔，另維護 `.bak` 滾動備份）。
+- **核心存檔結構概要（`v1.16.0`）**：
   ```json
   {
     "schema_version": 1,
     "active_scene": "homeland | tower | realm",
+    "is_in_combat": false,
     "player": {
-      "level": 1,
-      "exp": 0,
-      "hp": 100,
-      "mp": 50,
-      "stats": {},
-      "equipment": {},
-      "inventory": {},
-      "materials": {},
-      "unlocked_skills": [],
-      "allocated_talents": []
+      "level": 1, "exp": 0, "hp": 120, "max_hp": 120, "mp": 50, "max_mp": 50,
+      "attributes": { "str": 10, "agi": 10, "int": 10, "vit": 10 },
+      "unspent_stat_points": 0,
+      "equipment": { "weapon": {}, "armor": {}, "accessory_1": null, "accessory_2": null },
+      "inventory_equipment": [],
+      "materials": {}, "consumables": {}, "keys": {},
+      "unlocked_skills": [], "skill_levels": {},
+      "allocated_talents": [], "build_presets": [],
+      "runes": {}, "craft_cards": {}, "relics": [], "residents": [],
+      "gacha": {}, "gems": 0, "cosmetics": {},
+      "settings": { "combat_speed": 1 },
+      "stats_log": { "total_kills": 0, "realm_events_resolved": 0, "forge_actions": 0, "quick_sweeps": 0 },
+      "claimed_achievements": [],
+      "bestiary_kills": {},
+      "best_realm_floor": 0
     },
     "homeland": {
-      "grid_size": [20, 20],
+      "grid_size": [16, 16],
       "placed_objects": [],
-      "computed_env_weights": {}
+      "roads": [],
+      "computed_env_weights": {},
+      "env_presets": [],
+      "expedition": {}
     },
     "tower": {
+      "difficulty": "normal | nightmare",
+      "nightmare_unlocked": false,
       "current_floor": 1,
-      "theme_start_floor": 1,
-      "player_cell": [0, 0],
+      "player_cell": [1, 7],
       "unlocked_max_floor": 1,
-      "floor_deltas": {}
+      "floor_deltas": {},
+      "nightmare_unlocked_max_floor": 1,
+      "nightmare_floor_deltas": {}
     },
     "realm": {
       "active": false,
@@ -123,21 +152,21 @@ townmakerAndroid/
       "floor_index": 1,
       "player_cell": [0, 0],
       "floor_state": {},
-      "pending_loot": {
-        "materials": {},
-        "equipment": []
-      }
+      "map_device_mods": [],
+      "map_device_effects": {},
+      "run_buffs": {},
+      "pending_loot": { "materials": {}, "equipment": [], "cards": {} }
     }
   }
   ```
-- **版本遷移**：每次存檔結構異動時遞增 `schema_version`，由 `SaveManager` 負責升級舊存檔，避免開發期間改欄位就壞檔。
-- **安全寫入**：採「先寫暫存檔 `.tmp` → 驗證成功再覆蓋原檔」策略，防止 Android 背景強制關閉時損毀存檔。
+- **向下相容與舊存檔遷移**：`GameState.from_save_dict()` 對所有後續版本新增欄位皆提供預設值自動補齊（含 `attributes`、`craft_cards`、`build_presets`、`settings`、`stats_log`、`claimed_achievements`、`bestiary_kills`、`nightmare_*`、`placed_objects[].flip_h` 等），確保舊版存檔無痛升級。
+- **安全寫入與自動復原**：採「先寫 `.tmp` → 驗證成功後備份舊檔至 `.bak` 再取代主檔」策略；讀取時若主檔損毀將自動退回 `.bak` 還原。
 
 ---
 
 ## 5. Android 適配與效能考量
 
-- **安全區（Safe Area）**：頂部與左右 UI 需避開瀏海／挖孔鏡頭與系統手勢條（讀取 `DisplayServer.get_display_safe_area()`）。
-- **觸控按鈕尺寸**：Android 手指操作按鈕建議最小 `48dp` 以上（換算畫素避免誤觸）。
-- **紋理記憶體**：2.5D 圖檔匯入時啟用適當的壓縮設定（行動端支援 ETC2/ASTC），避免單張圖過大塞爆記憶體。
-- **自動存檔時機**：切換場景（塔⇄家園）、完成建築擺放、戰鬥結束，以及收到 Android `NOTIFICATION_APPLICATION_PAUSED`（切回桌面）時自動存檔。
+- **安全區（Safe Area）**：透過 [ui_theme_helper.gd](../scripts/ui/ui_theme_helper.gd) 的 `apply_safe_margins()` 自動讀取 `DisplayServer.get_display_safe_area()`，避開瀏海／挖孔鏡頭與系統手勢條。
+- **音訊相容性紅線**：[audio_manager.gd](../scripts/autoload/audio_manager.gd) 全面採用程序合成 WAV ＋ `LOOP_DISABLED` ＋ `finished` 訊號主執行緒循環與靜音尾段，避開 Godot `4.8.stable` 在 Android 16 OpenSL 下 `LOOP_FORWARD` 閃退問題（上游 Issue `#126555`）。
+- **觸控按鈕尺寸**：主要互動按鈕與道具方格維持大面積點擊區，避免橫式手機誤觸。
+- **自動存檔時機**：切換場景（塔⇄家園）、完成建築擺放／翻轉、裝備異動、戰鬥／掃蕩結算，以及收到 Android `NOTIFICATION_APPLICATION_PAUSED`（切回桌面）時自動存檔。
