@@ -74,7 +74,7 @@ townmakerAndroid/
 │   │   ├── enemy_scaler.gd    # 主塔／秘境共用層數成長、百分比詞綴與惡夢縮放
 │   │   ├── drop_resolver.gd   # 單屬／雙屬嚴格排除逆向掉落
 │   │   ├── environment_calc.gd# 家園環境權重計算與怪物強化轉換
-│   │   ├── loot_generator.gd  # D2 隨機裝、T1～T5、翠綠套裝、淬鍊升等、裝評與品質評等（S+～C）
+│   │   ├── loot_generator.gd  # D2 隨機裝、T1～T5、翠綠套裝、淬鍊升等、裝評、比對、排序與品質評等（S+～C）
 │   │   ├── element_infusion.gd# 0～4 種元素碎片風險注入鍛造
 │   │   ├── craft_card_system.gd # 鎖定／神聖／昇華三類功能卡演算
 │   │   ├── talent_calc.gd     # 53 節點三階星盤（小／中／大天賦）、BFS 退點、最短路徑與核心效果匯總
@@ -84,9 +84,9 @@ townmakerAndroid/
 │   │   ├── achievement_system.gd # 16 項里程碑成就進度評估與領獎驗證
 │   │   └── tutorial_guide.gd  # 8 步驟漸進式新手引導進度判斷、自動溯及與發獎
 │   ├── world/                 # 2.5D 等角核心與自繪畫布（iso_grid.gd、homeland/tower/realm/talent_tree_canvas.gd、sprite_library.gd、cosmetic_vfx.gd）
-│   ├── ui/                    # 主標題（main_entry.gd）、場景控制器與共用元件（combat_screen.gd、homeland_modals.gd、equipment_grid_ui.gd、tactical_guide_modal.gd、touch_scroll_container.gd、iso_dpad.gd、combat_vfx.gd、ui_theme_helper.gd）
+│   ├── ui/                    # 主標題（main_entry.gd）、場景控制器與共用元件（combat_screen.gd、homeland_modals.gd、equipment_grid_ui.gd、tactical_guide_modal.gd、tower_clear_modal.gd、loot_drop_banner.gd、touch_scroll_container.gd、iso_dpad.gd、combat_vfx.gd、ui_theme_helper.gd）
 │   └── tools/                 # Android 打包與資產處理輔助腳本
-└── tests/                     # 6 套純 GDScript 無頭自動化測試（2,036 項檢查）
+└── tests/                     # 6 套純 GDScript 無頭自動化測試（2,078 項檢查）
 ```
 
 ---

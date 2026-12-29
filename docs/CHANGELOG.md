@@ -4,6 +4,21 @@
 
 ---
 
+## v1.19.0（2026-12-29）
+
+- **固定主塔／惡夢主塔 20F 通關榮耀慶祝總覽彈窗（`TowerClearModal`）**（[tower_clear_modal.gd](../scripts/ui/tower_clear_modal.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[scene_router.gd](../scripts/autoload/scene_router.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)）：
+  - `GameState.settle_tower_enemy_victory()` 新增回傳 `cleared_tower_20f` 與 `first_tower_20f_clear` 旗標，並新增 `build_tower_clear_summary()` 彙整通關勇者等級、屬性、啟動大天賦、套裝共鳴、累計擊殺／掃蕩次數、遺物／居民／圖鑑進度與星鑽。
+  - 擊敗 20F 終極頭目「穹岩古王」返回主塔後自動彈出 **`TowerClearModal`**：普通首通完整突顯解鎖 **① 無盡隨機秘境（每 5 層檢查點＋逆向環境掉寶）** 與 **② 惡夢主塔 NG+（高裝等＋星鑽／功能卡加碼）**，提供 **`🏡 返回家園開啟秘境`**、**`🔥 立即挑戰惡夢主塔`** 與 `留在 20F` 快捷操作；惡夢 20F 通關則切換為赤紅制霸風格與終局精通指引。
+- **非阻塞掉寶即時比對浮卡（`LootDropBanner`）與戰鬥結算裝備評比**（[loot_drop_banner.gd](../scripts/ui/loot_drop_banner.gd)、[loot_generator.gd](../scripts/core/loot_generator.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)）：
+  - 無頭核心新增 `LootGenerator.compare_equipment_against_equipped()` 與 `GameState.compare_equipment_to_worn()`：自動比對現穿裝備（飾品優先對比空槽或裝評較低槽位），計算 `score_delta`、`is_upgrade`、`can_equip_now`（等級鎖定提醒）、`S+～C` 品質評等與最高詞綴階級。
+  - 新增共用無洩漏右下角浮卡 `LootDropBanner`（7.5 秒自動收合、不遮擋左下 `IsoDPad`、支援 Android 返回鍵）：主塔單怪／整層清掃掉落惡夢裝備時支援 **`⚡ 立即穿戴`**；秘境擊殺掉落與奇遇事件獲得裝備（`resolve_realm_event_choice()` 新增回傳 `dropped_equipment`）則顯示待結算比對與 **`查看儲物`** 入口（嚴守探索中禁換裝規則）。
+  - 主塔獨立戰鬥勝利結算頁（`CombatResultOverlay`）同步顯示惡夢掉落裝備的戰力升降與屬性差值摘要。
+- **鐵匠鋪背包智慧排序、方格 `▲` 升級角標與批次分解精準預覽**（[loot_generator.gd](../scripts/core/loot_generator.gd)、[equipment_grid_ui.gd](../scripts/ui/equipment_grid_ui.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 新增 `LootGenerator.sort_equipment_indices()` 支援 **5 種排序模式循環切換（預設／裝評↓／品質↓／裝等↓／稀有↓）**，不異動原背包陣列且保留正確原始索引供選取、穿戴、鎖定與分解。
+  - `EquipmentGridUI.make_item_grid_tile()` 新增薄荷綠 **`▲Lv.X`** 升級角標（僅於可穿戴且裝評優於現裝之背包格顯示，不與 `★T1`／`◆T2`／`⭐鎖` 角標衝突）。
+  - 新增 `GameState.preview_salvage_batch()`：於鐵匠鋪「分解普通／分解藍白」二次確認前精準顯示預計回收件數、金幣、石材、隨機靈碎數，以及已受保護的 `⭐收藏鎖定` 與高階裝備數量。
+- 驗證：42 份 JSON、無頭匯入（含 `tower_clear_modal.gd.uid`、`loot_drop_banner.gd.uid`）、全 6 套測試共 **`2,078`** 項檢查通過（`test_polish_v1.gd` **`1,335`** 項）；`V1190_SMOKE_OK` 全 5 場景＋新元件 `--verbose` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.18.0（2026-12-29）
 
 - **完整遊戲主標題畫面、3 槽位多存檔與全域系統設定**（[main_entry.gd](../scripts/ui/main_entry.gd)、[save_manager.gd](../scripts/autoload/save_manager.gd)、[scene_router.gd](../scripts/autoload/scene_router.gd)、[audio_manager.gd](../scripts/autoload/audio_manager.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：

@@ -14,6 +14,7 @@ const SCENE_PATHS := {
 var is_on_title_screen: bool = true
 var last_realm_summary: Dictionary = {}
 var last_tower_notice: String = ""
+var pending_tower_clear_summary: Dictionary = {}
 
 
 func go_to_title(save_before: bool = true) -> bool:
@@ -35,6 +36,7 @@ func start_new_game_in_slot(slot_idx: int) -> bool:
 	GameState.set_combat_speed(AudioManager.get_default_combat_speed())
 	last_realm_summary = {}
 	last_tower_notice = ""
+	pending_tower_clear_summary = {}
 	is_on_title_screen = false
 	return _change_scene_immediate("homeland")
 
@@ -46,6 +48,7 @@ func load_game_from_slot(slot_idx: int) -> bool:
 		return false
 	last_realm_summary = {}
 	last_tower_notice = ""
+	pending_tower_clear_summary = {}
 	var target: String = GameState.active_scene
 	if not SCENE_PATHS.has(target) or target == "combat" or target == "title":
 		target = "homeland"

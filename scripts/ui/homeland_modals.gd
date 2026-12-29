@@ -15,7 +15,7 @@ const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
 
-const APP_VERSION_TEXT := "v1.18.0-test"
+const APP_VERSION_TEXT := "v1.19.0-test"
 
 signal message_emitted(text: String)
 
@@ -31,6 +31,7 @@ var forge_selected_source: String = "equipped" # "equipped", "inventory"
 var forge_selected_inv_index: int = -1
 var forge_locked_affix_indices: Array[int] = []
 var forge_bag_filter: String = "all" # "all", "weapon", "armor", "accessory"
+var forge_bag_sort: String = "default" # "default", "power_desc", "quality_desc", "ilvl_desc", "rarity_desc"
 var forge_confirm_salvage_mode: String = "" # "", "common", "magic"
 var forge_infusion_elements: Array[String] = []
 var selected_skill_slot: int = 0
@@ -505,14 +506,37 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 		)
 		ctrl_row.add_child(f_btn)
 
-	var common_cnt: int = GameState.count_salvageable_by_max_rarity("common")
-	var magic_cnt: int = GameState.count_salvageable_by_max_rarity("magic")
+	var sort_labels := {
+		"default": "排序：預設",
+		"power_desc": "排序：裝評↓",
+		"quality_desc": "排序：品質↓",
+		"ilvl_desc": "排序：裝等↓",
+		"rarity_desc": "排序：稀有↓"
+	}
+	var sort_order: Array[String] = ["default", "power_desc", "quality_desc", "ilvl_desc", "rarity_desc"]
+	var sort_btn := Button.new()
+	sort_btn.text = str(sort_labels.get(forge_bag_sort, "排序：預設"))
+	sort_btn.custom_minimum_size = Vector2(124, 38)
+	sort_btn.modulate = Color(0.76, 0.92, 1.0) if forge_bag_sort != "default" else Color(1, 1, 1)
+	sort_btn.pressed.connect(func() -> void:
+		var cur_i: int = sort_order.find(forge_bag_sort)
+		forge_bag_sort = sort_order[(cur_i + 1) % sort_order.size()]
+		forge_confirm_salvage_mode = ""
+		AudioManager.play("tap")
+		_rebuild_content()
+	)
+	ctrl_row.add_child(sort_btn)
+
+	var common_prev: Dictionary = GameState.preview_salvage_batch("common")
+	var magic_prev: Dictionary = GameState.preview_salvage_batch("magic")
+	var common_cnt: int = int(common_prev.get("count", 0))
+	var magic_cnt: int = int(magic_prev.get("count", 0))
 
 	var sv_common_btn := Button.new()
-	sv_common_btn.custom_minimum_size = Vector2(126, 38)
+	sv_common_btn.custom_minimum_size = Vector2(138, 38)
 	sv_common_btn.disabled = common_cnt == 0
 	if forge_confirm_salvage_mode == "common" and common_cnt > 0:
-		sv_common_btn.text = "確認分解 %d件" % common_cnt
+		sv_common_btn.text = "確認分解 %d件(+%dG/%d石)" % [common_cnt, int(common_prev["gold"]), int(common_prev["stone_chunk"])]
 		sv_common_btn.modulate = Color(1.0, 0.52, 0.44)
 	else:
 		sv_common_btn.text = "分解普通(%d)" % common_cnt
@@ -520,7 +544,9 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 		if forge_confirm_salvage_mode != "common":
 			forge_confirm_salvage_mode = "common"
 			AudioManager.play("error")
-			feedback_label.text = "再次點擊「確認分解 %d件」即可一鍵分解全部普通白裝（穿戴中、⭐收藏鎖定與藍／黃／綠／橘裝皆會保留）。" % common_cnt
+			var sh_note: String = ("、隨機靈碎×%d" % int(common_prev["random_shards"])) if int(common_prev["random_shards"]) > 0 else ""
+			var fav_note: String = ("（已保護 %d 件⭐鎖定裝）" % int(common_prev["skipped_favorites"])) if int(common_prev["skipped_favorites"]) > 0 else ""
+			feedback_label.text = "再次點擊即可分解 %d 件普通白裝，預計獲得：金幣 +%d、石材 +%d%s%s。" % [common_cnt, int(common_prev["gold"]), int(common_prev["stone_chunk"]), sh_note, fav_note]
 			_rebuild_content()
 			return
 		var sres: Dictionary = GameState.salvage_inventory_by_max_rarity("common", rng)
@@ -537,10 +563,10 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 	ctrl_row.add_child(sv_common_btn)
 
 	var sv_magic_btn := Button.new()
-	sv_magic_btn.custom_minimum_size = Vector2(126, 38)
+	sv_magic_btn.custom_minimum_size = Vector2(138, 38)
 	sv_magic_btn.disabled = magic_cnt == 0
 	if forge_confirm_salvage_mode == "magic" and magic_cnt > 0:
-		sv_magic_btn.text = "確認分解 %d件" % magic_cnt
+		sv_magic_btn.text = "確認分解 %d件(+%dG/%d石)" % [magic_cnt, int(magic_prev["gold"]), int(magic_prev["stone_chunk"])]
 		sv_magic_btn.modulate = Color(1.0, 0.52, 0.44)
 	else:
 		sv_magic_btn.text = "分解藍白(%d)" % magic_cnt
@@ -548,7 +574,9 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 		if forge_confirm_salvage_mode != "magic":
 			forge_confirm_salvage_mode = "magic"
 			AudioManager.play("error")
-			feedback_label.text = "再次點擊「確認分解 %d件」即可分解全部普通＋魔法裝備（保留⭐收藏鎖定、稀有黃裝、套裝綠裝與傳說橘裝）。" % magic_cnt
+			var sh_note2: String = ("、隨機靈碎×%d" % int(magic_prev["random_shards"])) if int(magic_prev["random_shards"]) > 0 else ""
+			var fav_note2: String = ("（已保護 %d 件⭐鎖定與 %d 件高階裝）" % [int(magic_prev["skipped_favorites"]), int(magic_prev["skipped_protected"])]) if (int(magic_prev["skipped_favorites"]) > 0 or int(magic_prev["skipped_protected"]) > 0) else ""
+			feedback_label.text = "再次點擊即可分解 %d 件藍白裝，預計獲得：金幣 +%d、石材 +%d%s%s。" % [magic_cnt, int(magic_prev["gold"]), int(magic_prev["stone_chunk"]), sh_note2, fav_note2]
 			_rebuild_content()
 			return
 		var sres: Dictionary = GameState.salvage_inventory_by_max_rarity("magic", rng)
@@ -597,15 +625,14 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 	)
 	ctrl_row.add_child(auto_eq_btn)
 
-	# 過濾後的背包索引列表
+	# 排序後再過濾的原始背包索引列表（保持選取／穿戴／鎖定／分解索引精確一致）
+	var sorted_indices: Array[int] = LootGeneratorRef.sort_equipment_indices(inv, DataDB.items_by_id, forge_bag_sort)
 	var filtered_indices: Array[int] = []
-	for i in range(inv.size()):
-		if typeof(inv[i]) != TYPE_DICTIONARY:
-			continue
-		var eq: Dictionary = inv[i]
+	for s_idx: int in sorted_indices:
+		var eq: Dictionary = inv[s_idx]
 		var eq_slot: String = str(eq.get("slot", DataDB.get_item(str(eq.get("item_id", ""))).get("slot", "weapon")))
 		if forge_bag_filter == "all" or eq_slot == forge_bag_filter:
-			filtered_indices.append(i)
+			filtered_indices.append(s_idx)
 
 	var grid := GridContainer.new()
 	grid.columns = 5
@@ -617,7 +644,9 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 		var pick_idx: int = inv_idx
 		var eq: Dictionary = inv[pick_idx]
 		var is_sel_bag: bool = (forge_selected_source == "inventory" and forge_selected_inv_index == pick_idx)
-		var tile: Button = _make_item_grid_tile(eq, "", is_sel_bag, false, Vector2(106, 106))
+		var cmp_eq: Dictionary = GameState.compare_equipment_to_worn(eq)
+		var is_upg_eq: bool = bool(cmp_eq.get("is_upgrade", false)) and bool(cmp_eq.get("can_equip_now", false))
+		var tile: Button = _make_item_grid_tile(eq, "", is_sel_bag, false, Vector2(106, 106), is_upg_eq)
 		tile.pressed.connect(func() -> void:
 			forge_selected_source = "inventory"
 			forge_selected_inv_index = pick_idx
@@ -654,8 +683,8 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 	_build_forge_detail_panel(dbox, forge_cfg)
 
 
-func _make_item_grid_tile(eq_var: Variant, slot_label: String, is_selected: bool, is_equipped: bool, tile_size: Vector2) -> Button:
-	return EquipmentGridUIRef.make_item_grid_tile(eq_var, is_selected, slot_label, tile_size, is_equipped)
+func _make_item_grid_tile(eq_var: Variant, slot_label: String, is_selected: bool, is_equipped: bool, tile_size: Vector2, show_upgrade_arrow: bool = false) -> Button:
+	return EquipmentGridUIRef.make_item_grid_tile(eq_var, is_selected, slot_label, tile_size, is_equipped, "", Color(1.0, 0.90, 0.42), show_upgrade_arrow)
 
 
 func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> void:
