@@ -1704,6 +1704,120 @@ func _run_all() -> void:
 	game_state.from_save_dict(legacy16)
 	_assert_true(game_state.player.has("bestiary_kills") and typeof(game_state.player["bestiary_kills"]) == TYPE_DICTIONARY, "舊存檔遷移應自動補齊 bestiary_kills 字典")
 
+	# ── 30. v1.17.0 全套流派預設含裝備切換、裝備詞綴品質評等與秘境單局戰報／歷史戰績 ──
+	game_state.reset_new_game()
+	game_state.player["level"] = 10
+	var bow17: Dictionary = lg13.generate_equipment("hunter_longbow", 0.0, rng13, "rare", 5)
+	var mail17: Dictionary = lg13.generate_equipment("ward_mail", 0.0, rng13, "rare", 5)
+	var ham17: Dictionary = lg13.generate_equipment("bastion_hammer", 0.0, rng13, "rare", 5)
+	var robe17: Dictionary = lg13.generate_equipment("sylvan_robe", 0.0, rng13, "rare", 5)
+	game_state.player["equipment"]["weapon"] = bow17
+	game_state.player["equipment"]["armor"] = mail17
+	game_state.player["inventory_equipment"] = [ham17, robe17]
+	game_state.player["unlocked_skills"] = ["piercing_volley", "ember_slash", "frost_wave", "stone_guard"]
+	var total_eq17: int = 2 + (game_state.player["inventory_equipment"] as Array).size()
+	var save_p0: Dictionary = game_state.save_build_preset(0, "獵弓秘境")
+	_assert_true(bool(save_p0.get("ok", false)), "應可儲存含裝備之流派預設 0")
+	_assert_true(not str((save_p0["preset"] as Dictionary).get("gear_summary", "")).is_empty(), "流派預設應產生 gear_summary")
+
+	# 切換成戰鎚＋法袍並存為預設 1
+	_assert_true(game_state.equip_from_inventory(0), "應可穿戴堡壘戰鎚")
+	_assert_true(game_state.equip_from_inventory(0), "應可穿戴森語法袍")
+	game_state.player["unlocked_skills"] = ["aegis_bash", "ember_slash", "frost_wave", "stone_guard"]
+	var save_p1: Dictionary = game_state.save_build_preset(1, "戰鎚主塔")
+	_assert_true(bool(save_p1.get("ok", false)), "應可儲存含裝備之流派預設 1")
+
+	# 套用預設 0：應自動換回獵弓＋鎖甲、保留總件數、並自動恢復穿心連矢！
+	var app_p0: Dictionary = game_state.apply_build_preset(0)
+	_assert_true(bool(app_p0.get("ok", false)), "套用預設 0 應成功")
+	_assert_eq(int(app_p0.get("gear_swapped", 0)), 2, "套用預設 0 應替換武器與防具共 2 部位")
+	_assert_eq((app_p0.get("gear_missing", []) as Array).size(), 0, "所有裝備皆在背包時不應有缺件")
+	_assert_eq(str((game_state.player["equipment"]["weapon"] as Dictionary).get("item_id", "")), "hunter_longbow", "套用預設 0 後武器應切回獵影長弓")
+	_assert_eq(str((game_state.player["equipment"]["armor"] as Dictionary).get("item_id", "")), "ward_mail", "套用預設 0 後防具應切回守護鎖甲")
+	_assert_true((game_state.player["unlocked_skills"] as Array).has("piercing_volley"), "還原獵影長弓後應同步還原武器專屬技『穿心連矢』")
+	_assert_eq(2 + (game_state.player["inventory_equipment"] as Array).size(), total_eq17, "流派換裝前後裝備總件數必須完全守恆")
+
+	# 套用預設 1 → 切回戰鎚＋壁壘盾擊
+	var app_p1: Dictionary = game_state.apply_build_preset(1)
+	_assert_true(bool(app_p1.get("ok", false)) and str((game_state.player["equipment"]["weapon"] as Dictionary).get("item_id", "")) == "bastion_hammer", "套用預設 1 應切回堡壘戰鎚")
+	_assert_true((game_state.player["unlocked_skills"] as Array).has("aegis_bash"), "套用預設 1 應還原武器專屬技『壁壘盾擊』")
+
+	# 若背包中預設裝備被賣掉，套用預設應優雅通報缺件且保留現裝不裸奔
+	var inv_keep17: Array = []
+	for iv17: Variant in game_state.player["inventory_equipment"]:
+		if str((iv17 as Dictionary).get("item_id", "")) != "hunter_longbow":
+			inv_keep17.append(iv17)
+	game_state.player["inventory_equipment"] = inv_keep17
+	var app_miss: Dictionary = game_state.apply_build_preset(0)
+	_assert_true(bool(app_miss.get("ok", false)) and (app_miss.get("gear_missing", []) as Array).size() == 1, "缺件時套用流派仍應成功並回報 1 件缺失")
+	_assert_eq(str((game_state.player["equipment"]["weapon"] as Dictionary).get("item_id", "")), "bastion_hammer", "目標武器缺失時應保留原武器避免裸裝")
+
+	# 裝備詞綴 Roll 百分比與品質評等（S+ / C / MAX!）
+	_assert_true(absf(LootGenerator.compute_affix_roll_ratio({"value": 13, "tier_min": 13, "tier_max": 17}) - 0.0) < 0.001, "區間下限 Roll 比率應為 0.0")
+	_assert_true(absf(LootGenerator.compute_affix_roll_ratio({"value": 15, "tier_min": 13, "tier_max": 17}) - 0.5) < 0.001, "區間中點 Roll 比率應為 0.5")
+	_assert_true(absf(LootGenerator.compute_affix_roll_ratio({"value": 17, "tier_min": 13, "tier_max": 17}) - 1.0) < 0.001, "區間頂值 Roll 比率應為 1.0")
+	_assert_true(LootGenerator.compute_affix_roll_ratio({"value": 10}) < 0.0, "無區間詞綴應回傳 -1.0")
+	var rq_empty: Dictionary = LootGenerator.evaluate_equipment_roll_quality({"affixes": []})
+	_assert_true(not bool(rq_empty.get("has_quality", true)) and str(rq_empty.get("grade", "")) == "-", "無詞綴白裝評等應為 '-'")
+	var rq_god: Dictionary = LootGenerator.evaluate_equipment_roll_quality({
+		"affixes": [
+			{"id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 17, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 13, "tier_max": 17},
+			{"id": "hp_flat", "name_zh": "活力", "stat": "max_hp", "value": 42, "is_ratio": false, "tier": 1, "tier_label": "T1", "tier_min": 32, "tier_max": 42}
+		]
+	})
+	_assert_eq(str(rq_god.get("grade", "")), "S+", "雙頂值 T1 詞綴裝備評等應為 S+")
+	_assert_eq(int(rq_god.get("max_roll_count", 0)), 2, "雙頂值裝備應計為 2 條 MAX!")
+	_assert_true(str(rq_god.get("divine_hint", "")).contains("近頂值"), "近頂值裝備提示應標註近頂值")
+	var rq_low: Dictionary = LootGenerator.evaluate_equipment_roll_quality({
+		"affixes": [
+			{"id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 2, "is_ratio": false, "tier": 5, "tier_label": "T5", "tier_min": 2, "tier_max": 5},
+			{"id": "def_flat", "name_zh": "堅盾", "stat": "def", "value": 2, "is_ratio": false, "tier": 5, "tier_label": "T5", "tier_min": 2, "tier_max": 4}
+		]
+	})
+	_assert_eq(str(rq_low.get("grade", "")), "C", "雙底值 T5 詞綴裝備評等應為 C")
+	_assert_true(str(rq_low.get("divine_hint", "")).contains("適合神聖重骰"), "低區間均值裝備應提示適合神聖重骰")
+	var eq_ui17 := load("res://scripts/ui/equipment_grid_ui.gd") as GDScript
+	_assert_true(str(eq_ui17.format_affix_entry({"name_zh": "鋒利", "value": 17, "is_ratio": false, "tier_label": "T1", "tier_min": 13, "tier_max": 17}, true, true)).contains("｜MAX!"), "頂值詞綴開啟 show_roll_pct 應顯示 ｜MAX!")
+	_assert_true(not str(eq_ui17.format_affix_entry({"name_zh": "鋒利", "value": 17, "is_ratio": false, "tier_label": "T1", "tier_min": 13, "tier_max": 17}, true)).contains("｜MAX!"), "預設 show_roll_pct=false 應維持原格式向下相容")
+
+	# 秘境單局戰報統計、新紀錄判定、最近 5 場歷史戰績與舊存檔遷移
+	game_state.reset_new_game()
+	game_state.start_realm_run(17001, ["blood_bounty"])
+	game_state.record_realm_run_stat("kills", 5)
+	game_state.record_realm_run_stat("elites_slain", 2)
+	game_state.record_realm_run_stat("gold_bosses_slain", 1)
+	game_state.record_realm_run_stat("events_resolved", 2)
+	game_state.record_realm_run_stat("chests_opened", 3)
+	game_state.record_realm_run_stat("turns_taken", 24)
+	game_state.record_realm_run_stat("exp_earned", 180)
+	game_state.record_realm_run_stat("gems_earned", 15)
+	game_state.advance_realm_next_floor()
+	game_state.advance_realm_next_floor()
+	game_state.add_realm_pending_equipment(lg13.generate_equipment("flame_greatsword", 0.0, rng13, "set", 4))
+	var sum17: Dictionary = game_state.settle_realm_exit("clear")
+	_assert_true(bool(sum17.get("is_new_floor_record", false)), "首次通關 3F 應標記 is_new_floor_record=true")
+	var rs17: Dictionary = sum17.get("run_stats", {})
+	_assert_eq(int(rs17.get("max_floor_reached", 0)), 3, "戰報最深層數應為 3")
+	_assert_eq(int(rs17.get("kills", 0)), 5, "戰報擊殺數應為 5")
+	_assert_eq(int(rs17.get("gold_bosses_slain", 0)), 1, "戰報小黃王擊殺數應為 1")
+	_assert_eq((sum17.get("kept_equipment_preview", []) as Array).size(), 1, "戰報應包含帶回裝備預覽列表")
+	var rec17: Dictionary = game_state.player.get("realm_records", {})
+	_assert_eq(int(rec17.get("total_runs", 0)), 1, "歷史戰績總場次應為 1")
+	_assert_eq(int(rec17.get("clears", 0)), 1, "歷史通關次數應為 1")
+	_assert_eq(int(rec17.get("best_floor", 0)), 3, "歷史最高層應為 3")
+	_assert_eq(int(rec17.get("most_kills_in_run", 0)), 5, "單場最多擊殺應為 5")
+	for r_i in range(6):
+		game_state.start_realm_run(17010 + r_i)
+		game_state.settle_realm_exit("retreat" if (r_i % 2 == 0) else "death")
+	var rec17_after: Dictionary = game_state.player.get("realm_records", {})
+	_assert_eq(int(rec17_after.get("total_runs", 0)), 7, "連續 7 場後總場次應為 7")
+	_assert_eq((rec17_after.get("recent_runs", []) as Array).size(), 5, "歷史戰績列表應自動截斷保留最新 5 場")
+	var legacy17: Dictionary = game_state.to_save_dict()
+	(legacy17["player"] as Dictionary).erase("realm_records")
+	(legacy17["realm"] as Dictionary).erase("run_stats")
+	game_state.from_save_dict(legacy17)
+	_assert_true(game_state.player.has("realm_records") and game_state.realm.has("run_stats"), "舊存檔遷移應自動補齊 realm_records 與 realm.run_stats")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

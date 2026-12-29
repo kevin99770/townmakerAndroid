@@ -20,7 +20,7 @@
 
 ---
 
-## 2. 專案目錄結構（現況 `v1.16.0`）
+## 2. 專案目錄結構（現況 `v1.17.0`）
 
 ```text
 townmakerAndroid/
@@ -73,7 +73,7 @@ townmakerAndroid/
 │   │   ├── enemy_scaler.gd    # 主塔／秘境共用層數成長、百分比詞綴與惡夢縮放
 │   │   ├── drop_resolver.gd   # 單屬／雙屬嚴格排除逆向掉落
 │   │   ├── environment_calc.gd# 家園環境權重計算與怪物強化轉換
-│   │   ├── loot_generator.gd  # D2 隨機裝、T1～T5、翠綠套裝、淬鍊升等與裝備評分
+│   │   ├── loot_generator.gd  # D2 隨機裝、T1～T5、翠綠套裝、淬鍊升等、裝評與品質評等（S+～C）
 │   │   ├── element_infusion.gd# 0～4 種元素碎片風險注入鍛造
 │   │   ├── craft_card_system.gd # 鎖定／神聖／昇華三類功能卡演算
 │   │   ├── talent_calc.gd     # 53 節點星盤 BFS 連通退點、最短路徑與核心效果匯總
@@ -82,9 +82,9 @@ townmakerAndroid/
 │   │   ├── slot_machine.gd    # 幸運拉霸機率與 5/15 抽雙保底
 │   │   └── achievement_system.gd # 16 項里程碑成就進度評估與領獎驗證
 │   ├── world/                 # 2.5D 等角核心與自繪畫布（iso_grid.gd、homeland/tower/realm/talent_tree_canvas.gd、sprite_library.gd、cosmetic_vfx.gd）
-│   ├── ui/                    # 場景控制器與共用元件（combat_screen.gd、homeland_modals.gd、equipment_grid_ui.gd、touch_scroll_container.gd、iso_dpad.gd、combat_vfx.gd、ui_theme_helper.gd）
+│   ├── ui/                    # 場景控制器與共用元件（combat_screen.gd、homeland_modals.gd、equipment_grid_ui.gd、tactical_guide_modal.gd、touch_scroll_container.gd、iso_dpad.gd、combat_vfx.gd、ui_theme_helper.gd）
 │   └── tools/                 # Android 打包與資產處理輔助腳本
-└── tests/                     # 6 套純 GDScript 無頭自動化測試（1,955 項檢查）
+└── tests/                     # 6 套純 GDScript 無頭自動化測試（1,995 項檢查）
 ```
 
 ---
@@ -104,7 +104,7 @@ townmakerAndroid/
 ## 4. 狀態快照與存檔設計
 
 - **存檔位置**：Godot `user://save_slot_0.json`（純單機離線本地存檔，另維護 `.bak` 滾動備份）。
-- **核心存檔結構概要（`v1.16.0`）**：
+- **核心存檔結構概要（`v1.17.0`）**：
   ```json
   {
     "schema_version": 1,
@@ -125,6 +125,7 @@ townmakerAndroid/
       "stats_log": { "total_kills": 0, "realm_events_resolved": 0, "forge_actions": 0, "quick_sweeps": 0 },
       "claimed_achievements": [],
       "bestiary_kills": {},
+      "realm_records": { "total_runs": 0, "safe_clears": 0, "retreats": 0, "deaths": 0, "best_floor": 0, "recent_runs": [] },
       "best_realm_floor": 0
     },
     "homeland": {
@@ -155,11 +156,12 @@ townmakerAndroid/
       "map_device_mods": [],
       "map_device_effects": {},
       "run_buffs": {},
+      "run_stats": { "kills": 0, "elites_slain": 0, "gold_bosses_slain": 0, "events_resolved": 0, "chests_opened": 0, "gems_earned": 0, "exp_earned": 0, "turns_taken": 0 },
       "pending_loot": { "materials": {}, "equipment": [], "cards": {} }
     }
   }
   ```
-- **向下相容與舊存檔遷移**：`GameState.from_save_dict()` 對所有後續版本新增欄位皆提供預設值自動補齊（含 `attributes`、`craft_cards`、`build_presets`、`settings`、`stats_log`、`claimed_achievements`、`bestiary_kills`、`nightmare_*`、`placed_objects[].flip_h` 等），確保舊版存檔無痛升級。
+- **向下相容與舊存檔遷移**：`GameState.from_save_dict()` 對所有後續版本新增欄位皆提供預設值自動補齊（含 `attributes`、`craft_cards`、`build_presets`（無 `equipment_refs` 舊預設照常安全套用）、`settings`、`stats_log`、`claimed_achievements`、`bestiary_kills`、`realm_records`（自動承接原 `best_realm_floor`）、`realm.run_stats`、`nightmare_*`、`placed_objects[].flip_h` 等），確保舊版存檔無痛升級。
 - **安全寫入與自動復原**：採「先寫 `.tmp` → 驗證成功後備份舊檔至 `.bak` 再取代主檔」策略；讀取時若主檔損毀將自動退回 `.bak` 還原。
 
 ---

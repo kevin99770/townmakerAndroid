@@ -75,6 +75,7 @@
 - [x] ✅ 完成 v1.14.0 戰鬥倍速 `1×/2×`、固定主塔弱怪一鍵掃蕩、即時傷害預覽與秘境 3 新奇遇／2 新詞條：持久化 `combat_speed` 支援雙模式＋設定切換；無頭 `CombatEngine.simulate_quick_sweep()` 開放非頭目安全壓制（`>= 65% HP`）一鍵掃蕩並統一 `GameState.settle_tower_enemy_victory()`；`preview_action_damage()` 提供主塔按鈕即時預估傷害與護盾；`realm_events.json` 擴充至 8 種事件房、`realm_rules.json` 擴充至 8 種地圖裝置詞條（套裝獵手／秘寶卡匣；全 6 套無頭測試共 1,902 項檢查通過）
 - [x] ✅ 完成 v1.15.0 16 項里程碑成就系統與鐵匠鋪裝備淬鍊升等（`iLv +1`）：新增 `data/achievements.json` + `AchievementSystem`（4 大分類 16 項里程碑、家園 `🏆成就(N)` 紅點與一鍵全領星鑽／金幣／功能卡）；新增 `LootGenerator.upgrade_equipment_level()` 與 `GameState.upgrade_equipment_level()` 保留詞綴／符文／套裝並依勇者等級上限重算底材成長（全 41 份 JSON、6 套測試共 1,922 項檢查通過、`V1150_SMOKE_OK` 零洩漏）
 - [x] ✅ 完成 v1.16.0 主塔敵方意圖預告、本層弱怪批次掃蕩、裝備收藏鎖定／一鍵最強配裝與圖鑑狩獵統計：無頭 `CombatEngine.preview_enemy_intent()` 預告下回普攻／防禦／暴擊傷害、異常機率、致命警示與頭目二階血線；`simulate_floor_quick_sweep()` 開放主塔頂列 `⚡ 掃蕩弱怪(N)` 連續安全清剿本層弱怪；新增 `LootGenerator.compute_equipment_power_score()`、裝備 `⭐` 收藏鎖定（防誤賣／誤分解）與 `GameState.auto_equip_best_gear()` 一鍵配裝；圖鑑新增冒險生涯總覽與 `player.bestiary_kills` 怪物解鎖／`★精通` 統計（全 41 份 JSON、6 套測試共 1,955 項檢查通過、`V1160_SMOKE_OK` 零洩漏）
+- [x] ✅ 完成 v1.17.0 全套裝備流派預設、詞綴品質評等與 Roll% 檢視、秘境單局戰報／歷史戰績、雙模式戰術手冊與家園領地總覽：`save_build_preset`/`apply_build_preset` 支援同步換裝並還原武器專屬技（鐵匠鋪同步提供快切列）；`LootGenerator.evaluate_equipment_roll_quality()` 計算 `S+～C` 評等、神聖重骰提示與 `｜MAX!` 區間進度；秘境結算彈出 `RealmRunSummaryModal` 並持久記錄 `player.realm_records`（最佳紀錄＋最近 5 場）；新增共用 `TacticalGuideModal`（主塔戰鬥／秘境 `ℹ 戰術手冊`）與家園 `🏘領地` 一鍵直達總覽（全 41 份 JSON、6 套測試共 1,995 項檢查通過、`V1170_SMOKE_OK` 零洩漏）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

@@ -185,6 +185,15 @@
 - **16 項資料驅動里程碑成就系統（`data/achievements.json` + `AchievementSystem`）**：
   - 橫跨「主塔征途／秘境探索／家園建設／流派養成」4 大分類共 16 項目標，自動追蹤 `player.stats_log` 與即時進度，家園頂列顯示 **`🏆成就(N)`** 即時紅點，支援分類篩選與一鍵全領免費星鑽、金幣與裝備洗鍊功能卡。
 
+## 5.8 秘境單局戰報卡、歷史戰績榜與家園領地總覽（v1.17.0） **[已完成]**
+- **秘境單局統計追蹤（`realm.run_stats`）與結算戰報卡（`RealmRunSummaryModal`）**：
+  - 秘境探索過程中自動記錄本局 `kills`（總擊殺）、`elites_slain`（藍光菁英）、`gold_bosses_slain`（金色小黃王）、`events_resolved`（奇遇事件）、`chests_opened`（寶箱）、`gems_earned`（星鑽）、`exp_earned`（經驗）與 `turns_taken`（總行動回合）。
+  - 透過傳送門安全撤離、主動撤退或陣亡返回家園時，自動彈出結構化**單局結算戰報卡**：標示結算結果、**`★ 刷新紀錄!` 破紀錄徽章**、已啟用地圖裝置詞條、本局戰鬥統計、實際帶回裝備清單（含品質評等 `S+～C`）、帶回功能卡與材料摘要，以及**「前往鐵匠鋪整裝」**快捷按鈕（亦支援 Android 返回鍵關閉）。
+- **持久化個人最佳與最近 5 局歷史戰績（`player.realm_records`）**：
+  - 每次秘境結算自動更新 `total_runs`、`safe_clears`、`retreats`、`deaths`、`best_floor`、`best_run_kills`、`best_run_loot_count`、`total_elites_slain`、`total_gold_bosses_slain` 與 `recent_runs`（保留最新 `5` 局），可隨時於家園「圖鑑」分頁檢視。舊存檔自動遷移補齊，不遺失原有 `best_realm_floor`。
+- **家園「領地總覽」一鍵直達中心（頂列 `🏘領地`）**：
+  - 提供全村設施狀態一覽：即時呈現村莊繁榮度與四元素環境威脅權重、待領事項提醒（如已完工可一鍵領取的居民委託、未分配屬性／天賦點、可領取里程碑成就），以及 8 大核心設施（鐵匠鋪、煉金屋、商店、天賦石碑、居民／委託、拉霸攤、外觀工坊、圖鑑）1 鍵直達按鈕，不必在滿佈景觀的家園地圖中來回平移尋找建築。
+
 ---
 
 ## 6. 待決定事項（Open Questions）

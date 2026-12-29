@@ -51,8 +51,8 @@ func reset_new_game() -> void:
 			"speed": 10
 		},
 		"equipment": {
-			"weapon": {"item_id": "starter_sword", "name_zh": "鐵製短劍", "rarity": "common", "affixes": []},
-			"armor": {"item_id": "starter_armor", "name_zh": "旅人皮甲", "rarity": "common", "affixes": []},
+			"weapon": {"uid": "starter_weapon_0", "item_id": "starter_sword", "name_zh": "鐵製短劍", "rarity": "common", "affixes": []},
+			"armor": {"uid": "starter_armor_0", "item_id": "starter_armor", "name_zh": "旅人皮甲", "rarity": "common", "affixes": []},
 			"accessory_1": null,
 			"accessory_2": null
 		},
@@ -110,7 +110,17 @@ func reset_new_game() -> void:
 			"quick_sweeps": 0
 		},
 		"claimed_achievements": [],
-		"bestiary_kills": {}
+		"bestiary_kills": {},
+		"realm_records": {
+			"total_runs": 0,
+			"clears": 0,
+			"retreats": 0,
+			"deaths": 0,
+			"best_floor": 0,
+			"most_kills_in_run": 0,
+			"most_gold_bosses_in_run": 0,
+			"recent_runs": []
+		}
 	}
 
 	homeland = {
@@ -346,16 +356,44 @@ func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = []) -> vo
 	var safe_mods: Array[String] = map_dev.sanitize_selected_ids(DataDB.realm_rules, map_device_mod_ids)
 	var eff: Dictionary = map_dev.aggregate_effects(DataDB.realm_rules, safe_mods)
 	var run_seed: int = custom_seed if custom_seed != 0 else int(Time.get_unix_time_from_system())
+	var env_snap: Dictionary = (homeland.get("computed_env_weights", {}) as Dictionary).duplicate(true)
+	var prev_best_before_run: int = int(player.get("best_realm_floor", 0))
+	var mod_names: Array[String] = []
+	for mid_s: String in safe_mods:
+		var mdef: Dictionary = map_dev.get_modifier_by_id(DataDB.realm_rules, mid_s)
+		mod_names.append(str(mdef.get("name_zh", mid_s)))
+	var dom_elem: String = ""
+	var dom_w: int = 0
+	for ek_v: Variant in env_snap.keys():
+		var ew: int = int(env_snap[ek_v])
+		if ew > dom_w:
+			dom_w = ew
+			dom_elem = str(ek_v)
 	realm = {
 		"active": true,
 		"seed": run_seed,
-		"env_snapshot": (homeland.get("computed_env_weights", {}) as Dictionary).duplicate(true),
+		"env_snapshot": env_snap,
 		"map_device_mods": Array(safe_mods),
 		"map_device_effects": eff,
 		"run_buffs": {},
 		"floor_index": 1,
 		"player_cell": [0, 0],
 		"floor_state": {},
+		"run_stats": {
+			"max_floor_reached": 1,
+			"floors_cleared": 0,
+			"kills": 0,
+			"elites_slain": 0,
+			"gold_bosses_slain": 0,
+			"events_resolved": 0,
+			"chests_opened": 0,
+			"gems_earned": 0,
+			"exp_earned": 0,
+			"turns_taken": 0,
+			"map_mod_names": Array(mod_names),
+			"dominant_env": dom_elem,
+			"prev_best_floor": prev_best_before_run
+		},
 		"pending_loot": {
 			"materials": {},
 			"equipment": [],
@@ -367,11 +405,25 @@ func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = []) -> vo
 	state_changed.emit()
 
 
+func record_realm_run_stat(key: String, delta: int = 1) -> int:
+	if not bool(realm.get("active", false)) or delta == 0:
+		return 0
+	var rs: Dictionary = realm.get("run_stats", {})
+	var nxt: int = max(0, int(rs.get(key, 0)) + delta)
+	rs[key] = nxt
+	realm["run_stats"] = rs
+	return nxt
+
+
 func advance_realm_next_floor() -> int:
 	var next_floor: int = int(realm.get("floor_index", 1)) + 1
 	realm["floor_index"] = next_floor
 	realm["floor_state"] = {}
 	realm["player_cell"] = [0, 0]
+	var rs: Dictionary = realm.get("run_stats", {})
+	rs["floors_cleared"] = int(rs.get("floors_cleared", 0)) + 1
+	rs["max_floor_reached"] = max(int(rs.get("max_floor_reached", 1)), next_floor)
+	realm["run_stats"] = rs
 	var prev_best: int = int(player.get("best_realm_floor", 0))
 	if next_floor > prev_best:
 		player["best_realm_floor"] = next_floor
@@ -410,7 +462,7 @@ func add_realm_pending_card(card_id: String, amount: int = 1) -> void:
 	state_changed.emit()
 
 
-## 結算隨機秘境出口：clear (100%/100%) / retreat (70%/100%) / death (20%/0%)；功能卡比照裝備保留規則。
+## 結算隨機秘境出口：clear (100%/100%) / retreat (70%/100%) / death (20%/0%)；功能卡比照裝備保留規則並寫入歷史戰績。
 func settle_realm_exit(exit_type: String) -> Dictionary:
 	var retention_table: Dictionary = DataDB.realm_rules.get("exit_retention", {})
 	var rule: Dictionary = retention_table.get(exit_type, {"materials": 0.0, "new_equipment": 0.0})
@@ -421,6 +473,12 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 	var pending_mats: Dictionary = pending.get("materials", {})
 	var pending_equip: Array = pending.get("equipment", [])
 	var pending_cards: Dictionary = pending.get("cards", {})
+
+	var run_stats: Dictionary = (realm.get("run_stats", {}) as Dictionary).duplicate(true)
+	var cur_floor: int = max(1, int(realm.get("floor_index", 1)))
+	run_stats["max_floor_reached"] = max(int(run_stats.get("max_floor_reached", cur_floor)), cur_floor)
+	if exit_type == "clear":
+		run_stats["floors_cleared"] = max(int(run_stats.get("floors_cleared", 0)) + 1, cur_floor)
 
 	var kept_materials: Dictionary = {}
 	var player_mats: Dictionary = player.get("materials", {})
@@ -433,17 +491,33 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 	player["materials"] = player_mats
 
 	var kept_equipment_count: int = 0
+	var kept_equipment_preview: Array[Dictionary] = []
 	if equip_ratio >= 1.0:
 		var inv_equip: Array = player.get("inventory_equipment", [])
 		for eq_variant: Variant in pending_equip:
 			inv_equip.append(eq_variant)
 			kept_equipment_count += 1
+			if typeof(eq_variant) == TYPE_DICTIONARY and kept_equipment_preview.size() < 8:
+				var eq_d: Dictionary = eq_variant
+				kept_equipment_preview.append({
+					"name_zh": str(eq_d.get("name_zh", "裝備")),
+					"rarity": str(eq_d.get("rarity", "common")),
+					"item_level": int(eq_d.get("item_level", 1))
+				})
 		player["inventory_equipment"] = inv_equip
 	elif equip_ratio > 0.0:
 		kept_equipment_count = int(floor(float(pending_equip.size()) * equip_ratio))
 		var inv_equip_partial: Array = player.get("inventory_equipment", [])
 		for i in range(kept_equipment_count):
-			inv_equip_partial.append(pending_equip[i])
+			var eq_v2: Variant = pending_equip[i]
+			inv_equip_partial.append(eq_v2)
+			if typeof(eq_v2) == TYPE_DICTIONARY and kept_equipment_preview.size() < 8:
+				var eq_d2: Dictionary = eq_v2
+				kept_equipment_preview.append({
+					"name_zh": str(eq_d2.get("name_zh", "裝備")),
+					"rarity": str(eq_d2.get("rarity", "common")),
+					"item_level": int(eq_d2.get("item_level", 1))
+				})
 		player["inventory_equipment"] = inv_equip_partial
 
 	var lost_equipment_count: int = pending_equip.size() - kept_equipment_count
@@ -463,6 +537,38 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 			lost_cards_count += raw_c
 	player["craft_cards"] = player_cards
 
+	# 寫入永久秘境歷史戰績與個人最佳紀錄
+	var rec: Dictionary = _ensure_realm_records()
+	var reached_f: int = int(run_stats.get("max_floor_reached", cur_floor))
+	var prev_best_f: int = int(run_stats.get("prev_best_floor", int(rec.get("best_floor", 0))))
+	var is_new_floor_record: bool = reached_f > prev_best_f and reached_f >= 1
+	rec["total_runs"] = int(rec.get("total_runs", 0)) + 1
+	if exit_type == "clear":
+		rec["clears"] = int(rec.get("clears", 0)) + 1
+	elif exit_type == "retreat":
+		rec["retreats"] = int(rec.get("retreats", 0)) + 1
+	elif exit_type == "death":
+		rec["deaths"] = int(rec.get("deaths", 0)) + 1
+	rec["best_floor"] = max(int(rec.get("best_floor", 0)), reached_f)
+	rec["most_kills_in_run"] = max(int(rec.get("most_kills_in_run", 0)), int(run_stats.get("kills", 0)))
+	rec["most_gold_bosses_in_run"] = max(int(rec.get("most_gold_bosses_in_run", 0)), int(run_stats.get("gold_bosses_slain", 0)))
+	var recent: Array = (rec.get("recent_runs", []) as Array).duplicate(true)
+	recent.push_front({
+		"exit_type": exit_type,
+		"max_floor": reached_f,
+		"kills": int(run_stats.get("kills", 0)),
+		"elites": int(run_stats.get("elites_slain", 0)),
+		"gold_bosses": int(run_stats.get("gold_bosses_slain", 0)),
+		"events": int(run_stats.get("events_resolved", 0)),
+		"kept_equip": kept_equipment_count,
+		"gems": int(run_stats.get("gems_earned", 0)),
+		"mods": (run_stats.get("map_mod_names", []) as Array).duplicate()
+	})
+	while recent.size() > 5:
+		recent.pop_back()
+	rec["recent_runs"] = recent
+	player["realm_records"] = rec
+
 	is_in_combat = false
 	if exit_type == "death":
 		player["hp"] = int(player.get("max_hp", 120))
@@ -471,6 +577,7 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 	realm["map_device_mods"] = []
 	realm["map_device_effects"] = {}
 	realm["run_buffs"] = {}
+	realm["run_stats"] = {}
 	realm["pending_loot"] = {"materials": {}, "equipment": [], "cards": {}}
 	realm["floor_state"] = {}
 	state_changed.emit()
@@ -480,10 +587,34 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 		"material_ratio": mat_ratio,
 		"kept_materials": kept_materials,
 		"kept_equipment_count": kept_equipment_count,
+		"kept_equipment_preview": kept_equipment_preview,
 		"lost_equipment_count": lost_equipment_count,
 		"kept_cards": kept_cards,
-		"lost_cards_count": lost_cards_count
+		"lost_cards_count": lost_cards_count,
+		"run_stats": run_stats,
+		"is_new_floor_record": is_new_floor_record
 	}
+
+
+func _ensure_realm_records() -> Dictionary:
+	var rec: Dictionary = player.get("realm_records", {}) if typeof(player.get("realm_records", null)) == TYPE_DICTIONARY else {}
+	var defaults := {
+		"total_runs": 0,
+		"clears": 0,
+		"retreats": 0,
+		"deaths": 0,
+		"best_floor": int(player.get("best_realm_floor", 0)),
+		"most_kills_in_run": 0,
+		"most_gold_bosses_in_run": 0,
+		"recent_runs": []
+	}
+	for k: String in defaults.keys():
+		if not rec.has(k):
+			rec[k] = defaults[k]
+	if typeof(rec.get("recent_runs", null)) != TYPE_ARRAY:
+		rec["recent_runs"] = []
+	player["realm_records"] = rec
+	return rec
 
 
 func to_save_dict() -> Dictionary:
@@ -578,6 +709,7 @@ func from_save_dict(data: Dictionary) -> void:
 		player["claimed_achievements"] = []
 	if not player.has("bestiary_kills") or typeof(player["bestiary_kills"]) != TYPE_DICTIONARY:
 		player["bestiary_kills"] = {}
+	_ensure_realm_records()
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
@@ -608,6 +740,8 @@ func from_save_dict(data: Dictionary) -> void:
 		realm["map_device_effects"] = {}
 	if not realm.has("run_buffs") or typeof(realm["run_buffs"]) != TYPE_DICTIONARY:
 		realm["run_buffs"] = {}
+	if not realm.has("run_stats") or typeof(realm["run_stats"]) != TYPE_DICTIONARY:
+		realm["run_stats"] = {}
 	if not realm.has("pending_loot") or typeof(realm["pending_loot"]) != TYPE_DICTIONARY:
 		realm["pending_loot"] = {"materials": {}, "equipment": [], "cards": {}}
 	else:
@@ -1184,6 +1318,14 @@ func get_build_presets() -> Array:
 	return out
 
 
+func _ensure_equipment_uid(eq: Dictionary) -> String:
+	var uid_s: String = str(eq.get("uid", ""))
+	if uid_s.is_empty():
+		uid_s = "eq_%s_%d_%d" % [str(eq.get("item_id", "item")), Time.get_ticks_usec(), randi() % 99999]
+		eq["uid"] = uid_s
+	return uid_s
+
+
 func save_build_preset(slot_index: int, preset_name: String = "") -> Dictionary:
 	if slot_index < 0 or slot_index >= 3:
 		return {"ok": false, "reason": "無效的流派預設槽位。"}
@@ -1196,12 +1338,36 @@ func save_build_preset(slot_index: int, preset_name: String = "") -> Dictionary:
 	var k_names: PackedStringArray = []
 	for kd: Dictionary in tc.get_active_keystones(alloc_copy):
 		k_names.append(str(kd.get("name_zh", "")).replace("核心：", ""))
+
+	var equip: Dictionary = player.get("equipment", {})
+	var equip_refs: Dictionary = {}
+	var gear_parts: PackedStringArray = []
+	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		var ev: Variant = equip.get(sk, null)
+		if typeof(ev) == TYPE_DICTIONARY and not (ev as Dictionary).is_empty():
+			var eq_d: Dictionary = ev
+			var uid_s: String = _ensure_equipment_uid(eq_d)
+			equip[sk] = eq_d
+			var nm: String = str(eq_d.get("name_zh", str(eq_d.get("item_id", ""))))
+			equip_refs[sk] = {
+				"uid": uid_s,
+				"item_id": str(eq_d.get("item_id", "")),
+				"name_zh": nm
+			}
+			if sk in ["weapon", "armor"]:
+				gear_parts.append(nm)
+		else:
+			equip_refs[sk] = null
+	player["equipment"] = equip
+
 	var entry := {
 		"name": label,
 		"allocated_talents": alloc_copy,
 		"attributes": (player.get("attributes", {"str": 10, "agi": 10, "int": 10, "vit": 10}) as Dictionary).duplicate(true),
 		"unlocked_skills": (player.get("unlocked_skills", []) as Array).duplicate(true),
-		"keystone_summary": "・".join(k_names) if not k_names.is_empty() else "自由構築"
+		"keystone_summary": "・".join(k_names) if not k_names.is_empty() else "自由構築",
+		"equipment_refs": equip_refs,
+		"gear_summary": "／".join(gear_parts) if not gear_parts.is_empty() else "空手"
 	}
 	presets[slot_index] = entry
 	player["build_presets"] = presets
@@ -1218,6 +1384,86 @@ func apply_build_preset(slot_index: int) -> Dictionary:
 	var preset: Dictionary = presets[slot_index]
 	if preset.is_empty():
 		return {"ok": false, "reason": "此槽位尚未儲存流派配置。"}
+
+	# 0. 先還原穿戴裝備（讓武器專屬技能在恢復技能槽時可正確解鎖並保留，保證裝備總件數完全守恆）
+	var gear_swapped: int = 0
+	var gear_missing: Array[String] = []
+	if preset.has("equipment_refs") and typeof(preset["equipment_refs"]) == TYPE_DICTIONARY:
+		var equip_refs: Dictionary = preset["equipment_refs"]
+		var cur_equip: Dictionary = player.get("equipment", {})
+		var cur_inv: Array = player.get("inventory_equipment", [])
+		var pool: Array[Dictionary] = []
+		var old_cids: Dictionary = {"weapon": -1, "armor": -1, "accessory_1": -1, "accessory_2": -1}
+		var next_cid: int = 0
+		for sk_o: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+			var ev_o: Variant = cur_equip.get(sk_o, null)
+			if typeof(ev_o) == TYPE_DICTIONARY and not (ev_o as Dictionary).is_empty():
+				var eq_o: Dictionary = ev_o
+				var st_o: String = str(eq_o.get("slot", DataDB.get_item(str(eq_o.get("item_id", ""))).get("slot", "weapon")))
+				pool.append({"cid": next_cid, "eq": eq_o, "slot_type": st_o, "orig_slot": sk_o, "eligible": true})
+				old_cids[sk_o] = next_cid
+				next_cid += 1
+		for iv_o: Variant in cur_inv:
+			if typeof(iv_o) != TYPE_DICTIONARY or (iv_o as Dictionary).is_empty():
+				continue
+			var eq_b: Dictionary = iv_o
+			var st_b: String = str(eq_b.get("slot", DataDB.get_item(str(eq_b.get("item_id", ""))).get("slot", "weapon")))
+			pool.append({"cid": next_cid, "eq": eq_b, "slot_type": st_b, "orig_slot": "", "eligible": can_equip_item(eq_b)})
+			next_cid += 1
+
+		var claimed: Dictionary = {}
+		var new_equip: Dictionary = {"weapon": null, "armor": null, "accessory_1": null, "accessory_2": null}
+		for sk_t: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+			var want_slot_type: String = "accessory" if sk_t.begins_with("accessory") else sk_t
+			var ref_v: Variant = equip_refs.get(sk_t, null)
+			if typeof(ref_v) != TYPE_DICTIONARY or (ref_v as Dictionary).is_empty():
+				new_equip[sk_t] = null
+				if int(old_cids[sk_t]) != -1:
+					gear_swapped += 1
+				continue
+			var ref: Dictionary = ref_v
+			var want_uid: String = str(ref.get("uid", ""))
+			var want_iid: String = str(ref.get("item_id", ""))
+			var found_entry: Dictionary = {}
+			# 優先精確匹配 uid
+			if not want_uid.is_empty():
+				for pe: Dictionary in pool:
+					if claimed.has(int(pe["cid"])) or not bool(pe["eligible"]) or str(pe["slot_type"]) != want_slot_type:
+						continue
+					if str((pe["eq"] as Dictionary).get("uid", "")) == want_uid:
+						found_entry = pe
+						break
+			# 舊裝備無 uid 時退回 item_id 匹配
+			if found_entry.is_empty() and not want_iid.is_empty():
+				for pe2: Dictionary in pool:
+					if claimed.has(int(pe2["cid"])) or not bool(pe2["eligible"]) or str(pe2["slot_type"]) != want_slot_type:
+						continue
+					if str((pe2["eq"] as Dictionary).get("item_id", "")) == want_iid:
+						found_entry = pe2
+						break
+			if not found_entry.is_empty():
+				var fcid: int = int(found_entry["cid"])
+				claimed[fcid] = true
+				new_equip[sk_t] = found_entry["eq"]
+				if fcid != int(old_cids[sk_t]):
+					gear_swapped += 1
+			else:
+				gear_missing.append(str(ref.get("name_zh", want_iid)))
+				# 若目標裝已被分解／售出，盡量保留該格原本未被佔用的裝備避免裸裝
+				var ocid: int = int(old_cids[sk_t])
+				if ocid != -1 and not claimed.has(ocid):
+					claimed[ocid] = true
+					new_equip[sk_t] = cur_equip.get(sk_t, null)
+
+		var new_inv: Array = []
+		for pe3: Dictionary in pool:
+			if not claimed.has(int(pe3["cid"])) and str(pe3["orig_slot"]).is_empty():
+				new_inv.append(pe3["eq"])
+		for pe4: Dictionary in pool:
+			if not claimed.has(int(pe4["cid"])) and not str(pe4["orig_slot"]).is_empty():
+				new_inv.append(pe4["eq"])
+		player["equipment"] = new_equip
+		player["inventory_equipment"] = new_inv
 
 	# 1. 套用天賦點（依目前等級點數與連線規則安全重建）
 	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
@@ -1273,7 +1519,9 @@ func apply_build_preset(slot_index: int) -> Dictionary:
 		"ok": true,
 		"name": str(preset.get("name", "流派 %d" % (slot_index + 1))),
 		"talents_applied": applied_talents.size(),
-		"unspent_stat_points": pool_left
+		"unspent_stat_points": pool_left,
+		"gear_swapped": gear_swapped,
+		"gear_missing": gear_missing
 	}
 
 
@@ -2346,6 +2594,7 @@ func award_realm_gold_boss_gems(floor_index: int, extra_bonus: int = 0) -> int:
 	var tier_bonus: int = int(floor(float(max(1, floor_index) - 1) / 5.0)) * per_5
 	var total_g: int = max(1, base_g + tier_bonus + max(0, extra_bonus))
 	add_gems(total_g)
+	record_realm_run_stat("gems_earned", total_g)
 	return total_g
 
 
@@ -2492,6 +2741,7 @@ func resolve_realm_event_choice(
 			var g_amt: int = max(0, int(eff.get("gems", 0)))
 			if g_amt > 0:
 				add_gems(g_amt)
+				record_realm_run_stat("gems_earned", g_amt)
 			var g_shards: Dictionary = _pick_random_shards(int(eff.get("shard_kinds", 2)), int(eff.get("shard_amount", 2)), gen)
 			for sid2: String in g_shards.keys():
 				add_realm_pending_material(sid2, int(g_shards[sid2]))
@@ -2500,6 +2750,7 @@ func resolve_realm_event_choice(
 			var gm_gems: int = max(0, int(eff.get("gems", 0)))
 			if gm_gems > 0:
 				add_gems(gm_gems)
+				record_realm_run_stat("gems_earned", gm_gems)
 			var gm_mats: Dictionary = eff.get("materials", {})
 			for mid_gm: Variant in gm_mats.keys():
 				add_realm_pending_material(str(mid_gm), int(gm_mats[mid_gm]))
@@ -2531,6 +2782,7 @@ func resolve_realm_event_choice(
 
 	event_entry["resolved"] = true
 	record_stat("realm_events_resolved", 1)
+	record_realm_run_stat("events_resolved", 1)
 	sync_player_after_combat(hero_unit)
 	state_changed.emit()
 	return {

@@ -606,3 +606,105 @@ static func _score_stat_entry(stat_name: String, val: float, is_ratio: bool) -> 
 			return val * (140.0 if is_ratio else 1.5)
 
 
+## 無頭計算單條詞綴於其 T 階級 [tier_min, tier_max] 區間內的 Roll 百分比（0.0～1.0；無區間回傳 -1.0）。
+static func compute_affix_roll_ratio(a: Dictionary) -> float:
+	if not a.has("tier_min") or not a.has("tier_max"):
+		return -1.0
+	var lo: float = float(a["tier_min"])
+	var hi: float = float(a["tier_max"])
+	if hi <= lo + 0.00001:
+		return -1.0
+	return clampf((float(a.get("value", lo)) - lo) / (hi - lo), 0.0, 1.0)
+
+
+## 無頭評估裝備詞綴綜合品質評等（S+ / S / A / B / C）與神聖重骰空間提示。
+static func evaluate_equipment_roll_quality(eq: Dictionary) -> Dictionary:
+	var affixes: Array = eq.get("affixes", [])
+	if affixes.is_empty():
+		return {
+			"has_quality": false,
+			"grade": "-",
+			"grade_zh": "無詞綴",
+			"score_pct": 0.0,
+			"within_tier_pct": 0.0,
+			"max_roll_count": 0,
+			"ranged_count": 0,
+			"color_hex": "#90A4AE",
+			"divine_hint": ""
+		}
+	var overall_sum: float = 0.0
+	var counted: int = 0
+	var within_sum: float = 0.0
+	var ranged_cnt: int = 0
+	var max_roll_cnt: int = 0
+	for a_v: Variant in affixes:
+		if typeof(a_v) != TYPE_DICTIONARY:
+			continue
+		var a: Dictionary = a_v
+		var tier_n: int = clampi(int(a.get("tier", 3)), 1, 5)
+		var tier_pct: float = clampf(1.20 - float(tier_n) * 0.20, 0.20, 1.0)
+		var roll_r: float = compute_affix_roll_ratio(a)
+		if roll_r >= 0.0:
+			ranged_cnt += 1
+			within_sum += roll_r
+			if roll_r >= 0.999:
+				max_roll_cnt += 1
+			overall_sum += 0.65 * tier_pct + 0.35 * roll_r
+		else:
+			overall_sum += tier_pct
+		counted += 1
+	if counted == 0:
+		return {
+			"has_quality": false,
+			"grade": "-",
+			"grade_zh": "無詞綴",
+			"score_pct": 0.0,
+			"within_tier_pct": 0.0,
+			"max_roll_count": 0,
+			"ranged_count": 0,
+			"color_hex": "#90A4AE",
+			"divine_hint": ""
+		}
+	var score_pct: float = snappedf((overall_sum / float(counted)) * 100.0, 0.1)
+	var within_pct: float = snappedf((within_sum / float(ranged_cnt)) * 100.0, 0.1) if ranged_cnt > 0 else 100.0
+	var grade: String = "C"
+	var grade_zh: String = "常品"
+	var col_hex: String = "#B0BEC5"
+	if score_pct >= 90.0:
+		grade = "S+"
+		grade_zh = "神品"
+		col_hex = "#FFD54F"
+	elif score_pct >= 78.0:
+		grade = "S"
+		grade_zh = "極品"
+		col_hex = "#FFB74D"
+	elif score_pct >= 62.0:
+		grade = "A"
+		grade_zh = "上乘"
+		col_hex = "#CE93D8"
+	elif score_pct >= 45.0:
+		grade = "B"
+		grade_zh = "優良"
+		col_hex = "#81D4FA"
+	var hint: String = ""
+	if ranged_cnt > 0:
+		if within_pct >= 90.0:
+			hint = "✨ 區間近頂值（%.0f%%）" % within_pct
+		elif within_pct < 65.0:
+			hint = "✦ 適合神聖重骰（區間 %.0f%%）" % within_pct
+		else:
+			hint = "區間均值 %.0f%%" % within_pct
+	return {
+		"has_quality": true,
+		"grade": grade,
+		"grade_zh": grade_zh,
+		"score_pct": score_pct,
+		"within_tier_pct": within_pct,
+		"max_roll_count": max_roll_cnt,
+		"ranged_count": ranged_cnt,
+		"color_hex": col_hex,
+		"divine_hint": hint
+	}
+
+
+

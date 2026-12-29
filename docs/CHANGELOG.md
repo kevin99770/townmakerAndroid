@@ -4,6 +4,22 @@
 
 ---
 
+## v1.17.0（2026-12-29）
+
+- **全套流派構築預設升級（裝備＋天賦＋屬性＋4 招技能一鍵同步切換）**（[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - `GameState.save_build_preset()` 與 `apply_build_preset()` 升級為同步保存／還原四格穿戴裝備參照（`equipment_refs`，優先依 `uid` 精確匹配、向下相容舊裝備 `item_id` 退回匹配並維持總件數 100% 守恆），且**先還原裝備再還原技能槽**，確保切換武器（如獵影長弓 ⇄ 堡壘戰鎚）時對應裝備專屬技（穿心連矢／壁壘盾擊等）同步完整恢復；若預設裝備已售出或分解則優雅通報缺件並保留現裝防裸奔。
+  - 天賦石碑預設卡新增「裝備摘要」，**鐵匠鋪背包頁亦同步加入精簡「流派快切」列**，無須往返天賦石碑即可一鍵切換主塔攻堅／秘境速刷全套配置。
+- **裝備詞綴品質評等（`S+ / S / A / B / C`）與區間 Roll 百分比／`MAX!` 檢視**（[loot_generator.gd](../scripts/core/loot_generator.gd)、[equipment_grid_ui.gd](../scripts/ui/equipment_grid_ui.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 無頭核心新增 `LootGenerator.compute_affix_roll_ratio()` 與 `evaluate_equipment_roll_quality()`：綜合 T 階級與區間 Roll 進度評定 **`S+（神品）～C（常品）`**，並自動給出神聖重骰建議（`✦ 適合神聖重骰`／`✨ 區間近頂值`）。
+  - 鐵匠鋪、主塔戰鬥儲物與秘境儲物詳情統一顯示 **`評等【S+ 神品 96%】`** 與各條詞綴 **`｜MAX!`／`｜75%`** 區間進度標註。
+- **隨機秘境單局結算戰報卡與歷史最佳戰績榜**（[game_state.gd](../scripts/autoload/game_state.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 秘境進行期間即時紀錄 `realm.run_stats`（抵達最深層、通關層、總回合、擊殺／藍菁英／小黃王、奇遇次數、寶箱、EXP、星鑽、啟用詞條），結算返回家園自動彈出 **`RealmRunSummaryModal` 單局結算戰報卡**（含 ✨ 新紀錄標記、戰利品與入庫裝備列表、一鍵直達鐵匠鋪整裝）。
+  - 新增持久化 `player.realm_records`（舊存檔無痛遷移），紀錄總出征／通關／撤退／陣亡次數、最高層、單場最多擊殺／最多小黃王與**最近 5 場詳細戰報**，於家園「圖鑑」頂部完整呈現。
+- **雙模式戰鬥「戰術手冊」與家園「領地總覽」一鍵直達**（[tactical_guide_modal.gd](../scripts/ui/tactical_guide_modal.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 新增共用無洩漏元件 `TacticalGuideModal`，於固定主塔戰鬥與隨機秘境頂列提供 **`ℹ 戰術手冊`**，資料驅動查閱目前出戰技能詳解（含實際耗魔／射程／連擊／必中／護盾）、場上即時狀態與 5 大異常規則（含潮濕→冰凍連段）、生效套裝共鳴、全局遺物與秘境本局奇遇增益。
+  - 家園頂部新增 **`🏘領地`**（`overview` 分頁），一覽繁榮度、居民容量、環境權重與待領提醒（成就／繁榮星鑽／已完成委託一鍵領取），並提供全部核心功能建築之**一鍵直達入口**。
+- 驗證：41 份 JSON、無頭匯入（含 `tactical_guide_modal.gd.uid`）、全 6 套測試共 **`1,995`** 項檢查通過（`test_polish_v1.gd` **`1,252`** 項）；`V1170_SMOKE_OK` 全四場景 `--verbose` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.16.0（2026-12-29）
 
 - **主塔戰鬥敵方下回意圖與防禦減傷預告**（[combat_engine.gd](../scripts/core/combat_engine.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)）：

@@ -54,27 +54,14 @@ func _ready() -> void:
 	SceneRouter.transition_blocked.connect(_on_transition_blocked)
 	_refresh()
 	if not SceneRouter.last_realm_summary.is_empty():
-		var rs: Dictionary = SceneRouter.last_realm_summary
-		var kept_cards_d: Dictionary = rs.get("kept_cards", {})
-		var lost_cards_n: int = int(rs.get("lost_cards_count", 0))
-		var card_note: String = ""
-		if not kept_cards_d.is_empty():
-			card_note = "｜功能卡 +%s" % DataDB.format_craft_cards(kept_cards_d)
-		elif lost_cards_n > 0:
-			card_note = "｜功能卡遺失 %d 張" % lost_cards_n
-		_show_toast("秘境結算（%s）：材料保留 %.0f%% %s｜裝備 +%d / 遺失 %d%s" % [
-			str(rs.get("exit_type", "")),
-			float(rs.get("material_ratio", 0.0)) * 100.0,
-			DataDB.format_materials(rs.get("kept_materials", {})),
-			int(rs.get("kept_equipment_count", 0)),
-			int(rs.get("lost_equipment_count", 0)),
-			card_note
-		], 5.5)
+		var rs: Dictionary = SceneRouter.last_realm_summary.duplicate(true)
+		SceneRouter.last_realm_summary = {}
+		_open_realm_run_summary_modal(rs)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		for mname: String in ["RealmPreviewModal", "EnvPresetsModal"]:
+		for mname: String in ["RealmRunSummaryModal", "RealmPreviewModal", "EnvPresetsModal"]:
 			var m: Node = get_node_or_null(mname)
 			if m != null:
 				m.queue_free()
@@ -172,7 +159,7 @@ func _build_ui() -> void:
 
 	var tower_btn := Button.new()
 	tower_btn.text = "主塔"
-	tower_btn.custom_minimum_size = Vector2(88, 46)
+	tower_btn.custom_minimum_size = Vector2(84, 46)
 	tower_btn.pressed.connect(func() -> void:
 		AudioManager.play("door")
 		SceneRouter.go_to_tower()
@@ -181,16 +168,26 @@ func _build_ui() -> void:
 
 	var realm_btn := Button.new()
 	realm_btn.text = "秘境"
-	realm_btn.custom_minimum_size = Vector2(88, 46)
+	realm_btn.custom_minimum_size = Vector2(84, 46)
 	realm_btn.pressed.connect(func() -> void:
 		AudioManager.play("tap")
 		_open_realm_preview_modal()
 	)
 	nav_row.add_child(realm_btn)
 
+	var overview_btn := Button.new()
+	overview_btn.text = "🏘領地"
+	overview_btn.custom_minimum_size = Vector2(90, 46)
+	overview_btn.modulate = Color(0.88, 0.98, 0.84)
+	overview_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		modals.open_tab("overview")
+	)
+	nav_row.add_child(overview_btn)
+
 	var codex_btn := Button.new()
 	codex_btn.text = "圖鑑"
-	codex_btn.custom_minimum_size = Vector2(76, 46)
+	codex_btn.custom_minimum_size = Vector2(74, 46)
 	codex_btn.pressed.connect(func() -> void:
 		modals.open_tab("codex")
 	)
@@ -1149,3 +1146,178 @@ func _refresh() -> void:
 func _on_transition_blocked(reason: String) -> void:
 	AudioManager.play("error")
 	_show_toast("切換被阻擋：%s" % reason)
+
+
+func _open_realm_run_summary_modal(rs: Dictionary) -> void:
+	var old_m: Node = get_node_or_null("RealmRunSummaryModal")
+	if old_m != null:
+		old_m.queue_free()
+
+	var exit_type: String = str(rs.get("exit_type", "retreat"))
+	var is_clear: bool = (exit_type == "clear")
+	var is_death: bool = (exit_type == "death")
+	var run_stats: Dictionary = rs.get("run_stats", {})
+	var is_new_rec: bool = bool(rs.get("is_new_floor_record", false))
+
+	var layer := CanvasLayer.new()
+	layer.name = "RealmRunSummaryModal"
+	layer.layer = 26
+	add_child(layer)
+
+	var dimmer := ColorRect.new()
+	dimmer.color = Color(0.03, 0.03, 0.07, 0.80)
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dimmer)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 190)
+	margin.add_theme_constant_override("margin_right", 190)
+	margin.add_theme_constant_override("margin_top", 70)
+	margin.add_theme_constant_override("margin_bottom", 70)
+	layer.add_child(margin)
+	UIThemeHelperRef.apply_safe_margins(margin, 190, 70, 190, 70)
+
+	var border_col: Color = Color(1.0, 0.86, 0.36, 0.96) if is_clear else (Color(0.96, 0.40, 0.36, 0.96) if is_death else Color(0.56, 0.86, 1.0, 0.94))
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(border_col, 0.96, 26, 20))
+	margin.add_child(frame)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	frame.add_child(vbox)
+
+	var title := Label.new()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 32)
+	title.modulate = border_col.lightened(0.15)
+	var outcome_zh: String = "🏆 秘境凱旋通關！" if is_clear else ("💀 秘境力竭陣亡" if is_death else "🏃 秘境戰術撤退")
+	title.text = "%s%s" % [outcome_zh, "  ✨ 新紀錄！" if is_new_rec else ""]
+	vbox.add_child(title)
+
+	var sub := Label.new()
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 18)
+	sub.modulate = Color(0.86, 0.90, 0.96)
+	var ret_pct: int = int(round(float(rs.get("material_ratio", 0.0)) * 100.0))
+	var eq_rule_zh: String = "裝備與功能卡 100% 帶回" if not is_death else "本次未帶出之新裝備與功能卡已遺失"
+	sub.text = "結算規則：材料保留 %d%%｜%s" % [ret_pct, eq_rule_zh]
+	vbox.add_child(sub)
+
+	var scroll: ScrollContainer = TouchScrollContainerRef.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	scroll.add_child(content)
+
+	# 單局數據卡
+	var stat_card := PanelContainer.new()
+	stat_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.62, 0.72, 0.88, 0.65), 0.76, 16, 10))
+	content.add_child(stat_card)
+	var stat_lbl := Label.new()
+	stat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stat_lbl.add_theme_font_size_override("font_size", 18)
+	stat_lbl.modulate = Color(0.95, 0.96, 0.90)
+	var mods_arr: Array = run_stats.get("map_mod_names", [])
+	var mods_str: String = "、".join(PackedStringArray(mods_arr)) if not mods_arr.is_empty() else "無（標準秘境）"
+	stat_lbl.text = (
+		"【本次秘境戰績】\n"
+		+ "抵達最深層：%dF（通關層數 %d）｜總回合：%d\n"
+		+ "擊殺怪物：%d 隻（藍菁英 %d｜小黃王 %d）\n"
+		+ "奇遇事件：%d 次｜開啟寶箱：%d 個\n"
+		+ "累計獲得：EXP +%d｜星鑽 +%d｜詞條：%s"
+	) % [
+		int(run_stats.get("max_floor_reached", 1)),
+		int(run_stats.get("floors_cleared", 0)),
+		int(run_stats.get("turns_taken", 0)),
+		int(run_stats.get("kills", 0)),
+		int(run_stats.get("elites_slain", 0)),
+		int(run_stats.get("gold_bosses_slain", 0)),
+		int(run_stats.get("events_resolved", 0)),
+		int(run_stats.get("chests_opened", 0)),
+		int(run_stats.get("exp_earned", 0)),
+		int(run_stats.get("gems_earned", 0)),
+		mods_str
+	]
+	stat_card.add_child(stat_lbl)
+
+	# 帶回戰利品摘要卡
+	var loot_card := PanelContainer.new()
+	loot_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.80, 0.42, 0.70), 0.76, 16, 10))
+	content.add_child(loot_card)
+	var loot_vb := VBoxContainer.new()
+	loot_vb.add_theme_constant_override("separation", 6)
+	loot_card.add_child(loot_vb)
+
+	var kept_mats: Dictionary = rs.get("kept_materials", {})
+	var kept_cards_d: Dictionary = rs.get("kept_cards", {})
+	var lost_cards_n: int = int(rs.get("lost_cards_count", 0))
+	var kept_eq_n: int = int(rs.get("kept_equipment_count", 0))
+	var lost_eq_n: int = int(rs.get("lost_equipment_count", 0))
+
+	var loot_hdr := Label.new()
+	loot_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	loot_hdr.add_theme_font_size_override("font_size", 18)
+	loot_hdr.modulate = Color(1.0, 0.92, 0.62)
+	var card_line: String = "功能卡：無"
+	if not kept_cards_d.is_empty():
+		card_line = "帶回功能卡：%s" % DataDB.format_craft_cards(kept_cards_d)
+	elif lost_cards_n > 0:
+		card_line = "遺失功能卡：%d 張" % lost_cards_n
+	loot_hdr.text = "【戰利品結算】\n帶回材料：%s\n裝備：帶回 %d 件%s｜%s" % [
+		DataDB.format_materials(kept_mats) if not kept_mats.is_empty() else "無",
+		kept_eq_n,
+		("（遺失 %d 件）" % lost_eq_n) if lost_eq_n > 0 else "",
+		card_line
+	]
+	loot_vb.add_child(loot_hdr)
+
+	var eq_prev: Array = rs.get("kept_equipment_preview", [])
+	if not eq_prev.is_empty():
+		var eq_parts: PackedStringArray = []
+		for ep_v: Variant in eq_prev:
+			if typeof(ep_v) == TYPE_DICTIONARY:
+				var ep: Dictionary = ep_v
+				eq_parts.append("[Lv.%d %s]%s" % [
+					int(ep.get("item_level", 1)),
+					DataDB.get_rarity_display_name(str(ep.get("rarity", "common"))),
+					str(ep.get("name_zh", "裝備"))
+				])
+		var extra_more: String = (" 等共 %d 件" % kept_eq_n) if kept_eq_n > eq_prev.size() else ""
+		var eq_list_lbl := Label.new()
+		eq_list_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		eq_list_lbl.add_theme_font_size_override("font_size", 16)
+		eq_list_lbl.modulate = Color(0.84, 0.96, 0.88)
+		eq_list_lbl.text = "入庫裝備：%s%s" % ["、".join(eq_parts), extra_more]
+		loot_vb.add_child(eq_list_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(btn_row)
+
+	if kept_eq_n > 0:
+		var go_forge_btn := Button.new()
+		go_forge_btn.text = "前往鐵匠鋪整裝"
+		go_forge_btn.custom_minimum_size = Vector2(210, 52)
+		go_forge_btn.modulate = Color(0.76, 0.98, 0.82)
+		go_forge_btn.pressed.connect(func() -> void:
+			AudioManager.play("tap")
+			layer.queue_free()
+			modals.open_tab("forge")
+		)
+		btn_row.add_child(go_forge_btn)
+
+	var ok_btn := Button.new()
+	ok_btn.text = "收下戰報"
+	ok_btn.custom_minimum_size = Vector2(180, 52)
+	ok_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		layer.queue_free()
+	)
+	btn_row.add_child(ok_btn)
+

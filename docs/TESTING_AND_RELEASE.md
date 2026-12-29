@@ -53,15 +53,15 @@ timeout 30 godot --headless --path . --script res://tests/test_milestone2_v1.gd
 timeout 30 godot --headless --path . --script res://tests/test_polish_v1.gd
 ```
 
-| 測試腳本 | 涵蓋範圍 | 最近一次（`v1.16.0`）檢查數 |
+| 測試腳本 | 涵蓋範圍 | 最近一次（`v1.17.0`）檢查數 |
 | :--- | :--- | :---: |
 | [test_milestone0.gd](../tests/test_milestone0.gd) | 專案骨架、Autoload、空白場景切換與自動存檔 | `42` |
 | [test_milestone1_core.gd](../tests/test_milestone1_core.gd) | `CombatEngine`、`StatusSystem`、`EnvironmentCalc`、`DropResolver` 核心公式 | `37` |
 | [test_milestone1_mvp.gd](../tests/test_milestone1_mvp.gd) | 主塔 3 層基礎流程、家園網格、隨機秘境進出與結算 | `75` |
 | [test_milestone2.gd](../tests/test_milestone2.gd) | `LootGenerator` 詞綴、家園建築功能與天賦樹計算 | `34` |
 | [test_milestone2_v1.gd](../tests/test_milestone2_v1.gd) | 20 層主塔、Boss 遺物／符文、V1 擴充與相容性 | `555` |
-| [test_polish_v1.gd](../tests/test_polish_v1.gd) | 升級、4 技上限、14 主動技（含多段／必中／命中獲盾）、53 節點四樹交聯天賦（9 核心／退點／尋路／流派預設／8 項新機制）、翠綠套裝獨立稀有度＋7 套裝＋24 詞綴＋10 傳說、2× 倍速、敵方意圖預告、單怪／整層弱怪掃蕩、即時傷害預覽、8 秘境奇遇／8 地圖詞條、16 成就系統、裝備淬鍊升等、裝評／收藏鎖定／一鍵配裝、圖鑑狩獵統計、拉霸、星鑽外觀、功能卡、`★T1`/`◆T2`、四頭目二階、惡夢主塔 NG+、家園四向旋轉與建築 `flip_h` | `1,212` |
-| **合計** | **全 6 套** | **`1,955` PASS** |
+| [test_polish_v1.gd](../tests/test_polish_v1.gd) | 升級、4 技上限、14 主動技（含多段／必中／命中獲盾）、53 節點四樹交聯天賦（9 核心／退點／尋路／全套含裝備流派預設／8 項新機制）、翠綠套裝獨立稀有度＋7 套裝＋24 詞綴＋10 傳說、2× 倍速、敵方意圖預告、單怪／整層弱怪掃蕩、即時傷害預覽、8 秘境奇遇／8 地圖詞條、秘境單局戰報與歷史戰績、16 成就系統、裝備淬鍊升等、裝評／品質評等 `S+～C`／`MAX!`／收藏鎖定／一鍵配裝、圖鑑狩獵統計、拉霸、星鑽外觀、功能卡、`★T1`/`◆T2`、四頭目二階、惡夢主塔 NG+、家園四向旋轉與建築 `flip_h` | `1,252` |
+| **合計** | **全 6 套** | **`1,995` PASS** |
 
 > 註：`test_polish_v1.gd` 會刻意模擬損毀存檔以驗證 `.bak` 還原機制，終端輸出預期會出現一筆模擬損毀錯誤／警告訊息，只要結尾印出 `POLISH_V1_TESTS_PASS` 且 exit code 為 `0` 即為正常。
 
