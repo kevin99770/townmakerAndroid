@@ -752,3 +752,102 @@ func simulate_quick_sweep(
 		"reason": reason
 	}
 
+
+## 無頭預估敵方下一回合行動意圖（含冰凍跳過、未防禦／防禦預期來傷、異常機率與頭目半血二階血線預告）。
+func preview_enemy_intent(enemy_unit: Dictionary, hero_unit: Dictionary) -> Dictionary:
+	var e_def: Dictionary = enemy_unit.get("_def", {})
+	var max_hp: int = max(1, int(enemy_unit.get("max_hp", 1)))
+	var p2_raw: Variant = e_def.get("phase2", null)
+	var p2_pending: bool = (typeof(p2_raw) == TYPE_DICTIONARY and not bool(enemy_unit.get("phase2_triggered", false)))
+	var p2_title: String = str((p2_raw as Dictionary).get("title_zh", "二階狂暴")) if p2_pending else ""
+	var p2_thr: int = int(floor(float(max_hp) * float((p2_raw as Dictionary).get("hp_ratio_threshold", 0.50)))) if p2_pending else 0
+
+	var on_hit_raw: Variant = enemy_unit.get("on_hit_status", e_def.get("on_hit_status", null))
+	var st_id: String = ""
+	var st_chance: float = 0.0
+	if typeof(on_hit_raw) == TYPE_DICTIONARY:
+		var oh_d: Dictionary = on_hit_raw
+		st_id = str(oh_d.get("id", oh_d.get("status_id", "")))
+		st_chance = clampf(float(oh_d.get("chance", 0.0)), 0.0, 1.0)
+
+	if status_system.has_status(enemy_unit, "freeze"):
+		return {
+			"frozen": true,
+			"expected_damage": 0,
+			"guard_damage": 0,
+			"crit_damage": 0,
+			"crit_chance": 0.0,
+			"status_id": st_id,
+			"status_chance": st_chance,
+			"phase2_pending": p2_pending,
+			"phase2_title": p2_title,
+			"phase2_hp_threshold": p2_thr
+		}
+
+	var atk_elem: String = str(enemy_unit.get("attack_element", enemy_unit.get("element", "physical")))
+	var normal_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, 1.0, false, false)
+	var guard_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, 1.0, false, true)
+	var crit_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, 1.0, true, false)
+	return {
+		"frozen": false,
+		"expected_damage": int(normal_calc["final_damage"]),
+		"guard_damage": int(guard_calc["final_damage"]),
+		"crit_damage": int(crit_calc["final_damage"]),
+		"crit_chance": float(enemy_unit.get("total_crit_chance", 0.05)),
+		"status_id": st_id,
+		"status_chance": st_chance,
+		"phase2_pending": p2_pending,
+		"phase2_title": p2_title,
+		"phase2_hp_threshold": p2_thr
+	}
+
+
+## 無頭模擬整層弱怪順序掃蕩（跳過頭目、由弱到強連續扣血模擬並嚴守勝後剩血 >= 65% 安全線）。
+func simulate_floor_quick_sweep(
+	hero_unit: Dictionary,
+	candidates: Array,
+	min_hp_ratio: float = 0.65
+) -> Dictionary:
+	var sortable: Array[Dictionary] = []
+	for item_v: Variant in candidates:
+		if typeof(item_v) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = item_v
+		var e_unit: Dictionary = entry.get("enemy_unit", {})
+		var e_def: Dictionary = e_unit.get("_def", {})
+		if bool(e_unit.get("is_boss", false)) or bool(e_def.get("is_boss", false)):
+			continue
+		var power: int = max(1, int(e_unit.get("max_hp", 1))) * max(1, int(e_unit.get("atk", 1)))
+		sortable.append({"entry": entry, "power": power})
+	sortable.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["power"]) < int(b["power"]))
+
+	var running_hero: Dictionary = hero_unit.duplicate(true)
+	var orig_hp: int = max(1, int(running_hero.get("hp", 1)))
+	var swept: Array[Dictionary] = []
+	var total_hp_cost: int = 0
+	for s: Dictionary in sortable:
+		var entry: Dictionary = s["entry"]
+		var e_unit: Dictionary = entry["enemy_unit"]
+		var sim: Dictionary = simulate_quick_sweep(running_hero, e_unit, "tower", 40, min_hp_ratio)
+		if bool(sim.get("eligible", false)):
+			var hp_c: int = int(sim.get("hp_cost", 0))
+			total_hp_cost += hp_c
+			running_hero["hp"] = max(1, int(sim.get("remaining_hp", int(running_hero.get("hp", 1)))))
+			running_hero["mp"] = int(sim.get("remaining_mp", int(running_hero.get("mp", 0))))
+			swept.append({
+				"id": str(entry.get("id", "")),
+				"enemy_entry": entry.get("enemy_entry", {}),
+				"enemy_unit": e_unit,
+				"turns": int(sim.get("turns", 1)),
+				"hp_cost": hp_c
+			})
+	return {
+		"eligible_count": swept.size(),
+		"total_hp_cost": max(0, orig_hp - int(running_hero.get("hp", orig_hp))),
+		"accumulated_hp_cost": total_hp_cost,
+		"remaining_hp": int(running_hero.get("hp", orig_hp)),
+		"remaining_mp": int(running_hero.get("mp", int(hero_unit.get("mp", 0)))),
+		"swept_list": swept
+	}
+
+

@@ -6,7 +6,7 @@
 - **隨機秘境（類魔法門 Roguelite 模式）**：單一角色、回合制格子探索、**地圖原格直接戰鬥**，並融合 **D2 式隨機詞綴掉寶**。
 - **隨時切換的家園系統**：爬塔過程中可隨時返回家園並保留進度；提供鐵匠鋪、煉金屋、商店、類 PoE 天賦樹／技能調整，以及核心特色——**「家園環境影響秘境怪物屬性與逆向掉落」**。
 
-> 目前階段：**V1 擴充與實機打磨（`v1.15.0-test`）**  
+> 目前階段：**V1 擴充與實機打磨（`v1.16.0-test`）**  
 > 遊戲引擎：**Godot 4（`4.8-stable` Standard / GDScript）**  
 > 美術管線：**外部 Google Gemini 生成 → 去背與裁切 → 匯入 Godot**
 
@@ -18,18 +18,18 @@
 | :--- | :--- |
 | [AGENTS.md](AGENTS.md) | AI 代理程式與開發者協作規則（含預設繁體中文／動態英文切換規則） |
 | [docs/GDD.md](docs/GDD.md) | 遊戲總體設計文件：核心願景、雙模式循環、功能範圍與非目標 |
-| [docs/COMBAT_MECHANICS.md](docs/COMBAT_MECHANICS.md) | 戰鬥與策略機制：屬性克制、異常狀態、多段／必中／命中護盾、速度連擊、2× 倍速、弱怪掃蕩與即時傷害預覽 |
-| [docs/EQUIPMENT_AND_AFFIXES.md](docs/EQUIPMENT_AND_AFFIXES.md) | 裝備系統總覽：5 稀有度（含翠綠套裝）、16 基底、24 詞綴 `T1～T5`、7 套裝、10 傳說、功能卡、淬鍊升等與碎片灌注 |
+| [docs/COMBAT_MECHANICS.md](docs/COMBAT_MECHANICS.md) | 戰鬥與策略機制：屬性克制、異常狀態、多段／必中／命中護盾、速度連擊、2× 倍速、敵方意圖預告、弱怪批次掃蕩與即時傷害預覽 |
+| [docs/EQUIPMENT_AND_AFFIXES.md](docs/EQUIPMENT_AND_AFFIXES.md) | 裝備系統總覽：5 稀有度（含翠綠套裝）、16 基底、24 詞綴 `T1～T5`、7 套裝、10 傳說、功能卡、淬鍊升等、收藏鎖定、一鍵最強配裝與碎片灌注 |
 | [docs/SKILLS_AND_TALENTS.md](docs/SKILLS_AND_TALENTS.md) | 14 招主動技能（5 基礎＋9 裝備專屬，Lv.1～Lv.5）、四大基礎屬性、53 節點交聯天賦星盤（9 核心）與 3 組流派預設 |
-| [docs/MONSTERS_AND_TOWER.md](docs/MONSTERS_AND_TOWER.md) | 16 種怪物圖鑑、固定主塔 20 層（4 大頭目二階＋惡夢主塔 NG+＋弱怪一鍵掃蕩）、共用詞綴與隨機秘境規則 |
+| [docs/MONSTERS_AND_TOWER.md](docs/MONSTERS_AND_TOWER.md) | 16 種怪物狩獵圖鑑（含擊殺／精通統計）、固定主塔 20 層（4 大頭目二階＋惡夢主塔 NG+＋整層弱怪掃蕩）、共用詞綴與隨機秘境規則 |
 | [docs/HOMELAND_AND_REALM.md](docs/HOMELAND_AND_REALM.md) | 家園建造、四向視角旋轉／透視／翻轉、16 項成就里程碑、8 秘境奇遇／8 地圖裝置詞條與逆向掉落 |
 | [docs/BUILDINGS_AND_RESIDENTS.md](docs/BUILDINGS_AND_RESIDENTS.md) | 14 種建築／設施／裝飾、繁榮度公式、8 位居民、3 條委託、拉霸機率與外觀工坊 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Godot 4 技術架構、目錄結構、Isometric 實作、無頭核心引擎與存檔格式 |
 | [docs/ART_PIPELINE.md](docs/ART_PIPELINE.md) | 視覺風格規範、統一 2:1 等角規格、Google Gemini 產圖提示詞範本與資產清單 |
 | [docs/WORKFLOW.md](docs/WORKFLOW.md) | 開發流程、Git 規範、環境準備、資料變更與 Android 打包驗證清單 |
-| [docs/TESTING_AND_RELEASE.md](docs/TESTING_AND_RELEASE.md) | 無頭 CI、6 套測試（1,922 項檢查）、`ObjectDB` 洩漏排查、Android 紅線與 Google Play 上架清單 |
+| [docs/TESTING_AND_RELEASE.md](docs/TESTING_AND_RELEASE.md) | 無頭 CI、6 套測試（1,955 項檢查）、`ObjectDB` 洩漏排查、Android 紅線與 Google Play 上架清單 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 里程碑規劃（MVP → V1 → V2+）、任務追蹤與待決定事項彙整 |
-| [docs/CHANGELOG.md](docs/CHANGELOG.md) | `v0.1.0`（Milestone 0）～`v1.15.0` 完整版本演進與提交紀錄 |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | `v0.1.0`（Milestone 0）～`v1.16.0` 完整版本演進與提交紀錄 |
 | [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) | 待討論／保留設計議題集中追蹤（`T1～T5` 門檻與天賦／技能試玩平衡微調等） |
 
 ---

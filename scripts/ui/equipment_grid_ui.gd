@@ -216,16 +216,20 @@ static func make_item_grid_tile(
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.add_child(top_bar)
 
+	var is_fav: bool = bool(eq.get("is_favorite", false))
 	var left_badge := Label.new()
 	left_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_badge.add_theme_font_size_override("font_size", 11)
 	left_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not custom_top_badge.is_empty():
-		left_badge.text = custom_top_badge
+		left_badge.text = ("⭐" + custom_top_badge) if is_fav else custom_top_badge
 		left_badge.modulate = custom_top_color
 	elif is_equipped:
-		left_badge.text = slot_label
+		left_badge.text = ("⭐" + slot_label) if is_fav else slot_label
 		left_badge.modulate = Color(1.0, 0.90, 0.52)
+	elif is_fav:
+		left_badge.text = "⭐鎖"
+		left_badge.modulate = Color(1.0, 0.88, 0.34)
 	elif not can_eq:
 		left_badge.text = "🔒"
 		left_badge.modulate = Color(1.0, 0.52, 0.48)

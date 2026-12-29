@@ -36,6 +36,7 @@ var hero_shield_label: Label
 var hero_stats_label: Label
 var enemy_hp_bar: ProgressBar
 var enemy_shield_label: Label
+var enemy_intent_label: Label
 var enemy_stats_label: Label
 var log_label: RichTextLabel
 var fx_layer: Control
@@ -250,6 +251,16 @@ func _build_ui() -> void:
 	enemy_shield_label.add_theme_font_size_override("font_size", 19)
 	enemy_shield_label.modulate = elem_col.lightened(0.25)
 	enemy_vbox.add_child(enemy_shield_label)
+
+	var intent_pill := PanelContainer.new()
+	intent_pill.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.70, 0.36, 0.72), 0.78, 10, 6))
+	enemy_vbox.add_child(intent_pill)
+
+	enemy_intent_label = Label.new()
+	enemy_intent_label.add_theme_font_size_override("font_size", 17)
+	enemy_intent_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	enemy_intent_label.modulate = Color(1.0, 0.88, 0.56)
+	intent_pill.add_child(enemy_intent_label)
 
 	enemy_stats_label = Label.new()
 	enemy_stats_label.add_theme_font_size_override("font_size", 19)
@@ -1245,6 +1256,39 @@ func _refresh_ui() -> void:
 		e_affix_str,
 		_format_statuses(enemy_unit)
 	]
+
+	var intent: Dictionary = engine.preview_enemy_intent(enemy_unit, hero_unit)
+	if enemy_intent_label != null:
+		if bool(intent.get("frozen", false)):
+			enemy_intent_label.text = "❄ 下回意圖：冰凍跳過（0 傷，絕佳輸出時機！）"
+			enemy_intent_label.modulate = Color(0.55, 0.92, 1.0)
+		else:
+			var exp_d: int = int(intent.get("expected_damage", 0))
+			var grd_d: int = int(intent.get("guard_damage", 0))
+			var crt_d: int = int(intent.get("crit_damage", 0))
+			var st_id: String = str(intent.get("status_id", ""))
+			var st_ch: float = float(intent.get("status_chance", 0.0))
+			var st_txt: String = ""
+			if not st_id.is_empty() and st_ch > 0.001:
+				st_txt = "｜☠ %s %.0f%%" % [str(DataDB.get_status(st_id).get("name_zh", st_id)), st_ch * 100.0]
+			var p2_txt: String = ""
+			if bool(intent.get("phase2_pending", false)):
+				p2_txt = "\n🔥 ≤%d HP 將覺醒【%s】" % [
+					int(intent.get("phase2_hp_threshold", 0)),
+					str(intent.get("phase2_title", "二階狂暴"))
+				]
+			var hero_eff_hp: int = int(hero_unit.get("hp", 1)) + int(hero_unit.get("shield", 0))
+			var lethal: bool = exp_d >= hero_eff_hp
+			var warn_pfx: String = "⚠ 致命威脅：" if lethal else "⚔ 下回意圖："
+			enemy_intent_label.text = "%s普攻約 %d 傷（防禦→%d｜暴擊 %d）%s%s" % [
+				warn_pfx, exp_d, grd_d, crt_d, st_txt, p2_txt
+			]
+			enemy_intent_label.modulate = Color(1.0, 0.44, 0.38) if lethal else Color(1.0, 0.88, 0.56)
+	if defend_btn != null:
+		if bool(intent.get("frozen", false)):
+			defend_btn.text = "防禦\n[敵冰凍｜+8MP]"
+		else:
+			defend_btn.text = "防禦\n[降傷→%d｜+8MP]" % int(intent.get("guard_damage", 0))
 
 	if speed_btn != null:
 		var spd_now: int = GameState.get_combat_speed()

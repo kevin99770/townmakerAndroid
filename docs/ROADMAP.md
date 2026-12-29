@@ -74,6 +74,7 @@
 - [x] ✅ 完成 v1.13.0 5 招新武器專屬技能、獨立翠綠「套裝」稀有度、7 大套裝共鳴與 24 詞綴／10 傳說：`skills.json`（`schema_version: 3`）擴充至 14 招主動技能（支援 2 段連擊、必中、任意異常追擊、額外吸血、命中護盾）；`affixes.json`（`schema_version: 4`）新增翠綠 `set` 獨立稀有度（8 件套裝範本、`✦套` 角標、批次分解保護）、5 條跨界詞綴與 4 件新傳說；`sets.json`（`schema_version: 2`）擴充至 7 套雙件共鳴（全 6 套無頭測試共 1,874 項檢查通過）
 - [x] ✅ 完成 v1.14.0 戰鬥倍速 `1×/2×`、固定主塔弱怪一鍵掃蕩、即時傷害預覽與秘境 3 新奇遇／2 新詞條：持久化 `combat_speed` 支援雙模式＋設定切換；無頭 `CombatEngine.simulate_quick_sweep()` 開放非頭目安全壓制（`>= 65% HP`）一鍵掃蕩並統一 `GameState.settle_tower_enemy_victory()`；`preview_action_damage()` 提供主塔按鈕即時預估傷害與護盾；`realm_events.json` 擴充至 8 種事件房、`realm_rules.json` 擴充至 8 種地圖裝置詞條（套裝獵手／秘寶卡匣；全 6 套無頭測試共 1,902 項檢查通過）
 - [x] ✅ 完成 v1.15.0 16 項里程碑成就系統與鐵匠鋪裝備淬鍊升等（`iLv +1`）：新增 `data/achievements.json` + `AchievementSystem`（4 大分類 16 項里程碑、家園 `🏆成就(N)` 紅點與一鍵全領星鑽／金幣／功能卡）；新增 `LootGenerator.upgrade_equipment_level()` 與 `GameState.upgrade_equipment_level()` 保留詞綴／符文／套裝並依勇者等級上限重算底材成長（全 41 份 JSON、6 套測試共 1,922 項檢查通過、`V1150_SMOKE_OK` 零洩漏）
+- [x] ✅ 完成 v1.16.0 主塔敵方意圖預告、本層弱怪批次掃蕩、裝備收藏鎖定／一鍵最強配裝與圖鑑狩獵統計：無頭 `CombatEngine.preview_enemy_intent()` 預告下回普攻／防禦／暴擊傷害、異常機率、致命警示與頭目二階血線；`simulate_floor_quick_sweep()` 開放主塔頂列 `⚡ 掃蕩弱怪(N)` 連續安全清剿本層弱怪；新增 `LootGenerator.compute_equipment_power_score()`、裝備 `⭐` 收藏鎖定（防誤賣／誤分解）與 `GameState.auto_equip_best_gear()` 一鍵配裝；圖鑑新增冒險生涯總覽與 `player.bestiary_kills` 怪物解鎖／`★精通` 統計（全 41 份 JSON、6 套測試共 1,955 項檢查通過、`V1160_SMOKE_OK` 零洩漏）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

@@ -24,6 +24,7 @@ var mp_bar: ProgressBar
 var exp_bar: ProgressBar
 var diff_btn: Button
 var reset_nm_btn: Button
+var sweep_floor_btn: Button
 var storage_btn: Button
 var checkpoint_buttons: Dictionary = {}
 var floor_data: Dictionary = {}
@@ -99,6 +100,14 @@ func _build_ui() -> void:
 	reset_nm_btn.modulate = Color(1.0, 0.72, 0.68)
 	reset_nm_btn.pressed.connect(_on_reset_nightmare_pressed)
 	top_bar.add_child(reset_nm_btn)
+
+	sweep_floor_btn = Button.new()
+	sweep_floor_btn.text = "⚡ 掃蕩弱怪"
+	sweep_floor_btn.custom_minimum_size = Vector2(158, 46)
+	sweep_floor_btn.visible = false
+	sweep_floor_btn.modulate = Color(0.68, 1.0, 0.72)
+	sweep_floor_btn.pressed.connect(_on_floor_quick_sweep_pressed)
+	top_bar.add_child(sweep_floor_btn)
 
 	storage_btn = Button.new()
 	storage_btn.text = "儲物空間"
@@ -1108,6 +1117,92 @@ func _drink_potion(item_id: String) -> void:
 	_refresh()
 
 
+func _compute_floor_sweep_plan(floor_num: int, delta: Dictionary) -> Dictionary:
+	if floor_data.is_empty():
+		return {"eligible_count": 0, "total_hp_cost": 0, "swept_list": []}
+	var defeated: Array = delta.get("defeated_enemies", [])
+	var candidates: Array = []
+	for e_var: Variant in floor_data.get("enemies", []):
+		if typeof(e_var) != TYPE_DICTIONARY:
+			continue
+		var e: Dictionary = e_var
+		var inst_id: String = str(e.get("id", ""))
+		if defeated.has(inst_id):
+			continue
+		var e_unit: Dictionary = GameState.build_tower_enemy_unit(e, floor_num)
+		candidates.append({
+			"id": inst_id,
+			"enemy_entry": e,
+			"enemy_unit": e_unit
+		})
+	if candidates.is_empty():
+		return {"eligible_count": 0, "total_hp_cost": 0, "swept_list": []}
+	var eng := CombatEngineRef.new(
+		DataDB.elements_raw,
+		DataDB.statuses_by_id,
+		DataDB.combat_balance,
+		DataDB.skills_by_id,
+		DataDB.items_by_id
+	)
+	return eng.simulate_floor_quick_sweep(GameState.build_player_combat_unit(), candidates, 0.65)
+
+
+func _on_floor_quick_sweep_pressed() -> void:
+	if is_moving or floor_data.is_empty():
+		return
+	var floor_num: int = int(GameState.tower.get("current_floor", 1))
+	var delta: Dictionary = GameState.get_floor_delta(floor_num)
+	var plan: Dictionary = _compute_floor_sweep_plan(floor_num, delta)
+	var elig: int = int(plan.get("eligible_count", 0))
+	if elig <= 0:
+		AudioManager.play("error")
+		status_label.text = "本層目前沒有可安全一鍵掃蕩的弱怪（頭目與需耗血超過 35% 的強敵不納入掃蕩）。"
+		_refresh()
+		return
+	var hp_cost_est: int = int(plan.get("total_hp_cost", 0))
+	GameState.player["hp"] = max(1, int(plan.get("remaining_hp", int(GameState.player.get("hp", 1)))))
+	GameState.player["mp"] = int(plan.get("remaining_mp", int(GameState.player.get("mp", 0))))
+	var total_exp: int = 0
+	var swept_cnt: int = 0
+	var any_level_up: bool = false
+	var total_drops: Dictionary = {}
+	var bonus_notes: PackedStringArray = []
+	for item_v: Variant in plan.get("swept_list", []):
+		if typeof(item_v) != TYPE_DICTIONARY:
+			continue
+		var item: Dictionary = item_v
+		var inst_id: String = str(item.get("id", ""))
+		if GameState.is_tower_flag_set(floor_num, "defeated_enemies", inst_id):
+			continue
+		var e_unit: Dictionary = item.get("enemy_unit", {})
+		var settle_res: Dictionary = GameState.settle_tower_enemy_victory(e_unit, floor_num, inst_id, null, true)
+		swept_cnt += 1
+		var exp_g: int = int(settle_res.get("exp_gain", 0))
+		total_exp += exp_g
+		var lv_r: Dictionary = settle_res.get("lv_res", {})
+		if bool(lv_r.get("leveled_up", false)):
+			any_level_up = true
+		var drops_d: Dictionary = settle_res.get("drops", {})
+		for dk: Variant in drops_d.keys():
+			var dks: String = str(dk)
+			total_drops[dks] = int(total_drops.get(dks, 0)) + int(drops_d[dk])
+		for bn: String in settle_res.get("bonus_notes", PackedStringArray()):
+			bonus_notes.append(bn)
+		if DisplayServer.get_name() != "headless" and fx_layer != null:
+			var e_entry: Dictionary = item.get("enemy_entry", {})
+			var ec_arr: Array = e_entry.get("cell", [0, 0])
+			var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec_arr[0]), float(ec_arr[1]))) - fx_layer.get_global_rect().position
+			UIThemeHelperRef.spawn_floating_text(fx_layer, e_px + Vector2(0, -32), "⚡掃蕩 +%dEXP" % exp_g, Color(0.70, 1.0, 0.72), 23, 56.0, 1.05)
+	AudioManager.play("level_up" if any_level_up else "victory")
+	SaveManager.save_game()
+	var cost_txt: String = ("耗 %d HP" % hp_cost_est) if hp_cost_est > 0 else "無傷碾壓"
+	var bn_txt: String = ("｜" + "、".join(bonus_notes)) if not bonus_notes.is_empty() else ""
+	status_label.text = "⚡ 整層掃蕩完成！清剿 %d 隻弱怪（%s）：EXP +%d、戰利品 %s%s" % [
+		swept_cnt, cost_txt, total_exp, DataDB.format_materials(total_drops), bn_txt
+	]
+	_refresh()
+
+
 func _refresh() -> void:
 	var floor_num: int = int(GameState.tower.get("current_floor", 1))
 	floor_data = DataDB.get_tower_floor(floor_num)
@@ -1136,6 +1231,14 @@ func _refresh() -> void:
 		reset_nm_btn.visible = is_nm
 		if not _confirm_reset_nm:
 			reset_nm_btn.text = "重置惡夢"
+	if sweep_floor_btn != null:
+		var sweep_plan: Dictionary = _compute_floor_sweep_plan(floor_num, delta)
+		var sweep_cnt: int = int(sweep_plan.get("eligible_count", 0))
+		sweep_floor_btn.visible = sweep_cnt > 0
+		if sweep_cnt > 0:
+			var hp_c: int = int(sweep_plan.get("total_hp_cost", 0))
+			sweep_floor_btn.text = "⚡ 掃蕩弱怪(%d)" % sweep_cnt
+			sweep_floor_btn.tooltip_text = "一鍵連續掃蕩本層 %d 隻弱怪（預估扣 %d HP，跳過頭目並保留 ≥65%% HP）" % [sweep_cnt, hp_c]
 
 	_update_bar(hp_bar, int(GameState.player.get("hp", 120)), int(unit["max_hp"]), "HP")
 	_update_bar(mp_bar, int(GameState.player.get("mp", 50)), int(unit["max_mp"]), "MP")

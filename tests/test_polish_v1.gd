@@ -1595,6 +1595,115 @@ func _run_all() -> void:
 	var t_cap15: Dictionary = game_state.upgrade_equipment_level("inventory", 0)
 	_assert_true(not bool(t_cap15.get("ok", false)), "裝備達目前勇者等級上限（Lv.5）時不可越級淬鍊")
 
+	# ── 29. v1.16.0 敵方意圖預告、本層弱怪批次掃蕩、裝備收藏鎖定、一鍵最強配裝與圖鑑狩獵統計 ──
+	var eng16 := CombatEngine.new(
+		data_db.elements_raw,
+		data_db.statuses_by_id,
+		data_db.combat_balance,
+		data_db.skills_by_id,
+		data_db.items_by_id,
+		rng13
+	)
+	var hero16 := {"hp": 220, "max_hp": 220, "mp": 60, "max_mp": 60, "atk": 65, "def": 18, "speed": 18, "shield": 0, "statuses": {}, "cooldowns": {}, "total_crit_chance": 0.15, "total_crit_multiplier": 1.6}
+	var boss5_def16: Dictionary = data_db.get_enemy("boss_forest_guardian")
+	var boss5_u16 := {"hp": 200, "max_hp": 200, "atk": 32, "def": 10, "speed": 10, "element": "wood", "attack_element": "wood", "shield": 0, "statuses": {}, "is_boss": true, "_def": boss5_def16, "total_crit_chance": 0.10}
+	var intent_norm: Dictionary = eng16.preview_enemy_intent(boss5_u16, hero16)
+	_assert_true(not bool(intent_norm.get("frozen", true)), "未冰凍頭目意圖不應為 frozen")
+	_assert_true(int(intent_norm.get("expected_damage", 0)) >= 1, "敵方意圖普攻預估傷害應 >= 1")
+	_assert_true(int(intent_norm.get("guard_damage", 999)) <= int(intent_norm.get("expected_damage", 0)), "防禦預估傷害應小於等於普通來傷")
+	_assert_true(int(intent_norm.get("crit_damage", 0)) >= int(intent_norm.get("expected_damage", 0)), "暴擊預估傷害應大於等於普通來傷")
+	_assert_true(bool(intent_norm.get("phase2_pending", false)) and int(intent_norm.get("phase2_hp_threshold", 0)) > 0, "未覺醒頭目應顯示二階血線預告")
+	boss5_u16["phase2_triggered"] = true
+	var intent_after_p2: Dictionary = eng16.preview_enemy_intent(boss5_u16, hero16)
+	_assert_true(not bool(intent_after_p2.get("phase2_pending", true)), "已觸發二階頭目不應再顯示未覺醒預告")
+	boss5_u16["statuses"] = {"freeze": {"stacks": 1, "duration": 1}}
+	var intent_frz: Dictionary = eng16.preview_enemy_intent(boss5_u16, hero16)
+	_assert_true(bool(intent_frz.get("frozen", false)) and int(intent_frz.get("expected_damage", -1)) == 0, "冰凍中敵人意圖應回報 frozen=true 且傷害 0")
+
+	# 本層弱怪批次掃蕩模擬（跳過頭目與強敵，嚴守勝後剩血 >= 65%）
+	var weak_e1 := {"hp": 45, "max_hp": 45, "atk": 12, "def": 3, "speed": 8, "element": "wood", "shield": 0, "statuses": {}, "is_boss": false, "_def": data_db.get_enemy("wood_treant")}
+	var weak_e2 := {"hp": 55, "max_hp": 55, "atk": 14, "def": 4, "speed": 9, "element": "water", "shield": 0, "statuses": {}, "is_boss": false, "_def": data_db.get_enemy("water_slime")}
+	var boss_skip := {"hp": 40, "max_hp": 40, "atk": 10, "def": 2, "speed": 8, "element": "wood", "shield": 0, "statuses": {}, "is_boss": true, "_def": boss5_def16}
+	var titan_skip := {"hp": 9999, "max_hp": 9999, "atk": 999, "def": 100, "speed": 30, "element": "fire", "shield": 0, "statuses": {}, "is_boss": false, "_def": data_db.get_enemy("fire_imp")}
+	var sweep_plan16: Dictionary = eng16.simulate_floor_quick_sweep(hero16, [
+		{"id": "e_titan", "enemy_unit": titan_skip, "enemy_entry": {}},
+		{"id": "e_boss", "enemy_unit": boss_skip, "enemy_entry": {}},
+		{"id": "e_w2", "enemy_unit": weak_e2, "enemy_entry": {}},
+		{"id": "e_w1", "enemy_unit": weak_e1, "enemy_entry": {}}
+	], 0.65)
+	_assert_eq(int(sweep_plan16.get("eligible_count", -1)), 2, "整層掃蕩應僅納入 2 隻弱怪並跳過頭目與強敵")
+	_assert_true(int(sweep_plan16.get("remaining_hp", 0)) >= int(floor(220.0 * 0.65)), "整層掃蕩後剩餘 HP 應 >= 65% 安全線")
+	var swept_ids16: Array = []
+	for sw_v: Variant in sweep_plan16.get("swept_list", []):
+		swept_ids16.append(str((sw_v as Dictionary).get("id", "")))
+	_assert_true(swept_ids16.has("e_w1") and swept_ids16.has("e_w2") and not swept_ids16.has("e_boss") and not swept_ids16.has("e_titan"), "掃蕩清單應精確包含 2 隻弱怪")
+
+	# 裝備綜合戰力評分、⭐收藏鎖定防誤賣／誤分解、一鍵最強配裝
+	game_state.reset_new_game()
+	game_state.player["level"] = 5
+	var starter_w: Dictionary = game_state.player["equipment"]["weapon"]
+	var strong_w5: Dictionary = lg13.generate_equipment("flame_greatsword", 0.0, rng13, "rare", 5)
+	var over_lvl_w20: Dictionary = lg13.generate_equipment("flame_greatsword", 0.0, rng13, "unique", 20)
+	var strong_a5: Dictionary = lg13.generate_equipment("sylvan_robe", 0.0, rng13, "rare", 5)
+	var acc_low: Dictionary = lg13.generate_equipment("copper_ring", 0.0, rng13, "common", 1)
+	var acc_mid: Dictionary = lg13.generate_equipment("emerald_pendant", 0.0, rng13, "magic", 4)
+	var acc_hi: Dictionary = lg13.generate_equipment("ruby_signet", 0.0, rng13, "rare", 5)
+	_assert_true(game_state.get_equipment_power_score(strong_w5) > game_state.get_equipment_power_score(starter_w), "Lv.5 稀有武器裝評應高於新手短劍")
+
+	var fav_common: Dictionary = lg13.generate_equipment("twin_daggers", 0.0, rng13, "common", 1)
+	var free_common: Dictionary = lg13.generate_equipment("twin_daggers", 0.0, rng13, "common", 1)
+	game_state.player["inventory_equipment"] = [fav_common, free_common]
+	var fav_on: Dictionary = game_state.toggle_equipment_favorite("inventory", 0)
+	_assert_true(bool(fav_on.get("ok", false)) and bool(fav_on.get("is_favorite", false)), "toggle_equipment_favorite 應成功鎖定裝備")
+	_assert_eq(game_state.sell_inventory_equipment(0), 0, "已收藏鎖定裝備不可出售")
+	var fav_sv_fail: Dictionary = game_state.salvage_inventory_equipment(0, rng13)
+	_assert_true(not bool(fav_sv_fail.get("ok", true)) and str(fav_sv_fail.get("error", "")) == "favorite_locked", "已收藏鎖定裝備單件分解應回傳 favorite_locked")
+	_assert_eq(game_state.count_salvageable_by_max_rarity("common"), 1, "批次可分解計數應排除已收藏鎖定裝備")
+	var batch_sv16: Dictionary = game_state.salvage_inventory_by_max_rarity("magic", rng13)
+	_assert_true(bool(batch_sv16.get("ok", false)) and int(batch_sv16.get("count", 0)) == 1, "一鍵批次分解應僅分解未鎖定的 1 件")
+	_assert_eq((game_state.player["inventory_equipment"] as Array).size(), 1, "批次分解後已收藏鎖定裝備仍應留存於背包")
+	var fav_off: Dictionary = game_state.toggle_equipment_favorite("inventory", 0)
+	_assert_true(bool(fav_off.get("ok", false)) and not bool(fav_off.get("is_favorite", true)), "再次呼叫 toggle_equipment_favorite 應解除鎖定")
+	_assert_true(game_state.sell_inventory_equipment(0) > 0, "解除鎖定後應可正常出售")
+
+	# 一鍵最強配裝：不裝備超等 Lv.20 裝、不遺失裝備、重複呼叫冪等、戰鬥中阻擋
+	game_state.player["inventory_equipment"] = [strong_w5, over_lvl_w20, strong_a5, acc_low, acc_mid, acc_hi]
+	var total_items_before: int = 2 + (game_state.player["inventory_equipment"] as Array).size()
+	var auto_res1: Dictionary = game_state.auto_equip_best_gear()
+	_assert_true(bool(auto_res1.get("ok", false)) and int(auto_res1.get("changed_count", 0)) == 4, "一鍵最強配裝應替換 4 個部位")
+	var worn16: Dictionary = game_state.player["equipment"]
+	_assert_eq(int((worn16["weapon"] as Dictionary).get("req_level", 0)), 5, "一鍵配裝應穿戴 Lv.5 稀有武器而非超等 Lv.20 武器")
+	_assert_eq(str((worn16["armor"] as Dictionary).get("item_id", "")), "sylvan_robe", "一鍵配裝應穿戴最強防具")
+	_assert_true(worn16["accessory_1"] != null and worn16["accessory_2"] != null, "一鍵配裝應填滿 2 格飾品")
+	var worn_cnt16: int = 0
+	for sk16: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		if typeof(worn16.get(sk16, null)) == TYPE_DICTIONARY:
+			worn_cnt16 += 1
+	_assert_eq(worn_cnt16 + (game_state.player["inventory_equipment"] as Array).size(), total_items_before, "一鍵配裝前後裝備總件數必須完全一致")
+	var auto_res2: Dictionary = game_state.auto_equip_best_gear()
+	_assert_true(bool(auto_res2.get("ok", false)) and int(auto_res2.get("changed_count", -1)) == 0, "已是最佳配裝時再次一鍵配裝應回報 0 變更")
+	game_state.is_in_combat = true
+	var auto_blocked: Dictionary = game_state.auto_equip_best_gear()
+	_assert_true(not bool(auto_blocked.get("ok", true)), "戰鬥中應阻擋一鍵最強配裝")
+	game_state.is_in_combat = false
+
+	# 圖鑑怪物狩獵統計與舊存檔遷移
+	game_state.reset_new_game()
+	var bsum0: Dictionary = game_state.get_bestiary_summary()
+	_assert_eq(int(bsum0.get("discovered", -1)), 0, "全新開局圖鑑解鎖應為 0")
+	_assert_eq(int(bsum0.get("mastered", -1)), 0, "全新開局圖鑑精通應為 0")
+	var tr_u16: Dictionary = game_state.build_tower_enemy_unit({"id": "t_f1_1", "enemy_id": "wood_treant"}, 1)
+	game_state.settle_tower_enemy_victory(tr_u16, 1, "t_f1_1", rng13, false)
+	_assert_eq(game_state.get_enemy_kill_count("wood_treant"), 1, "主塔擊殺應累計怪物圖鑑擊殺數 +1")
+	_assert_eq(int(game_state.get_bestiary_summary().get("discovered", 0)), 1, "擊殺 1 種怪物後圖鑑解鎖數應為 1")
+	game_state.record_enemy_kill("wood_treant", 9)
+	_assert_eq(game_state.get_enemy_kill_count("wood_treant"), 10, "累計擊殺 10 次應達精通門檻")
+	_assert_eq(int(game_state.get_bestiary_summary().get("mastered", 0)), 1, "達 10 殺應計入 1 種圖鑑精通")
+	var legacy16: Dictionary = game_state.to_save_dict()
+	(legacy16["player"] as Dictionary).erase("bestiary_kills")
+	game_state.from_save_dict(legacy16)
+	_assert_true(game_state.player.has("bestiary_kills") and typeof(game_state.player["bestiary_kills"]) == TYPE_DICTIONARY, "舊存檔遷移應自動補齊 bestiary_kills 字典")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

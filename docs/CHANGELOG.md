@@ -4,6 +4,20 @@
 
 ---
 
+## v1.16.0（2026-12-29）
+
+- **主塔戰鬥敵方下回意圖與防禦減傷預告**（[combat_engine.gd](../scripts/core/combat_engine.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)）：
+  - 無頭引擎新增 `CombatEngine.preview_enemy_intent()`：即時預估敵方下回合行動意圖（冰凍跳過 `0 傷`、普攻預期來傷、防禦減傷後來傷、暴擊來傷、命中附加異常機率與頭目半血二階覺醒血線預告），並在來傷大於等於勇者目前生命加護盾時亮紅警示 **`⚠ 致命威脅`**；防禦按鈕同步即時顯示 **`[降傷→X｜+8MP]`**。
+- **固定主塔一鍵掃蕩本層弱怪（`⚡ 掃蕩弱怪(N)`）**（[combat_engine.gd](../scripts/core/combat_engine.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)）：
+  - 無頭引擎新增 `CombatEngine.simulate_floor_quick_sweep()`：自動過濾頭目、由弱到強連續模擬扣血並嚴守勝後剩餘 HP `>= 65%` 安全線；主塔頂列動態顯示 **`⚡ 掃蕩弱怪(N)`**，一鍵清剿本層可安全壓制之全部弱怪並共用 `GameState.settle_tower_enemy_victory()` 完整發放經驗、戰利品、惡夢掉落與成就計數。
+- **鐵匠鋪裝備收藏鎖定（`⭐`）與一鍵最強配裝（`⚔ 一鍵最強配裝`）**（[loot_generator.gd](../scripts/core/loot_generator.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[equipment_grid_ui.gd](../scripts/ui/equipment_grid_ui.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 無頭核心新增 `LootGenerator.compute_equipment_power_score()` 計算單件裝備綜合戰力評分（底材、詞綴、稀有度、符文、元素灌注與裝備技能），於鐵匠鋪詳情顯示 **`裝評 X.X`**。
+  - 新增 `GameState.toggle_equipment_favorite()` 支援穿戴與背包裝備收藏鎖定，方格角標顯示金星 **`⭐鎖`／`⭐`**，並在底層與 UI 雙重防呆阻擋出售、單件分解與一鍵批次分解誤刪。
+  - 新增 `GameState.auto_equip_best_gear()`：嚴格遵守 `req_level <= player.level` 與非戰鬥限制，跨穿戴與背包自動選配綜合評分最高之武器、防具與雙飾品（確保總件數守恆、無裝備遺失且重複點擊冪等）。
+- **圖鑑怪物狩獵統計與冒險生涯總覽**（[game_state.gd](../scripts/autoload/game_state.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 新增持久化 `player.bestiary_kills`（舊存檔無痛遷移），自動累計固定主塔（含掃蕩）與隨機秘境每種怪物之擊殺數；圖鑑頂部新增 **冒險生涯總覽卡**（累計擊殺、圖鑑解鎖／精通進度、主塔／秘境最高紀錄與掃蕩／奇遇／鍛造次數），各怪物條目顯示 **`？未遭遇`／`✓已遭遇(N殺)`／`★精通(≥10殺)`** 與頭目二階提示。
+- 驗證：41 份 JSON、無頭匯入、全 6 套測試共 **`1,955`** 項檢查通過（`test_polish_v1.gd` **`1,212`** 項）；`V1160_SMOKE_OK` 全四場景 `--verbose` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
 ## v1.15.0（2026-12-28）
 
 - **16 項資料驅動里程碑成就系統**（[achievements.json](../data/achievements.json) `schema_version: 1`、[achievement_system.gd](../scripts/core/achievement_system.gd)、[data_db.gd](../scripts/autoload/data_db.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：

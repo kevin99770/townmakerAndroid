@@ -528,3 +528,81 @@ func upgrade_equipment_level(eq: Dictionary, max_ilvl: int = 30) -> Dictionary:
 		"new_base_stats": new_base
 	}
 
+
+## 無頭計算單件裝備綜合戰力評分（供一鍵最強配裝與裝備評比使用，不依賴 UI 或場景節點）。
+static func compute_equipment_power_score(eq: Dictionary, item_def: Dictionary = {}) -> float:
+	if eq.is_empty():
+		return 0.0
+	var score: float = float(max(1, int(eq.get("item_level", 1)))) * 2.0
+	var rid: String = str(eq.get("rarity", "common"))
+	match rid:
+		"magic":
+			score += 8.0
+		"rare":
+			score += 18.0
+		"set":
+			score += 28.0
+		"unique":
+			score += 34.0
+
+	var bstats: Dictionary = eq.get("base_stats", {})
+	if bstats.is_empty() and not item_def.is_empty():
+		bstats = item_def.get("base_stats", {})
+	for k_v: Variant in bstats.keys():
+		var k: String = str(k_v)
+		var v: float = float(bstats[k_v])
+		score += _score_stat_entry(k, v, k.contains("chance") or k.contains("bonus") or k.contains("lifesteal") or k.contains("resistance") or k.contains("ratio"))
+
+	for a_v: Variant in eq.get("affixes", []):
+		if typeof(a_v) != TYPE_DICTIONARY:
+			continue
+		var a: Dictionary = a_v
+		score += _score_stat_entry(str(a.get("stat", "")), float(a.get("value", 0.0)), bool(a.get("is_ratio", false)))
+
+	var runes: Array = eq.get("socketed_runes", [])
+	score += float(runes.size()) * 12.0
+
+	var inf_v: Variant = eq.get("infusion", eq.get("element_infusions", null))
+	if typeof(inf_v) == TYPE_ARRAY:
+		score += float((inf_v as Array).size()) * 10.0
+	elif typeof(inf_v) == TYPE_DICTIONARY:
+		score += float((inf_v as Dictionary).size()) * 10.0
+
+	if not str(item_def.get("granted_skill_id", eq.get("granted_skill_id", ""))).is_empty():
+		score += 15.0
+
+	return snappedf(score, 0.1)
+
+
+static func _score_stat_entry(stat_name: String, val: float, is_ratio: bool) -> float:
+	match stat_name:
+		"atk":
+			return val * 4.0
+		"def":
+			return val * 3.5
+		"max_hp":
+			return val * 0.45
+		"max_mp":
+			return val * 0.50
+		"speed":
+			return val * 2.5
+		"hp_regen_per_turn":
+			return val * 2.8
+		"mp_regen_per_turn":
+			return val * 2.4
+		"thorns_damage":
+			return val * 1.8
+		"base_crit_chance", "crit_chance", "crit_chance_increased":
+			return val * 260.0
+		"crit_damage", "crit_damage_bonus":
+			return val * 110.0
+		"dodge_chance":
+			return val * 240.0
+		"physical_lifesteal", "elemental_lifesteal":
+			return val * 280.0
+		"all_elemental_damage", "all_elemental_resistance":
+			return val * 200.0
+		_:
+			return val * (140.0 if is_ratio else 1.5)
+
+

@@ -109,7 +109,8 @@ func reset_new_game() -> void:
 			"forge_actions": 0,
 			"quick_sweeps": 0
 		},
-		"claimed_achievements": []
+		"claimed_achievements": [],
+		"bestiary_kills": {}
 	}
 
 	homeland = {
@@ -575,6 +576,8 @@ func from_save_dict(data: Dictionary) -> void:
 		player["stats_log"] = sl_d
 	if not player.has("claimed_achievements") or typeof(player["claimed_achievements"]) != TYPE_ARRAY:
 		player["claimed_achievements"] = []
+	if not player.has("bestiary_kills") or typeof(player["bestiary_kills"]) != TYPE_DICTIONARY:
+		player["bestiary_kills"] = {}
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
@@ -1660,6 +1663,8 @@ func sell_inventory_equipment(inv_index: int) -> int:
 	if inv_index < 0 or inv_index >= inv.size():
 		return 0
 	var eq: Dictionary = inv[inv_index]
+	if bool(eq.get("is_favorite", false)):
+		return 0
 	var value: int = get_equipment_sell_value_with_perks(eq)
 	inv.remove_at(inv_index)
 	player["inventory_equipment"] = inv
@@ -1668,7 +1673,7 @@ func sell_inventory_equipment(inv_index: int) -> int:
 	return value
 
 
-## ─── v1.3.0 裝備分解與批次分解（僅回收背包裝備，絕不觸及穿戴中、稀有或傳說裝） ───
+## ─── v1.3.0 裝備分解與批次分解（僅回收背包裝備，絕不觸及穿戴中、⭐收藏鎖定、稀有、套裝或傳說裝） ───
 
 func get_salvage_preview(eq: Dictionary) -> Dictionary:
 	var forge_cfg: Dictionary = DataDB.recipes_data.get("forge", {})
@@ -1692,8 +1697,10 @@ func count_salvageable_by_max_rarity(max_rarity: String) -> int:
 		return 0
 	var count: int = 0
 	for eq_v: Variant in player.get("inventory_equipment", []):
-		if typeof(eq_v) == TYPE_DICTIONARY and allowed.has(str((eq_v as Dictionary).get("rarity", "common"))):
-			count += 1
+		if typeof(eq_v) == TYPE_DICTIONARY:
+			var eq_d: Dictionary = eq_v
+			if not bool(eq_d.get("is_favorite", false)) and allowed.has(str(eq_d.get("rarity", "common"))):
+				count += 1
 	return count
 
 
@@ -1704,6 +1711,8 @@ func salvage_inventory_equipment(inv_index: int, rng: RandomNumberGenerator = nu
 	if inv_index < 0 or inv_index >= inv.size():
 		return {"ok": false, "error": "invalid_index"}
 	var eq: Dictionary = inv[inv_index]
+	if bool(eq.get("is_favorite", false)):
+		return {"ok": false, "error": "favorite_locked"}
 	var preview: Dictionary = get_salvage_preview(eq)
 	var use_rng: RandomNumberGenerator = rng if rng != null else RandomNumberGenerator.new()
 	if rng == null:
@@ -1746,7 +1755,7 @@ func salvage_inventory_by_max_rarity(max_rarity: String, rng: RandomNumberGenera
 		if typeof(eq_v) != TYPE_DICTIONARY:
 			continue
 		var eq: Dictionary = eq_v
-		if allowed.has(str(eq.get("rarity", "common"))):
+		if not bool(eq.get("is_favorite", false)) and allowed.has(str(eq.get("rarity", "common"))):
 			var preview: Dictionary = get_salvage_preview(eq)
 			total_rewards["stone_chunk"] = int(total_rewards.get("stone_chunk", 0)) + int(preview["stone_chunk"])
 			total_rewards["gold"] = int(total_rewards.get("gold", 0)) + int(preview["gold"])
@@ -2794,6 +2803,7 @@ func settle_tower_enemy_victory(
 	var enemy_def: Dictionary = enemy_unit.get("_def", {})
 	if enemy_def.is_empty():
 		enemy_def = DataDB.get_enemy(str(enemy_unit.get("enemy_id", "")))
+	record_enemy_kill(str(enemy_def.get("id", enemy_unit.get("enemy_id", ""))))
 	var base_drops: Dictionary = {}
 	for drop_var: Variant in enemy_def.get("neutral_drops", []):
 		var d: Dictionary = drop_var
@@ -3071,6 +3081,213 @@ func upgrade_equipment_level(source: String, slot_or_index: Variant) -> Dictiona
 		"new_ilvl": int(up_res["new_ilvl"]),
 		"cost": mat_cost
 	}
+
+
+## ─── v1.16.0 裝備收藏鎖定、一鍵最強配裝與圖鑑怪物狩獵統計 ───
+
+func toggle_equipment_favorite(source: String, slot_or_index: Variant) -> Dictionary:
+	var eq: Dictionary = _resolve_target_equipment(source, slot_or_index)
+	if eq.is_empty():
+		return {"ok": false, "is_favorite": false, "name_zh": ""}
+	var updated: Dictionary = eq.duplicate(true)
+	var next_fav: bool = not bool(updated.get("is_favorite", false))
+	updated["is_favorite"] = next_fav
+	_write_target_equipment(source, slot_or_index, updated)
+	return {
+		"ok": true,
+		"is_favorite": next_fav,
+		"name_zh": str(updated.get("name_zh", "裝備"))
+	}
+
+
+func get_equipment_power_score(eq: Dictionary) -> float:
+	if eq.is_empty():
+		return 0.0
+	var item_def: Dictionary = DataDB.get_item(str(eq.get("item_id", "")))
+	return LootGeneratorRef.compute_equipment_power_score(eq, item_def)
+
+
+func auto_equip_best_gear() -> Dictionary:
+	if is_in_combat:
+		return {"ok": false, "changed_count": 0, "changed_slots": [], "reason": "戰鬥中不可更換裝備。"}
+	var equip: Dictionary = player.get("equipment", {})
+	var inv: Array = player.get("inventory_equipment", [])
+	var pool: Array[Dictionary] = []
+	var old_cids: Dictionary = {"weapon": -1, "armor": -1, "accessory_1": -1, "accessory_2": -1}
+	var next_cid: int = 0
+
+	for sk: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		var ev: Variant = equip.get(sk, null)
+		if typeof(ev) == TYPE_DICTIONARY and not (ev as Dictionary).is_empty():
+			var eq_d: Dictionary = ev
+			var slot_type: String = str(eq_d.get("slot", DataDB.get_item(str(eq_d.get("item_id", ""))).get("slot", "weapon")))
+			pool.append({
+				"cid": next_cid,
+				"eq": eq_d,
+				"slot_type": slot_type,
+				"orig_slot": sk,
+				"score": get_equipment_power_score(eq_d),
+				"eligible": true
+			})
+			old_cids[sk] = next_cid
+			next_cid += 1
+
+	for i in range(inv.size()):
+		var iv: Variant = inv[i]
+		if typeof(iv) != TYPE_DICTIONARY or (iv as Dictionary).is_empty():
+			continue
+		var eq_b: Dictionary = iv
+		var slot_type_b: String = str(eq_b.get("slot", DataDB.get_item(str(eq_b.get("item_id", ""))).get("slot", "weapon")))
+		pool.append({
+			"cid": next_cid,
+			"eq": eq_b,
+			"slot_type": slot_type_b,
+			"orig_slot": "",
+			"score": get_equipment_power_score(eq_b),
+			"eligible": can_equip_item(eq_b)
+		})
+		next_cid += 1
+
+	var by_slot: Dictionary = {"weapon": [], "armor": [], "accessory": []}
+	for entry: Dictionary in pool:
+		if not bool(entry["eligible"]):
+			continue
+		var st: String = str(entry["slot_type"])
+		if by_slot.has(st):
+			(by_slot[st] as Array).append(entry)
+
+	var cmp := func(a: Dictionary, b: Dictionary) -> bool:
+		var sa: float = float(a["score"])
+		var sb: float = float(b["score"])
+		if absf(sa - sb) > 0.001:
+			return sa > sb
+		var a_worn: bool = not str(a["orig_slot"]).is_empty()
+		var b_worn: bool = not str(b["orig_slot"]).is_empty()
+		if a_worn != b_worn:
+			return a_worn
+		return int(a["cid"]) < int(b["cid"])
+
+	for st_k: String in ["weapon", "armor", "accessory"]:
+		(by_slot[st_k] as Array).sort_custom(cmp)
+
+	var chosen: Dictionary = {"weapon": null, "armor": null, "accessory_1": null, "accessory_2": null}
+	if not (by_slot["weapon"] as Array).is_empty():
+		chosen["weapon"] = (by_slot["weapon"] as Array)[0]
+	if not (by_slot["armor"] as Array).is_empty():
+		chosen["armor"] = (by_slot["armor"] as Array)[0]
+
+	var acc_list: Array = by_slot["accessory"]
+	if acc_list.size() == 1:
+		var only_acc: Dictionary = acc_list[0]
+		if str(only_acc["orig_slot"]) == "accessory_2":
+			chosen["accessory_2"] = only_acc
+		else:
+			chosen["accessory_1"] = only_acc
+	elif acc_list.size() >= 2:
+		var a0: Dictionary = acc_list[0]
+		var a1: Dictionary = acc_list[1]
+		var c0: int = int(a0["cid"])
+		var c1: int = int(a1["cid"])
+		var o1: int = int(old_cids["accessory_1"])
+		var o2: int = int(old_cids["accessory_2"])
+		if (c0 == o1 and c1 == o2) or (c0 == o2 and c1 == o1):
+			chosen["accessory_1"] = a0 if c0 == o1 else a1
+			chosen["accessory_2"] = a1 if c1 == o2 else a0
+		elif c0 == o2 or c1 == o1:
+			chosen["accessory_1"] = a1 if c1 == o1 else a0
+			chosen["accessory_2"] = a0 if c0 == o2 else a1
+		else:
+			chosen["accessory_1"] = a0
+			chosen["accessory_2"] = a1
+
+	var chosen_cids: Dictionary = {}
+	var changed_slots: Array[String] = []
+	var total_score: float = 0.0
+	var new_equip: Dictionary = {}
+	for sk2: String in ["weapon", "armor", "accessory_1", "accessory_2"]:
+		var pick_v: Variant = chosen[sk2]
+		if typeof(pick_v) == TYPE_DICTIONARY:
+			var pick: Dictionary = pick_v
+			var pcid: int = int(pick["cid"])
+			chosen_cids[pcid] = true
+			new_equip[sk2] = pick["eq"]
+			total_score += float(pick["score"])
+			if pcid != int(old_cids[sk2]):
+				changed_slots.append(sk2)
+		else:
+			new_equip[sk2] = null
+			if int(old_cids[sk2]) != -1:
+				changed_slots.append(sk2)
+
+	if changed_slots.is_empty():
+		return {
+			"ok": true,
+			"changed_count": 0,
+			"changed_slots": [],
+			"total_score": snappedf(total_score, 0.1),
+			"reason": "目前已穿戴各部位最強裝備！"
+		}
+
+	var new_inv: Array = []
+	for entry2: Dictionary in pool:
+		if not chosen_cids.has(int(entry2["cid"])) and str(entry2["orig_slot"]).is_empty():
+			new_inv.append(entry2["eq"])
+	for entry3: Dictionary in pool:
+		if not chosen_cids.has(int(entry3["cid"])) and not str(entry3["orig_slot"]).is_empty():
+			new_inv.append(entry3["eq"])
+
+	player["equipment"] = new_equip
+	player["inventory_equipment"] = new_inv
+	sanitize_active_skills()
+	var unit: Dictionary = build_player_combat_unit()
+	player["hp"] = min(int(player.get("hp", unit["max_hp"])), int(unit["max_hp"]))
+	player["mp"] = min(int(player.get("mp", unit["max_mp"])), int(unit["max_mp"]))
+	state_changed.emit()
+	return {
+		"ok": true,
+		"changed_count": changed_slots.size(),
+		"changed_slots": changed_slots,
+		"total_score": snappedf(total_score, 0.1),
+		"reason": ""
+	}
+
+
+func record_enemy_kill(enemy_id: String, delta: int = 1) -> int:
+	if enemy_id.is_empty() or delta <= 0:
+		return get_enemy_kill_count(enemy_id)
+	var bk: Dictionary = player.get("bestiary_kills", {})
+	var nxt: int = max(0, int(bk.get(enemy_id, 0)) + delta)
+	bk[enemy_id] = nxt
+	player["bestiary_kills"] = bk
+	return nxt
+
+
+func get_enemy_kill_count(enemy_id: String) -> int:
+	if enemy_id.is_empty():
+		return 0
+	return max(0, int((player.get("bestiary_kills", {}) as Dictionary).get(enemy_id, 0)))
+
+
+func get_bestiary_summary() -> Dictionary:
+	var bk: Dictionary = player.get("bestiary_kills", {})
+	var total_species: int = DataDB.enemies_by_id.size()
+	var discovered: int = 0
+	var mastered: int = 0
+	var total_bestiary_kills: int = 0
+	for eid_v: Variant in DataDB.enemies_by_id.keys():
+		var cnt: int = max(0, int(bk.get(str(eid_v), 0)))
+		total_bestiary_kills += cnt
+		if cnt >= 1:
+			discovered += 1
+		if cnt >= 10:
+			mastered += 1
+	return {
+		"total_species": total_species,
+		"discovered": discovered,
+		"mastered": mastered,
+		"total_kills": total_bestiary_kills
+	}
+
 
 
 

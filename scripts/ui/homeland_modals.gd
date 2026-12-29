@@ -15,7 +15,7 @@ const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
 
-const APP_VERSION_TEXT := "v1.15.0-test"
+const APP_VERSION_TEXT := "v1.16.0-test"
 
 signal message_emitted(text: String)
 
@@ -469,7 +469,7 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 		if forge_confirm_salvage_mode != "common":
 			forge_confirm_salvage_mode = "common"
 			AudioManager.play("error")
-			feedback_label.text = "再次點擊「確認分解 %d件」即可一鍵分解全部普通白裝（不影響穿戴與藍／黃／橘裝）。" % common_cnt
+			feedback_label.text = "再次點擊「確認分解 %d件」即可一鍵分解全部普通白裝（穿戴中、⭐收藏鎖定與藍／黃／綠／橘裝皆會保留）。" % common_cnt
 			_rebuild_content()
 			return
 		var sres: Dictionary = GameState.salvage_inventory_by_max_rarity("common", rng)
@@ -497,7 +497,7 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 		if forge_confirm_salvage_mode != "magic":
 			forge_confirm_salvage_mode = "magic"
 			AudioManager.play("error")
-			feedback_label.text = "再次點擊「確認分解 %d件」即可分解全部普通＋魔法裝備（保留稀有黃裝與傳說橘裝）。" % magic_cnt
+			feedback_label.text = "再次點擊「確認分解 %d件」即可分解全部普通＋魔法裝備（保留⭐收藏鎖定、稀有黃裝、套裝綠裝與傳說橘裝）。" % magic_cnt
 			_rebuild_content()
 			return
 		var sres: Dictionary = GameState.salvage_inventory_by_max_rarity("magic", rng)
@@ -512,6 +512,39 @@ func _build_forge_bag_view(forge_cfg: Dictionary) -> void:
 			_rebuild_content()
 	)
 	ctrl_row.add_child(sv_magic_btn)
+
+	var auto_eq_btn := Button.new()
+	auto_eq_btn.text = "⚔ 一鍵最強配裝"
+	auto_eq_btn.custom_minimum_size = Vector2(148, 38)
+	auto_eq_btn.modulate = Color(0.68, 0.98, 0.78)
+	auto_eq_btn.tooltip_text = "依裝備綜合戰力評分自動替換各部位可穿戴最強裝備（不影響需求等級不足的裝備）"
+	auto_eq_btn.pressed.connect(func() -> void:
+		var ares: Dictionary = GameState.auto_equip_best_gear()
+		if not bool(ares.get("ok", false)):
+			AudioManager.play("error")
+			feedback_label.text = str(ares.get("reason", "無法自動配裝。"))
+			return
+		var ch_cnt: int = int(ares.get("changed_count", 0))
+		if ch_cnt <= 0:
+			AudioManager.play("tap")
+			feedback_label.text = str(ares.get("reason", "目前已穿戴各部位最強裝備！"))
+			return
+		forge_selected_source = "equipped"
+		forge_selected_inv_index = -1
+		forge_locked_affix_indices.clear()
+		forge_confirm_salvage_mode = ""
+		SaveManager.save_game()
+		AudioManager.play("level_up")
+		var slot_map := {"weapon": "武器", "armor": "防具", "accessory_1": "飾品1", "accessory_2": "飾品2"}
+		var ch_zh: PackedStringArray = []
+		for sk_v: Variant in ares.get("changed_slots", []):
+			ch_zh.append(str(slot_map.get(str(sk_v), str(sk_v))))
+		feedback_label.text = "⚔ 一鍵最強配裝完成！已自動更換 %d 個部位（%s），總裝評 %.1f。" % [
+			ch_cnt, "、".join(ch_zh), float(ares.get("total_score", 0.0))
+		]
+		_rebuild_content()
+	)
+	ctrl_row.add_child(auto_eq_btn)
 
 	# 過濾後的背包索引列表
 	var filtered_indices: Array[int] = []
@@ -653,15 +686,19 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 	d_title.modulate = sel_col.lightened(0.22)
 	d_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_vb.add_child(d_title)
+	var is_fav: bool = bool(sel_eq.get("is_favorite", false))
+	var eq_score: float = GameState.get_equipment_power_score(sel_eq)
 	var sub_l := Label.new()
-	sub_l.text = "%s｜部位：%s｜需求 Lv.%d%s" % [
+	sub_l.text = "%s｜部位：%s｜需求 Lv.%d%s｜裝評 %.1f%s" % [
 		"背包中" if is_bag else ("穿戴於：" + str(slot_labels.get(selected_equip_slot, ""))),
 		str(slot_labels.get(sel_slot, sel_slot)),
 		req_lvl,
-		"" if can_eq else "（等級不足！）"
+		"" if can_eq else "（等級不足！）",
+		eq_score,
+		"｜⭐已鎖定" if is_fav else ""
 	]
 	sub_l.add_theme_font_size_override("font_size", 15)
-	sub_l.modulate = Color(1.0, 0.56, 0.52) if (is_bag and not can_eq) else Color(0.84, 0.86, 0.90)
+	sub_l.modulate = Color(1.0, 0.56, 0.52) if (is_bag and not can_eq) else (Color(1.0, 0.92, 0.54) if is_fav else Color(0.84, 0.86, 0.90))
 	title_vb.add_child(sub_l)
 
 	# 基礎屬性與差值
@@ -937,12 +974,30 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 	)
 	act_row.add_child(temper_btn)
 
+	# 收藏鎖定（防誤賣／誤分解）
+	var fav_btn := Button.new()
+	fav_btn.text = "⭐ 已鎖定" if is_fav else "☆ 收藏鎖定"
+	fav_btn.custom_minimum_size = Vector2(126, 46)
+	fav_btn.modulate = Color(1.0, 0.90, 0.42) if is_fav else Color(0.86, 0.88, 0.94)
+	fav_btn.tooltip_text = "開啟收藏鎖定後，此裝備不會被出售、單件分解或一鍵批次分解誤刪"
+	fav_btn.pressed.connect(func() -> void:
+		var fres: Dictionary = GameState.toggle_equipment_favorite(target_src, target_ref)
+		if bool(fres.get("ok", false)):
+			SaveManager.save_game()
+			AudioManager.play("tap")
+			var now_fav: bool = bool(fres.get("is_favorite", false))
+			feedback_label.text = ("⭐ 已收藏鎖定【%s】（防誤賣／防誤分解）" if now_fav else "已解除【%s】的收藏鎖定。") % str(fres.get("name_zh", "裝備"))
+			_rebuild_content()
+	)
+	act_row.add_child(fav_btn)
+
 	if is_bag:
 		var target_idx2: int = forge_selected_inv_index
 		var sv_btn := Button.new()
 		var sh_note: String = ("+%d碎" % int(salvage_prev["random_shards"])) if int(salvage_prev["random_shards"]) > 0 else ""
-		sv_btn.text = "分解 (+%dG+%d石%s)" % [int(salvage_prev["gold"]), int(salvage_prev["stone_chunk"]), sh_note]
+		sv_btn.text = "分解（已鎖定）" if is_fav else ("分解 (+%dG+%d石%s)" % [int(salvage_prev["gold"]), int(salvage_prev["stone_chunk"]), sh_note])
 		sv_btn.custom_minimum_size = Vector2(180, 46)
+		sv_btn.disabled = is_fav
 		sv_btn.modulate = Color(0.80, 0.94, 1.0)
 		sv_btn.pressed.connect(func() -> void:
 			var sres: Dictionary = GameState.salvage_inventory_equipment(target_idx2, rng)
@@ -957,8 +1012,9 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 		act_row.add_child(sv_btn)
 
 		var sell_btn := Button.new()
-		sell_btn.text = "出售 (+%dG)" % sell_val
-		sell_btn.custom_minimum_size = Vector2(124, 46)
+		sell_btn.text = "出售（已鎖定）" if is_fav else ("出售 (+%dG)" % sell_val)
+		sell_btn.custom_minimum_size = Vector2(132, 46)
+		sell_btn.disabled = is_fav
 		sell_btn.pressed.connect(func() -> void:
 			var gained: int = GameState.sell_inventory_equipment(target_idx2)
 			if gained > 0:
@@ -1327,9 +1383,39 @@ func _build_residents() -> void:
 
 
 func _build_codex() -> void:
+	# 0. 冒險生涯統計與圖鑑蒐集進度總覽
+	var bsum: Dictionary = GameState.get_bestiary_summary()
+	var sl: Dictionary = GameState.player.get("stats_log", {})
+	var career_card := PanelContainer.new()
+	career_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.80, 0.40, 0.85), 0.84, 16, 12))
+	body_container.add_child(career_card)
+	var career_lbl := Label.new()
+	career_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	career_lbl.add_theme_font_size_override("font_size", 18)
+	career_lbl.modulate = Color(1.0, 0.94, 0.72)
+	var nm_tag: String = "（🔥惡夢已解鎖）" if GameState.is_tower_nightmare_unlocked() else ""
+	career_lbl.text = (
+		"【冒險生涯總覽】\n"
+		+ "累計擊殺：%d 隻｜怪物圖鑑解鎖：%d / %d 種（★精通 ≥10 殺：%d 種）\n"
+		+ "主塔最高層：%dF%s｜最高秘境層數：%dF\n"
+		+ "主塔掃蕩：%d 次｜秘境奇遇：%d 次｜鐵匠打造／洗鍊：%d 次"
+	) % [
+		int(sl.get("total_kills", 0)),
+		int(bsum.get("discovered", 0)),
+		int(bsum.get("total_species", DataDB.enemies_by_id.size())),
+		int(bsum.get("mastered", 0)),
+		int(GameState.tower.get("unlocked_max_floor", 1)),
+		nm_tag,
+		int(GameState.player.get("best_realm_floor", 0)),
+		int(sl.get("quick_sweeps", 0)),
+		int(sl.get("realm_events_resolved", 0)),
+		int(sl.get("forge_actions", 0))
+	]
+	career_card.add_child(career_lbl)
+
 	# 1. 裝備套裝共鳴圖鑑
 	var s_hdr := Label.new()
-	s_hdr.text = "【裝備套裝共鳴（7 套雙件組合，可混搭觸發雙套裝，支援翠綠套裝獨立詞綴）】"
+	s_hdr.text = "\n【裝備套裝共鳴（7 套雙件組合，可混搭觸發雙套裝，支援翠綠套裝獨立詞綴）】"
 	s_hdr.add_theme_font_size_override("font_size", 22)
 	s_hdr.modulate = Color(1.0, 0.90, 0.56)
 	body_container.add_child(s_hdr)
@@ -1359,15 +1445,20 @@ func _build_codex() -> void:
 		lbl.modulate = Color(1.0, 0.94, 0.68) if is_act else Color(0.86, 0.88, 0.92)
 		card.add_child(lbl)
 
-	# 2. 怪物弱點與逆向掉落提示圖鑑
+	# 2. 怪物弱點、狩獵統計與逆向掉落提示圖鑑
 	var e_hdr := Label.new()
-	e_hdr.text = "\n【怪物圖鑑（屬性・弱點・秘境逆向掉落提示）】"
+	e_hdr.text = "\n【怪物狩獵圖鑑（已解鎖 %d/%d｜★精通 %d｜屬性・弱點・秘境逆向掉落）】" % [
+		int(bsum.get("discovered", 0)),
+		int(bsum.get("total_species", DataDB.enemies_by_id.size())),
+		int(bsum.get("mastered", 0))
+	]
 	e_hdr.add_theme_font_size_override("font_size", 22)
 	e_hdr.modulate = Color(1.0, 0.90, 0.56)
 	body_container.add_child(e_hdr)
 
 	var elem_map: Dictionary = DataDB.realm_rules.get("reverse_drop", {}).get("element_material_map", {})
 	for eid_v: Variant in DataDB.enemies_by_id.keys():
+		var eid_s: String = str(eid_v)
 		var ed: Dictionary = DataDB.enemies_by_id[eid_v]
 		var elem_id: String = str(ed.get("element", "physical"))
 		var el_def: Dictionary = DataDB.get_element(elem_id)
@@ -1375,6 +1466,10 @@ func _build_codex() -> void:
 		for w_v: Variant in el_def.get("weak_to", []):
 			weak_names.append(DataDB.get_element_display_name(str(w_v)))
 		var ex_mat: String = str(DataDB.get_item(str(elem_map.get(elem_id, ""))).get("name_zh", "無")) if elem_map.has(elem_id) else "無"
+		var kill_cnt: int = GameState.get_enemy_kill_count(eid_s)
+		var badge_txt: String = "★精通(%d殺)" % kill_cnt if kill_cnt >= 10 else ("✓已遭遇(%d殺)" % kill_cnt if kill_cnt >= 1 else "？未遭遇")
+		var p2_raw: Variant = ed.get("phase2", null)
+		var p2_note: String = ("｜🔥二階：%s" % str((p2_raw as Dictionary).get("title_zh", "狂暴"))) if typeof(p2_raw) == TYPE_DICTIONARY else ""
 		var row := PanelContainer.new()
 		row.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(str(el_def.get("color_hex", "#90A4AE"))), 0.65, 14, 8))
 		body_container.add_child(row)
@@ -1382,14 +1477,17 @@ func _build_codex() -> void:
 		var elbl := Label.new()
 		elbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		elbl.add_theme_font_size_override("font_size", 17)
-		elbl.text = "%s%s [%s] — 基礎 HP %d／攻 %d／防 %d｜弱點：%s｜秘境同屬排除：%s" % [
+		elbl.text = "[%s] %s%s [%s] — HP %d／攻 %d／防 %d｜弱點：%s｜秘境排除：%s%s" % [
+			badge_txt,
 			"★頭目 " if bool(ed.get("is_boss", false)) else "",
-			str(ed.get("name_zh", str(eid_v))),
+			str(ed.get("name_zh", eid_s)),
 			DataDB.get_element_display_name(elem_id),
 			int(st.get("max_hp", 0)), int(st.get("atk", 0)), int(st.get("def", 0)),
 			"/".join(weak_names) if not weak_names.is_empty() else "無",
-			ex_mat
+			ex_mat,
+			p2_note
 		]
+		elbl.modulate = Color(1.0, 0.92, 0.56) if kill_cnt >= 10 else (Color(0.94, 0.96, 0.98) if kill_cnt >= 1 else Color(0.74, 0.78, 0.84))
 		row.add_child(elbl)
 
 	# 3. 遺物圖鑑
