@@ -699,22 +699,40 @@ func preview_action_damage(attacker: Dictionary, defender: Dictionary, action: D
 	return {"kind": "none"}
 
 
-## 固定主塔弱怪一鍵掃蕩無頭模擬（禁頭目，以確定性普攻互毆模擬並要求勝後剩餘血量 >= 65%）。
+## 固定主塔弱怪一鍵清掃無頭模擬（禁頭目；嚴格要求勇者攻擊 > 敵方防禦破防，且在確定性承傷後仍可承受傷害扣除並存活）。
 func simulate_quick_sweep(
 	hero_unit: Dictionary,
 	enemy_unit: Dictionary,
 	mode: String = "tower",
 	max_turns: int = 40,
-	min_hp_ratio: float = 0.65
+	min_hp_ratio: float = 0.0
 ) -> Dictionary:
 	var e_def: Dictionary = enemy_unit.get("_def", {})
+	var hero_atk: int = int(hero_unit.get("atk", 0))
+	var hero_def: int = int(hero_unit.get("def", 0))
+	var enemy_atk: int = int(enemy_unit.get("atk", 0))
+	var enemy_def: int = int(enemy_unit.get("def", 0))
+	var enemy_pierces_hero: bool = (hero_def < enemy_atk)
 	if bool(enemy_unit.get("is_boss", false)) or bool(e_def.get("is_boss", false)):
-		return {"eligible": false, "can_win": false, "reason": "boss"}
+		return {
+			"eligible": false, "can_win": false, "reason": "boss",
+			"hero_atk": hero_atk, "enemy_def": enemy_def, "hero_def": hero_def, "enemy_atk": enemy_atk,
+			"enemy_pierces_hero": enemy_pierces_hero
+		}
+	# 條件 1：我方攻擊必須嚴格大於敵方防禦（無法破防者不可清掃）
+	if hero_atk <= enemy_def:
+		return {
+			"eligible": false, "can_win": false, "turns": 0,
+			"remaining_hp": int(hero_unit.get("hp", 0)), "remaining_mp": int(hero_unit.get("mp", 0)),
+			"hp_cost": 0, "hp_ratio": 0.0, "reason": "cannot_pierce_def",
+			"hero_atk": hero_atk, "enemy_def": enemy_def, "hero_def": hero_def, "enemy_atk": enemy_atk,
+			"enemy_pierces_hero": enemy_pierces_hero
+		}
 	var orig_hp: int = max(1, int(hero_unit.get("hp", 1)))
 	var max_hp: int = max(1, int(hero_unit.get("max_hp", orig_hp)))
 	var h_copy: Dictionary = hero_unit.duplicate(true)
 	var e_copy: Dictionary = enemy_unit.duplicate(true)
-	# 確定性保守模擬：固定種子，且讓勇者不依賴運氣暴擊與閃避（敵方則照常計算），確保玩家實戰絕不因掃蕩暴斃
+	# 確定性保守模擬：固定種子，且讓勇者不依賴運氣暴擊與閃避（敵方則照常計算），確保玩家實戰絕不因清掃暴斃
 	h_copy["disable_crit"] = true
 	h_copy["dodge_chance"] = 0.0
 	var sim_rng := RandomNumberGenerator.new()
@@ -732,13 +750,15 @@ func simulate_quick_sweep(
 			break
 	var rem_hp: int = max(0, int(h_copy.get("hp", 0)))
 	var rem_mp: int = clampi(int(h_copy.get("mp", int(hero_unit.get("mp", 0)))), 0, int(h_copy.get("max_mp", 50)))
-	var can_win: bool = (int(e_copy.get("hp", 0)) <= 0 and rem_hp > 0)
+	var can_win: bool = (int(e_copy.get("hp", 0)) <= 0 and rem_hp >= 1)
 	var hp_ratio: float = float(rem_hp) / float(max_hp)
 	var hp_cost: int = max(0, orig_hp - rem_hp)
-	var eligible: bool = can_win and hp_ratio >= min_hp_ratio
+	# 條件 2：血量必須能承受全部傷害扣除並存活（若傳入額外安全比例門檻亦一併檢查）
+	var can_survive: bool = can_win and (hp_cost < orig_hp) and (rem_hp >= 1)
+	var eligible: bool = can_survive and (min_hp_ratio <= 0.0 or hp_ratio >= min_hp_ratio)
 	var reason: String = "ok"
 	if not can_win:
-		reason = "cannot_win_basic"
+		reason = "cannot_survive_damage" if enemy_pierces_hero else "cannot_win_basic"
 	elif not eligible:
 		reason = "hp_below_threshold"
 	return {
@@ -749,7 +769,12 @@ func simulate_quick_sweep(
 		"remaining_mp": rem_mp,
 		"hp_cost": hp_cost,
 		"hp_ratio": hp_ratio,
-		"reason": reason
+		"reason": reason,
+		"hero_atk": hero_atk,
+		"enemy_def": enemy_def,
+		"hero_def": hero_def,
+		"enemy_atk": enemy_atk,
+		"enemy_pierces_hero": enemy_pierces_hero
 	}
 
 
@@ -802,11 +827,11 @@ func preview_enemy_intent(enemy_unit: Dictionary, hero_unit: Dictionary) -> Dict
 	}
 
 
-## 無頭模擬整層弱怪順序掃蕩（跳過頭目、由弱到強連續扣血模擬並嚴守勝後剩血 >= 65% 安全線）。
+## 無頭模擬整層弱怪順序清掃（跳過頭目、嚴守破防且由弱到強連續扣血後剩血 >= 1 存活）。
 func simulate_floor_quick_sweep(
 	hero_unit: Dictionary,
 	candidates: Array,
-	min_hp_ratio: float = 0.65
+	min_hp_ratio: float = 0.0
 ) -> Dictionary:
 	var sortable: Array[Dictionary] = []
 	for item_v: Variant in candidates:

@@ -1,9 +1,15 @@
 {
-  "schema_version": 3,
-  "description": "類 PoE 四分支跨象限交聯被動天賦樹（53 節點：狂戰物理／磐石生存／迅影暴擊／元素秘法＋4 條跨界交聯橋樑與 9 個核心大點；每升 1 級 +1 天賦點）",
+  "schema_version": 4,
+  "description": "類 PoE 三階天賦星盤（53 節點：小天賦微幅基礎／中天賦顯著強化／大天賦規則質變核心；四分支＋4 條跨界交聯橋樑；每升 1 級 +1 天賦點）",
   "starting_node_id": "origin_core",
-  "default_talent_points": 5,
+  "default_talent_points": 3,
   "points_per_level": 1,
+  "tier_defs": {
+    "start": { "name_zh": "起點", "radius": 24, "desc_zh": "星盤中心起點（免費啟動）" },
+    "minor": { "name_zh": "小天賦", "radius": 14, "desc_zh": "簡潔穩健的基礎過渡加成（例：屬性 +2、傷害 +2%）" },
+    "notable": { "name_zh": "中天賦", "radius": 22, "desc_zh": "顯著流派強化節點（例：暴擊率 +10%、吸血／連擊強化）" },
+    "keystone": { "name_zh": "大天賦", "radius": 31, "desc_zh": "大幅增強或改變角色戰鬥機制的流派核心" }
+  },
   "branches": [
     { "id": "berserk", "name_zh": "狂戰物理", "color_hex": "#FF8A65", "label_pos": [0.18, 0.04] },
     { "id": "bastion", "name_zh": "磐石生存", "color_hex": "#81C784", "label_pos": [0.82, 0.04] },
@@ -30,8 +36,8 @@
       "type": "minor",
       "pos": [0.40, 0.43],
       "connections": ["origin_core", "atk_2", "crit_1", "str_1"],
-      "effects": { "atk": 4 },
-      "desc": "攻擊 +4"
+      "effects": { "atk": 2 },
+      "desc": "小天賦：攻擊 +2"
     },
     {
       "id": "str_1",
@@ -40,8 +46,8 @@
       "type": "minor",
       "pos": [0.30, 0.42],
       "connections": ["atk_1", "phys_leech_1", "berserk_fury", "bridge_bs_1"],
-      "effects": { "str": 4, "atk": 3 },
-      "desc": "力量 +4、攻擊 +3"
+      "effects": { "str": 2 },
+      "desc": "小天賦：力量 +2"
     },
     {
       "id": "phys_leech_1",
@@ -50,8 +56,8 @@
       "type": "minor",
       "pos": [0.18, 0.41],
       "connections": ["str_1", "phys_rend", "keystone_bloodpact", "notable_blade_dancer"],
-      "effects": { "physical_lifesteal": 0.08 },
-      "desc": "物理吸血 +8%"
+      "effects": { "physical_lifesteal": 0.02 },
+      "desc": "小天賦：物理吸血 +2%"
     },
     {
       "id": "berserk_fury",
@@ -60,8 +66,8 @@
       "type": "minor",
       "pos": [0.25, 0.34],
       "connections": ["str_1", "atk_2", "phys_rend"],
-      "effects": { "str": 6, "crit_shield_gain": 8 },
-      "desc": "力量 +6、暴擊時獲得護盾 +8"
+      "effects": { "str": 2, "crit_shield_gain": 3 },
+      "desc": "小天賦：力量 +2、暴擊護盾 +3"
     },
     {
       "id": "atk_2",
@@ -70,8 +76,8 @@
       "type": "minor",
       "pos": [0.33, 0.31],
       "connections": ["atk_1", "berserk_fury", "berserk_frenzy", "keystone_glass", "phys_rend"],
-      "effects": { "damage_bonus_ratio": 0.08 },
-      "desc": "總傷害 +8%"
+      "effects": { "damage_bonus_ratio": 0.02 },
+      "desc": "小天賦：總傷害 +2%"
     },
     {
       "id": "phys_rend",
@@ -80,8 +86,8 @@
       "type": "notable",
       "pos": [0.16, 0.27],
       "connections": ["atk_2", "berserk_fury", "phys_leech_1", "keystone_bloodpact", "berserk_execute"],
-      "effects": { "atk": 5, "crit_multiplier_bonus": 0.20 },
-      "desc": "顯著被動：攻擊 +5、暴擊傷害 +20%"
+      "effects": { "atk": 4, "crit_multiplier_bonus": 0.12 },
+      "desc": "中天賦：攻擊 +4、暴擊傷害 +12%"
     },
     {
       "id": "crit_1",
@@ -90,8 +96,8 @@
       "type": "minor",
       "pos": [0.41, 0.28],
       "connections": ["atk_1", "berserk_frenzy", "keystone_glass", "crit_inc_1", "bridge_bb_1"],
-      "effects": { "crit_chance_bonus": 0.08 },
-      "desc": "固定暴擊率 +8%"
+      "effects": { "crit_chance_increased_ratio": 0.04 },
+      "desc": "小天賦：暴擊率相對增加 +4%"
     },
     {
       "id": "berserk_frenzy",
@@ -100,8 +106,8 @@
       "type": "notable",
       "pos": [0.33, 0.20],
       "connections": ["atk_2", "crit_1", "crit_inc_1"],
-      "effects": { "double_strike_bonus": 0.08, "speed": 3 },
-      "desc": "顯著被動：疾速連擊率 +8%、速度 +3"
+      "effects": { "double_strike_bonus": 0.06, "speed": 2 },
+      "desc": "中天賦：疾速連擊率 +6%、速度 +2"
     },
     {
       "id": "crit_inc_1",
@@ -110,8 +116,8 @@
       "type": "notable",
       "pos": [0.38, 0.12],
       "connections": ["crit_1", "berserk_frenzy", "keystone_glass", "notable_warlord_aegis", "keystone_juggernaut"],
-      "effects": { "crit_chance_increased_ratio": 0.30 },
-      "desc": "顯著被動：武器暴擊率相對增加 +30%"
+      "effects": { "crit_chance_increased_ratio": 0.12, "crit_chance_bonus": 0.04 },
+      "desc": "中天賦：武器暴擊率相對 +12%、固定暴率 +4%"
     },
     {
       "id": "berserk_execute",
@@ -120,8 +126,8 @@
       "type": "notable",
       "pos": [0.11, 0.16],
       "connections": ["phys_rend", "keystone_glass", "keystone_bloodpact"],
-      "effects": { "status_damage_bonus": 0.15, "atk": 6 },
-      "desc": "顯著被動：攻擊帶異常狀態敵人增傷 +15%、攻擊 +6"
+      "effects": { "status_damage_bonus": 0.10, "atk": 4 },
+      "desc": "中天賦：攻擊帶異常狀態敵人增傷 +10%、攻擊 +4"
     },
     {
       "id": "keystone_glass",
@@ -130,8 +136,8 @@
       "type": "keystone",
       "pos": [0.23, 0.11],
       "connections": ["atk_2", "crit_1", "crit_inc_1", "berserk_execute"],
-      "effects": { "damage_bonus_ratio": 0.22, "damage_reduction_ratio": -0.10 },
-      "desc": "核心：傷害 +22%，但承受傷害 +10%"
+      "effects": { "damage_bonus_ratio": 0.18, "damage_reduction_ratio": -0.10 },
+      "desc": "大天賦：總傷害 +18%，但承受傷害 +10%（高風險輸出核心）"
     },
     {
       "id": "keystone_bloodpact",
@@ -140,8 +146,8 @@
       "type": "keystone",
       "pos": [0.06, 0.33],
       "connections": ["phys_leech_1", "phys_rend", "berserk_execute", "keystone_riposte"],
-      "effects": { "physical_lifesteal": 0.18, "damage_bonus_ratio": 0.12, "disable_hp_regen": 1 },
-      "desc": "核心：物理吸血 +18%、總傷 +12%，但回合自然回血歸零"
+      "effects": { "physical_lifesteal": 0.14, "damage_bonus_ratio": 0.10, "disable_hp_regen": 1 },
+      "desc": "大天賦：物理吸血 +14%、總傷 +10%，但回合自然回血歸零（以戰養戰核心）"
     },
 
     {
@@ -151,8 +157,8 @@
       "type": "minor",
       "pos": [0.60, 0.43],
       "connections": ["origin_core", "def_2", "vit_1", "shield_1", "bastion_thorns"],
-      "effects": { "def": 3 },
-      "desc": "防禦 +3"
+      "effects": { "def": 2 },
+      "desc": "小天賦：防禦 +2"
     },
     {
       "id": "vit_1",
@@ -161,8 +167,8 @@
       "type": "minor",
       "pos": [0.70, 0.42],
       "connections": ["def_1", "regen_1", "bastion_thorns", "bridge_ba_1"],
-      "effects": { "vit": 4, "max_hp": 30 },
-      "desc": "體質 +4、HP上限 +30"
+      "effects": { "vit": 2 },
+      "desc": "小天賦：體質 +2"
     },
     {
       "id": "regen_1",
@@ -171,8 +177,8 @@
       "type": "notable",
       "pos": [0.82, 0.41],
       "connections": ["vit_1", "thorns_ward", "bastion_vital", "notable_aegis_thorns"],
-      "effects": { "hp_regen_per_turn": 8 },
-      "desc": "顯著被動：每回合回復 +8 HP"
+      "effects": { "hp_regen_per_turn": 4, "max_hp": 20 },
+      "desc": "中天賦：每回合回復 +4 HP、HP上限 +20"
     },
     {
       "id": "bastion_thorns",
@@ -181,8 +187,8 @@
       "type": "minor",
       "pos": [0.67, 0.32],
       "connections": ["def_1", "vit_1", "def_2"],
-      "effects": { "thorns_reflect_ratio": 0.20, "def": 4 },
-      "desc": "荊棘反傷 +20%、防禦 +4"
+      "effects": { "thorns_reflect_ratio": 0.05 },
+      "desc": "小天賦：荊棘反傷 +5%"
     },
     {
       "id": "shield_1",
@@ -191,8 +197,8 @@
       "type": "minor",
       "pos": [0.59, 0.28],
       "connections": ["def_1", "bastion_guard", "keystone_iron", "bridge_bb_1", "notable_warlord_aegis"],
-      "effects": { "first_turn_shield": 25, "def": 3 },
-      "desc": "開戰護盾 +25、防禦 +3"
+      "effects": { "first_turn_shield": 10 },
+      "desc": "小天賦：開戰護盾 +10"
     },
     {
       "id": "bastion_guard",
@@ -201,8 +207,8 @@
       "type": "notable",
       "pos": [0.64, 0.17],
       "connections": ["shield_1", "def_2", "keystone_iron", "notable_warlord_aegis"],
-      "effects": { "shield_on_defend": 22, "max_hp": 40 },
-      "desc": "顯著被動：防禦時額外獲盾 +22、HP上限 +40"
+      "effects": { "shield_on_defend": 14, "max_hp": 25 },
+      "desc": "中天賦：防禦時額外獲盾 +14、HP上限 +25"
     },
     {
       "id": "def_2",
@@ -211,8 +217,8 @@
       "type": "minor",
       "pos": [0.75, 0.28],
       "connections": ["def_1", "bastion_thorns", "bastion_guard", "keystone_iron", "thorns_ward"],
-      "effects": { "res_all": 0.08 },
-      "desc": "四元素抗性各 +8%"
+      "effects": { "res_all": 0.02 },
+      "desc": "小天賦：四元素抗性各 +2%"
     },
     {
       "id": "thorns_ward",
@@ -221,8 +227,8 @@
       "type": "notable",
       "pos": [0.85, 0.24],
       "connections": ["def_2", "regen_1", "keystone_iron", "bastion_vital"],
-      "effects": { "res_all": 0.06, "damage_reduction_ratio": 0.06, "hp_regen_per_turn": 5 },
-      "desc": "顯著被動：四抗 +6%、減傷 +6%、每回合回血 +5"
+      "effects": { "res_all": 0.05, "damage_reduction_ratio": 0.04 },
+      "desc": "中天賦：四元素抗性各 +5%、減傷 +4%"
     },
     {
       "id": "bastion_vital",
@@ -231,8 +237,8 @@
       "type": "notable",
       "pos": [0.92, 0.34],
       "connections": ["regen_1", "thorns_ward", "keystone_runic_fortress"],
-      "effects": { "vit": 6, "hp_regen_per_turn": 6, "max_hp": 35 },
-      "desc": "顯著被動：體質 +6、每回合回血 +6、HP上限 +35"
+      "effects": { "vit": 4, "hp_regen_per_turn": 4 },
+      "desc": "中天賦：體質 +4、每回合回血 +4"
     },
     {
       "id": "keystone_iron",
@@ -241,8 +247,8 @@
       "type": "keystone",
       "pos": [0.77, 0.11],
       "connections": ["def_2", "shield_1", "bastion_guard", "thorns_ward", "keystone_juggernaut"],
-      "effects": { "max_hp": 60, "damage_reduction_ratio": 0.10, "speed": -2 },
-      "desc": "核心：HP上限 +60、減傷 +10%，速度 -2"
+      "effects": { "max_hp": 50, "damage_reduction_ratio": 0.08, "speed": -2 },
+      "desc": "大天賦：HP上限 +50、減傷 +8%，但速度 -2（重裝坦傷核心）"
     },
 
     {
@@ -252,8 +258,8 @@
       "type": "minor",
       "pos": [0.40, 0.57],
       "connections": ["origin_core", "spd_1", "dodge_1", "bridge_bs_1"],
-      "effects": { "max_hp": 35 },
-      "desc": "HP上限 +35"
+      "effects": { "max_hp": 15 },
+      "desc": "小天賦：HP上限 +15"
     },
     {
       "id": "spd_1",
@@ -262,8 +268,8 @@
       "type": "minor",
       "pos": [0.38, 0.70],
       "connections": ["hp_1", "agi_1", "shadow_flurry", "bridge_sa_1"],
-      "effects": { "speed": 3 },
-      "desc": "速度 +3（提升疾速連擊機率）"
+      "effects": { "speed": 1 },
+      "desc": "小天賦：速度 +1（微幅提升疾速連擊機率）"
     },
     {
       "id": "dodge_1",
@@ -272,8 +278,8 @@
       "type": "minor",
       "pos": [0.28, 0.59],
       "connections": ["hp_1", "crit_dmg_1", "keystone_phantom", "shadow_flurry", "shadow_venom", "notable_blade_dancer"],
-      "effects": { "dodge_chance": 0.08 },
-      "desc": "閃避率 +8%"
+      "effects": { "dodge_chance": 0.02 },
+      "desc": "小天賦：閃避率 +2%"
     },
     {
       "id": "shadow_flurry",
@@ -282,8 +288,8 @@
       "type": "minor",
       "pos": [0.30, 0.72],
       "connections": ["spd_1", "dodge_1", "agi_1"],
-      "effects": { "double_strike_bonus": 0.10, "agi": 4 },
-      "desc": "疾速連擊率 +10%、敏捷 +4"
+      "effects": { "double_strike_bonus": 0.03 },
+      "desc": "小天賦：疾速連擊率 +3%"
     },
     {
       "id": "shadow_venom",
@@ -292,8 +298,8 @@
       "type": "notable",
       "pos": [0.18, 0.61],
       "connections": ["dodge_1", "crit_dmg_1", "notable_blade_dancer", "keystone_riposte"],
-      "effects": { "status_damage_bonus": 0.18, "crit_multiplier_bonus": 0.15 },
-      "desc": "顯著被動：攻擊異常狀態目標增傷 +18%、暴擊傷害 +15%"
+      "effects": { "status_damage_bonus": 0.12, "crit_multiplier_bonus": 0.10 },
+      "desc": "中天賦：攻擊異常狀態目標增傷 +12%、暴擊傷害 +10%"
     },
     {
       "id": "agi_1",
@@ -302,8 +308,8 @@
       "type": "notable",
       "pos": [0.29, 0.85],
       "connections": ["spd_1", "shadow_flurry", "crit_dmg_1", "keystone_phantom", "notable_hex_assassin"],
-      "effects": { "agi": 4, "crit_chance_increased_ratio": 0.20 },
-      "desc": "顯著被動：敏捷 +4、暴擊率相對增加 +20%"
+      "effects": { "agi": 3, "crit_chance_increased_ratio": 0.10 },
+      "desc": "中天賦：敏捷 +3、暴擊率相對增加 +10%"
     },
     {
       "id": "crit_dmg_1",
@@ -312,8 +318,8 @@
       "type": "notable",
       "pos": [0.17, 0.74],
       "connections": ["dodge_1", "shadow_venom", "agi_1", "keystone_phantom", "shadow_evade"],
-      "effects": { "crit_multiplier_bonus": 0.25 },
-      "desc": "顯著被動：暴擊傷害 +25%"
+      "effects": { "crit_multiplier_bonus": 0.15, "crit_chance_bonus": 0.03 },
+      "desc": "中天賦：暴擊傷害 +15%、固定暴率 +3%"
     },
     {
       "id": "shadow_evade",
@@ -322,8 +328,8 @@
       "type": "notable",
       "pos": [0.07, 0.72],
       "connections": ["crit_dmg_1", "keystone_phantom", "keystone_riposte"],
-      "effects": { "dodge_counter_ratio": 0.40, "speed": 3, "dodge_chance": 0.05 },
-      "desc": "顯著被動：閃避成功時 40% 威力反擊、速度 +3、閃避 +5%"
+      "effects": { "dodge_counter_ratio": 0.30, "dodge_chance": 0.04 },
+      "desc": "中天賦：閃避成功時 30% 威力反擊、閃避 +4%"
     },
     {
       "id": "keystone_phantom",
@@ -332,8 +338,8 @@
       "type": "keystone",
       "pos": [0.13, 0.89],
       "connections": ["dodge_1", "agi_1", "crit_dmg_1", "shadow_evade", "keystone_plague_weaver"],
-      "effects": { "dodge_chance": 0.18, "crit_chance_increased_ratio": 0.40, "max_hp": -45 },
-      "desc": "核心：閃避 +18%、暴擊率相對 +40%，但 HP上限 -45"
+      "effects": { "dodge_chance": 0.14, "crit_chance_increased_ratio": 0.30, "max_hp": -35 },
+      "desc": "大天賦：閃避 +14%、暴擊率相對 +30%，但 HP上限 -35（極限閃暴核心）"
     },
 
     {
@@ -343,8 +349,8 @@
       "type": "minor",
       "pos": [0.60, 0.57],
       "connections": ["origin_core", "mp_2", "elem_leech_1", "arcane_flow", "bridge_ba_1"],
-      "effects": { "max_mp": 20 },
-      "desc": "MP上限 +20"
+      "effects": { "max_mp": 10 },
+      "desc": "小天賦：MP上限 +10"
     },
     {
       "id": "mp_2",
@@ -353,8 +359,8 @@
       "type": "minor",
       "pos": [0.62, 0.70],
       "connections": ["mp_1", "int_1", "arcane_flow", "arcane_ward", "bridge_sa_1"],
-      "effects": { "atk": 3, "max_mp": 15 },
-      "desc": "攻擊 +3、MP上限 +15"
+      "effects": { "damage_bonus_ratio": 0.02, "max_mp": 6 },
+      "desc": "小天賦：總傷害 +2%、MP上限 +6"
     },
     {
       "id": "arcane_flow",
@@ -363,8 +369,8 @@
       "type": "minor",
       "pos": [0.70, 0.69],
       "connections": ["mp_1", "mp_2", "int_1", "elem_leech_1"],
-      "effects": { "skill_mp_discount": 1, "mp_regen_per_turn": 2 },
-      "desc": "所有技能 MP 消耗 -1、每回合回魔 +2"
+      "effects": { "mp_regen_per_turn": 1 },
+      "desc": "小天賦：每回合回魔 +1"
     },
     {
       "id": "elem_leech_1",
@@ -373,8 +379,8 @@
       "type": "notable",
       "pos": [0.74, 0.59],
       "connections": ["mp_1", "arcane_flow", "elem_amp_1", "keystone_overload", "arcane_prism", "notable_aegis_thorns"],
-      "effects": { "elemental_lifesteal": 0.10 },
-      "desc": "顯著被動：元素吸血 +10%"
+      "effects": { "elemental_lifesteal": 0.06, "max_mp": 12 },
+      "desc": "中天賦：元素吸血 +6%、MP上限 +12"
     },
     {
       "id": "arcane_prism",
@@ -383,8 +389,8 @@
       "type": "notable",
       "pos": [0.86, 0.61],
       "connections": ["elem_leech_1", "elem_amp_1", "notable_aegis_thorns", "keystone_runic_fortress"],
-      "effects": { "all_elem_dmg": 0.12, "int": 5 },
-      "desc": "顯著被動：木水火土全元素傷害 +12%、智力 +5"
+      "effects": { "all_elem_dmg": 0.08, "int": 3 },
+      "desc": "中天賦：木水火土全元素傷害 +8%、智力 +3"
     },
     {
       "id": "int_1",
@@ -393,8 +399,8 @@
       "type": "minor",
       "pos": [0.71, 0.85],
       "connections": ["mp_2", "arcane_flow", "arcane_ward", "elem_amp_1", "keystone_overload", "notable_hex_assassin"],
-      "effects": { "int": 4, "mp_regen_per_turn": 2 },
-      "desc": "智力 +4、每回合回魔 +2"
+      "effects": { "int": 2 },
+      "desc": "小天賦：智力 +2"
     },
     {
       "id": "arcane_ward",
@@ -403,8 +409,8 @@
       "type": "notable",
       "pos": [0.61, 0.82],
       "connections": ["mp_2", "int_1", "notable_hex_assassin"],
-      "effects": { "first_turn_shield": 30, "crit_shield_gain": 10, "max_mp": 20 },
-      "desc": "顯著被動：開戰護盾 +30、暴擊獲盾 +10、MP上限 +20"
+      "effects": { "first_turn_shield": 20, "crit_shield_gain": 6 },
+      "desc": "中天賦：開戰護盾 +20、暴擊護盾 +6"
     },
     {
       "id": "elem_amp_1",
@@ -413,8 +419,8 @@
       "type": "notable",
       "pos": [0.85, 0.74],
       "connections": ["elem_leech_1", "arcane_prism", "int_1", "keystone_overload"],
-      "effects": { "damage_bonus_ratio": 0.10, "crit_chance_increased_ratio": 0.18 },
-      "desc": "顯著被動：總傷害 +10%、暴擊率相對增加 +18%"
+      "effects": { "damage_bonus_ratio": 0.07, "crit_chance_increased_ratio": 0.10 },
+      "desc": "中天賦：總傷害 +7%、暴擊率相對增加 +10%"
     },
     {
       "id": "keystone_overload",
@@ -423,8 +429,8 @@
       "type": "keystone",
       "pos": [0.88, 0.89],
       "connections": ["elem_leech_1", "int_1", "elem_amp_1", "keystone_plague_weaver"],
-      "effects": { "damage_bonus_ratio": 0.24, "elemental_lifesteal": 0.10, "crit_multiplier_bonus": -0.25 },
-      "desc": "核心：總傷害 +24%、元素吸血 +10%，但暴擊傷害 -25%"
+      "effects": { "damage_bonus_ratio": 0.18, "elemental_lifesteal": 0.08, "crit_multiplier_bonus": -0.20 },
+      "desc": "大天賦：總傷害 +18%、元素吸血 +8%，但暴擊傷害 -20%（穩定元素輸出核心）"
     },
 
     {
@@ -435,8 +441,8 @@
       "type": "minor",
       "pos": [0.50, 0.31],
       "connections": ["crit_1", "shield_1", "notable_warlord_aegis"],
-      "effects": { "atk": 4, "def": 4, "max_hp": 20 },
-      "desc": "跨界橋（狂戰⇄磐石）：攻擊 +4、防禦 +4、HP上限 +20"
+      "effects": { "str": 2, "vit": 2 },
+      "desc": "小天賦・跨界橋（狂戰⇄磐石）：力量 +2、體質 +2"
     },
     {
       "id": "notable_warlord_aegis",
@@ -446,8 +452,8 @@
       "type": "notable",
       "pos": [0.50, 0.19],
       "connections": ["bridge_bb_1", "crit_inc_1", "shield_1", "bastion_guard", "keystone_juggernaut"],
-      "effects": { "crit_shield_gain": 14, "atk": 5, "def": 4 },
-      "desc": "跨界顯著（狂戰⇄磐石）：暴擊獲盾 +14、攻擊 +5、防禦 +4"
+      "effects": { "crit_shield_gain": 10, "atk": 3, "def": 3 },
+      "desc": "中天賦・跨界（狂戰⇄磐石）：暴擊護盾 +10、攻擊 +3、防禦 +3"
     },
     {
       "id": "keystone_juggernaut",
@@ -457,8 +463,8 @@
       "type": "keystone",
       "pos": [0.50, 0.07],
       "connections": ["notable_warlord_aegis", "crit_inc_1", "keystone_iron"],
-      "effects": { "damage_bonus_ratio": 0.18, "cannot_be_dodged": 1, "disable_crit": 1, "def": 8 },
-      "desc": "跨界核心：攻擊必中（不可被閃避）、總傷 +18%、防禦 +8，但無法暴擊"
+      "effects": { "damage_bonus_ratio": 0.14, "cannot_be_dodged": 1, "disable_crit": 1, "def": 6 },
+      "desc": "大天賦・跨界核心：攻擊必中（無視閃避）、總傷 +14%、防禦 +6，但無法暴擊"
     },
 
     {
@@ -469,8 +475,8 @@
       "type": "minor",
       "pos": [0.31, 0.50],
       "connections": ["str_1", "hp_1", "notable_blade_dancer"],
-      "effects": { "speed": 3, "physical_lifesteal": 0.05, "dodge_chance": 0.04 },
-      "desc": "跨界橋（狂戰⇄迅影）：速度 +3、物理吸血 +5%、閃避 +4%"
+      "effects": { "agi": 2, "physical_lifesteal": 0.02 },
+      "desc": "小天賦・跨界橋（狂戰⇄迅影）：敏捷 +2、物理吸血 +2%"
     },
     {
       "id": "notable_blade_dancer",
@@ -480,8 +486,8 @@
       "type": "notable",
       "pos": [0.19, 0.50],
       "connections": ["bridge_bs_1", "phys_leech_1", "dodge_1", "shadow_venom", "keystone_riposte"],
-      "effects": { "double_strike_bonus": 0.12, "dodge_chance": 0.06, "atk": 4 },
-      "desc": "跨界顯著（狂戰⇄迅影）：疾速連擊率 +12%、閃避 +6%、攻擊 +4"
+      "effects": { "double_strike_bonus": 0.08, "dodge_chance": 0.04 },
+      "desc": "中天賦・跨界（狂戰⇄迅影）：疾速連擊率 +8%、閃避 +4%"
     },
     {
       "id": "keystone_riposte",
@@ -491,8 +497,8 @@
       "type": "keystone",
       "pos": [0.06, 0.50],
       "connections": ["notable_blade_dancer", "keystone_bloodpact", "shadow_venom", "shadow_evade"],
-      "effects": { "dodge_counter_ratio": 0.75, "dodge_chance": 0.10, "def": -6 },
-      "desc": "跨界核心：閃避敵襲時以 75% 威力即時反擊、閃避 +10%，但防禦 -6"
+      "effects": { "dodge_counter_ratio": 0.65, "dodge_chance": 0.08, "def": -5 },
+      "desc": "大天賦・跨界核心：閃避敵襲時以 65% 威力即時反擊、閃避 +8%，但防禦 -5"
     },
 
     {
@@ -503,8 +509,8 @@
       "type": "minor",
       "pos": [0.69, 0.50],
       "connections": ["vit_1", "mp_1", "notable_aegis_thorns"],
-      "effects": { "max_mp": 18, "def": 3, "res_all": 0.05 },
-      "desc": "跨界橋（磐石⇄秘法）：MP上限 +18、防禦 +3、四抗各 +5%"
+      "effects": { "vit": 2, "res_all": 0.02 },
+      "desc": "小天賦・跨界橋（磐石⇄秘法）：體質 +2、四元素抗性各 +2%"
     },
     {
       "id": "notable_aegis_thorns",
@@ -514,8 +520,8 @@
       "type": "notable",
       "pos": [0.81, 0.50],
       "connections": ["bridge_ba_1", "regen_1", "elem_leech_1", "arcane_prism", "keystone_runic_fortress"],
-      "effects": { "thorns_reflect_ratio": 0.25, "shield_on_defend": 18, "mp_regen_per_turn": 1 },
-      "desc": "跨界顯著（磐石⇄秘法）：荊棘反傷 +25%、防禦獲盾 +18、每回合回魔 +1"
+      "effects": { "thorns_reflect_ratio": 0.15, "shield_on_defend": 12, "mp_regen_per_turn": 1 },
+      "desc": "中天賦・跨界（磐石⇄秘法）：荊棘反傷 +15%、防禦獲盾 +12、每回合回魔 +1"
     },
     {
       "id": "keystone_runic_fortress",
@@ -525,8 +531,8 @@
       "type": "keystone",
       "pos": [0.94, 0.50],
       "connections": ["notable_aegis_thorns", "bastion_vital", "arcane_prism"],
-      "effects": { "first_turn_shield": 45, "thorns_reflect_ratio": 0.35, "shield_on_defend": 25, "damage_bonus_ratio": -0.10 },
-      "desc": "跨界核心：開戰護盾 +45、荊棘反傷 +35%、防禦獲盾 +25，但直接傷害 -10%"
+      "effects": { "first_turn_shield": 35, "thorns_reflect_ratio": 0.25, "shield_on_defend": 18, "damage_bonus_ratio": -0.10 },
+      "desc": "大天賦・跨界核心：開戰護盾 +35、荊棘反傷 +25%、防禦獲盾 +18，但直接傷害 -10%"
     },
 
     {
@@ -537,8 +543,8 @@
       "type": "minor",
       "pos": [0.50, 0.69],
       "connections": ["spd_1", "mp_2", "notable_hex_assassin"],
-      "effects": { "speed": 3, "skill_mp_discount": 1, "max_mp": 15 },
-      "desc": "跨界橋（迅影⇄秘法）：速度 +3、技能 MP 消耗 -1、MP上限 +15"
+      "effects": { "agi": 2, "int": 2 },
+      "desc": "小天賦・跨界橋（迅影⇄秘法）：敏捷 +2、智力 +2"
     },
     {
       "id": "notable_hex_assassin",
@@ -548,8 +554,8 @@
       "type": "notable",
       "pos": [0.50, 0.81],
       "connections": ["bridge_sa_1", "agi_1", "int_1", "arcane_ward", "keystone_plague_weaver"],
-      "effects": { "status_damage_bonus": 0.22, "crit_chance_bonus": 0.06, "skill_mp_discount": 1 },
-      "desc": "跨界顯著（迅影⇄秘法）：異常目標增傷 +22%、固定暴率 +6%、技能耗魔 -1"
+      "effects": { "status_damage_bonus": 0.14, "skill_mp_discount": 1 },
+      "desc": "中天賦・跨界（迅影⇄秘法）：異常目標增傷 +14%、全部技能耗魔 -1"
     },
     {
       "id": "keystone_plague_weaver",
@@ -559,8 +565,8 @@
       "type": "keystone",
       "pos": [0.50, 0.93],
       "connections": ["notable_hex_assassin", "keystone_phantom", "keystone_overload"],
-      "effects": { "status_damage_bonus": 0.35, "all_elem_dmg": 0.14, "max_hp": -35 },
-      "desc": "跨界核心：攻擊異常目標增傷 +35%、四元素傷害 +14%，但 HP上限 -35"
+      "effects": { "status_damage_bonus": 0.26, "all_elem_dmg": 0.10, "max_hp": -30 },
+      "desc": "大天賦・跨界核心：攻擊異常目標增傷 +26%、四元素傷害 +10%，但 HP上限 -30"
     }
   ]
 }

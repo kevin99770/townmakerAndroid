@@ -8,6 +8,7 @@ var sfx_enabled: bool = true
 var bgm_enabled: bool = true
 var sfx_volume: float = 0.85
 var bgm_volume: float = 0.42
+var default_combat_speed: int = 1
 var current_bgm_track: String = ""
 
 var _players: Array[AudioStreamPlayer] = []
@@ -323,6 +324,15 @@ func _wrap_wav(pcm_data: PackedByteArray) -> AudioStreamWAV:
 	return wav
 
 
+func get_default_combat_speed() -> int:
+	return 2 if default_combat_speed >= 2 else 1
+
+
+func set_default_combat_speed(spd: int) -> void:
+	default_combat_speed = 2 if spd >= 2 else 1
+	_save_settings()
+
+
 func _save_settings() -> void:
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f == null:
@@ -331,7 +341,8 @@ func _save_settings() -> void:
 		"sfx_enabled": sfx_enabled,
 		"bgm_enabled": bgm_enabled,
 		"sfx_volume": sfx_volume,
-		"bgm_volume": bgm_volume
+		"bgm_volume": bgm_volume,
+		"default_combat_speed": get_default_combat_speed()
 	}, "\t"))
 	f.close()
 
@@ -351,3 +362,4 @@ func _load_settings() -> void:
 		bgm_enabled = bool(d.get("bgm_enabled", true))
 		sfx_volume = clampf(float(d.get("sfx_volume", 0.85)), 0.0, 1.0)
 		bgm_volume = clampf(float(d.get("bgm_volume", 0.42)), 0.0, 1.0)
+		default_combat_speed = 2 if int(d.get("default_combat_speed", 1)) >= 2 else 1

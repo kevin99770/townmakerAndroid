@@ -72,10 +72,10 @@ func _run_all() -> void:
 	_assert_true(tc.can_allocate("atk_2", ["atk_1"], 1), "已點 atk_1 後應可點 atk_2")
 	_assert_true(tc.can_allocate("keystone_glass", ["atk_1", "atk_2"], 1), "已連通時應可點孤注一擲大點")
 	var t_bonus: Dictionary = tc.compute_bonuses(["atk_1", "atk_2", "keystone_glass", "def_1", "def_2"])
-	_assert_eq(int(t_bonus["atk"]), 4, "atk_1 應提供 +4 攻擊")
-	_assert_true(is_equal_approx(float(t_bonus["damage_bonus_ratio"]), 0.30), "atk_2 (0.08) + keystone_glass (0.22) 應為 +0.30 增傷")
+	_assert_eq(int(t_bonus["atk"]), 2, "小天賦 atk_1 應提供 +2 攻擊")
+	_assert_true(is_equal_approx(float(t_bonus["damage_bonus_ratio"]), 0.20), "小天賦 atk_2 (0.02) + 大天賦 keystone_glass (0.18) 應為 +0.20 增傷")
 	_assert_true(is_equal_approx(float(t_bonus["damage_reduction_ratio"]), -0.10), "keystone_glass 應帶 -0.10 減傷代價")
-	_assert_true(is_equal_approx(float(t_bonus["res_fire"]), 0.08), "def_2 應提供四元素抗性 +0.08")
+	_assert_true(is_equal_approx(float(t_bonus["res_fire"]), 0.02), "小天賦 def_2 應提供四元素抗性 +0.02")
 
 	# 3. GameState 換裝、材料扣除與戰鬥單位彙總
 	game_state.reset_new_game()
@@ -100,8 +100,8 @@ func _run_all() -> void:
 
 	_assert_true(game_state.allocate_talent("atk_1"), "應能配置 atk_1 天賦點")
 	var boosted_unit: Dictionary = game_state.build_player_combat_unit()
-	# starter_sword(10) -> element_blade(14) + affix(6) + talent atk_1(4) = +14 atk
-	_assert_eq(int(boosted_unit["atk"]), base_atk + 14, "戰鬥單位攻擊應正確彙總新武器＋詞綴＋天賦加成")
+	# starter_sword(10) -> element_blade(14) + affix(6) + 小天賦 atk_1(2) = +12 atk
+	_assert_eq(int(boosted_unit["atk"]), base_atk + 12, "戰鬥單位攻擊應正確彙總新武器＋詞綴＋天賦加成")
 
 	game_state.reset_talents()
 	_assert_eq((game_state.player["allocated_talents"] as Array).size(), 0, "免費重置後天賦應清空")

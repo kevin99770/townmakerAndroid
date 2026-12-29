@@ -190,9 +190,12 @@ func generate_floor(
 	var mod_eq_bonus: float = float(map_device_effects.get("equip_drop_bonus", 0.0))
 	var mod_rarity_bonus: float = float(map_device_effects.get("rarity_bonus", 0.0))
 
-	var hp_floor_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_hp_per_floor", 0.18))) * mod_hp_mult
-	var atk_floor_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_atk_per_floor", 0.12))) * mod_atk_mult
-	var def_floor_mult: float = (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_def_per_floor", 0.08))) * float(floor_affix.get("enemy_def_mult", 1.0)) * mod_def_mult
+	var base_hp_m: float = float(scale_cfg.get("base_hp_mult", 1.0))
+	var base_atk_m: float = float(scale_cfg.get("base_atk_mult", 1.0))
+	var base_def_m: float = float(scale_cfg.get("base_def_mult", 1.0))
+	var hp_floor_mult: float = base_hp_m * (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_hp_per_floor", 0.22))) * mod_hp_mult
+	var atk_floor_mult: float = base_atk_m * (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_atk_per_floor", 0.16))) * mod_atk_mult
+	var def_floor_mult: float = base_def_m * (1.0 + float(safe_floor - 1) * float(scale_cfg.get("enemy_def_per_floor", 0.11))) * float(floor_affix.get("enemy_def_mult", 1.0)) * mod_def_mult
 	var affix_drop_mult: float = float(floor_affix.get("drop_mult", 1.0)) * mod_drop_mult
 	var affix_crit_mult_bonus: float = float(floor_affix.get("global_crit_mult_bonus", 0.0))
 

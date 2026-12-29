@@ -15,7 +15,7 @@ const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
 
-const APP_VERSION_TEXT := "v1.17.0-test"
+const APP_VERSION_TEXT := "v1.18.0-test"
 
 signal message_emitted(text: String)
 
@@ -139,6 +139,8 @@ func _build_shell() -> void:
 
 func open_tab(tab_name: String) -> void:
 	current_tab = tab_name
+	if tab_name == "forge":
+		GameState.mark_tutorial_flag("visited_forge", true)
 	confirm_new_game_armed = false
 	forge_confirm_salvage_mode = ""
 	forge_locked_affix_indices.clear()
@@ -1913,12 +1915,14 @@ func _build_talent_tree_canvas_view(tc: TalentCalcRef, allocated: Array, lvl: in
 		special_parts.append("禁暴")
 	var special_line: String = ("｜特技：" + " ".join(special_parts)) if not special_parts.is_empty() else ""
 
+	var tier_alloc: Dictionary = tc.get_tier_counts(allocated)
 	var stat_lbl := Label.new()
 	stat_lbl.text = (
-		"Lv.%d｜剩餘：%d 點（已配 %d）｜力+%d 敏+%d 智+%d 體+%d｜攻+%d 防+%d HP+%d MP+%d 速+%d｜回血%s 回魔+%d\n"
+		"Lv.%d｜剩餘：%d 點（已配 %d：小%d・中%d・大%d）｜力+%d 敏+%d 智+%d 體+%d｜攻+%d 防+%d HP+%d MP+%d 速+%d｜回血%s 回魔+%d\n"
 		+ "%s%s"
 	) % [
 		lvl, remain, allocated.size(),
+		int(tier_alloc.get("minor", 0)), int(tier_alloc.get("notable", 0)), int(tier_alloc.get("keystone", 0)),
 		int(bonus.get("str", 0)), int(bonus.get("agi", 0)), int(bonus.get("int", 0)), int(bonus.get("vit", 0)),
 		int(bonus["atk"]), int(bonus["def"]), int(bonus["max_hp"]), int(bonus["max_mp"]), int(bonus["speed"]),
 		hp_reg_txt, int(bonus.get("mp_regen_per_turn", 0)),
@@ -2008,11 +2012,11 @@ func _build_talent_tree_canvas_view(tc: TalentCalcRef, allocated: Array, lvl: in
 
 	var start_id: String = str(DataDB.talent_tree_data.get("starting_node_id", "origin_core"))
 	if selected_talent_node_id.is_empty() or tc.get_node_def(selected_talent_node_id).is_empty():
-		prev_lbl.text = "點擊星盤任一節點預覽效果與最短到達路徑；四象限可由金色虛線「跨界橋樑」自由串連，支援單點退點與沿路一鍵點亮！"
+		prev_lbl.text = "● 小天賦（基礎微幅）｜◆ 中天賦（顯著強化）｜❂ 大天賦（質變核心）— 點擊任一節點預覽效果與最短到達路徑！"
 	else:
 		var sel_def: Dictionary = tc.get_node_def(selected_talent_node_id)
 		var ntype: String = str(sel_def.get("type", "minor"))
-		var type_zh: String = "核心大點" if ntype == "keystone" else ("顯著被動" if ntype == "notable" else ("起點" if ntype == "start" else "基礎節點"))
+		var type_zh: String = tc.get_tier_display_name(ntype)
 		var is_act: bool = (selected_talent_node_id == start_id) or allocated.has(selected_talent_node_id)
 		var can_alloc: bool = tc.can_allocate(selected_talent_node_id, allocated, lvl)
 		var can_refund: bool = tc.can_deallocate(selected_talent_node_id, allocated)
@@ -2575,8 +2579,11 @@ func _build_settings() -> void:
 	var best_realm: int = int(GameState.player.get("best_realm_floor", 0))
 	var best_realm_text: String = ("%dF" % best_realm) if best_realm > 0 else "尚未挑戰"
 	var pros: Dictionary = GameState.compute_homeland_prosperity()
-	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）\n進度總覽：勇者 Lv.%d｜星鑽 %d｜繁榮度 %d（%s）｜主塔最高 %dF%s｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n主存檔：%s｜滾動備份 (.bak)：%s" % [
+	var slot_num: int = SaveManager.active_slot + 1
+	var active_path: String = SaveManager.get_active_save_path()
+	info_lbl.text = "版本：%s（Godot 4.8 Android 橫式觸控版）｜使用中：存檔槽 %d / %d\n進度總覽：勇者 Lv.%d｜星鑽 %d｜繁榮度 %d（%s）｜主塔最高 %dF%s｜秘境最高 %s｜遺物 %d/%d｜居民 %d/%d\n目前存檔：%s｜滾動備份 (.bak)：%s" % [
 		APP_VERSION_TEXT,
+		slot_num, SaveManager.SLOT_COUNT,
 		int(GameState.player.get("level", 1)),
 		GameState.get_gems(),
 		int(pros["score"]), str(pros["rank_zh"]),
@@ -2584,7 +2591,7 @@ func _build_settings() -> void:
 		best_realm_text,
 		unlocked_relics, total_relics,
 		unlocked_res, total_res,
-		"存在" if FileAccess.file_exists(SaveManager.DEFAULT_SAVE_PATH) else "尚未建立",
+		"存在" if FileAccess.file_exists(active_path) else "尚未建立",
 		"已保護" if SaveManager.has_backup() else "尚未產生"
 	]
 	info_card.add_child(info_lbl)
@@ -2646,6 +2653,7 @@ func _build_settings() -> void:
 	spd_btn.modulate = Color(1.0, 0.88, 0.45) if cur_spd >= 2 else Color(1, 1, 1)
 	spd_btn.pressed.connect(func() -> void:
 		var nxt: int = GameState.toggle_combat_speed()
+		AudioManager.set_default_combat_speed(nxt)
 		AudioManager.play("tap")
 		SaveManager.save_game()
 		feedback_label.text = "戰鬥演出速度已切換為 %d×。" % nxt
@@ -2691,13 +2699,17 @@ func _build_settings() -> void:
 	)
 	bgm_row.add_child(bgm_btn)
 
+	var tut_st: Dictionary = GameState.get_tutorial_status()
+	var tut_hidden: bool = bool(tut_st.get("hidden", false))
 	var tut_btn := Button.new()
-	tut_btn.text = "重置家園新手導覽提示"
-	tut_btn.custom_minimum_size = Vector2(240, 46)
+	tut_btn.text = "顯示冒險引導條（%d/%d）" % [int(tut_st.get("claimed_count", 0)), int(tut_st.get("total_steps", 8))] if tut_hidden else "隱藏冒險引導條（%d/%d）" % [int(tut_st.get("claimed_count", 0)), int(tut_st.get("total_steps", 8))]
+	tut_btn.custom_minimum_size = Vector2(260, 46)
 	tut_btn.pressed.connect(func() -> void:
-		GameState.player["homeland_tutorial_done"] = false
+		GameState.set_tutorial_hidden(not tut_hidden)
+		GameState.player["homeland_tutorial_done"] = not tut_hidden
 		SaveManager.save_game()
-		feedback_label.text = "已重置，下次進入家園會再次顯示導覽提示。"
+		AudioManager.play("tap")
+		feedback_label.text = "已重新顯示家園冒險引導條！" if tut_hidden else "已暫時隱藏家園冒險引導條。"
 		_rebuild_content()
 	)
 	body_container.add_child(tut_btn)
@@ -2708,18 +2720,18 @@ func _build_settings() -> void:
 	body_container.add_child(save_row)
 
 	var save_btn := Button.new()
-	save_btn.text = "立即存檔"
-	save_btn.custom_minimum_size = Vector2(170, 54)
+	save_btn.text = "立即存檔（槽 %d）" % slot_num
+	save_btn.custom_minimum_size = Vector2(180, 54)
 	save_btn.pressed.connect(func() -> void:
 		var ok: bool = SaveManager.save_game()
 		AudioManager.play("coin" if ok else "error")
-		feedback_label.text = "已安全寫入存檔（並同步更新 .bak 備份）。" if ok else ("存檔失敗：" + SaveManager.last_error)
+		feedback_label.text = "已安全寫入存檔槽 %d（並同步更新 .bak 備份）。" % slot_num if ok else ("存檔失敗：" + SaveManager.last_error)
 		_rebuild_content()
 	)
 	save_row.add_child(save_btn)
 
 	var load_btn := Button.new()
-	load_btn.text = "讀取存檔"
+	load_btn.text = "重讀本槽存檔"
 	load_btn.custom_minimum_size = Vector2(170, 54)
 	load_btn.disabled = not SaveManager.has_save()
 	load_btn.pressed.connect(func() -> void:
@@ -2734,18 +2746,29 @@ func _build_settings() -> void:
 	)
 	save_row.add_child(load_btn)
 
+	var title_btn := Button.new()
+	title_btn.text = "🏠 返回標題（切換存檔）"
+	title_btn.custom_minimum_size = Vector2(230, 54)
+	title_btn.modulate = Color(0.84, 0.94, 1.0)
+	title_btn.pressed.connect(func() -> void:
+		AudioManager.play("door")
+		close()
+		SceneRouter.go_to_title(true)
+	)
+	save_row.add_child(title_btn)
+
 	var reset_btn := Button.new()
 	reset_btn.custom_minimum_size = Vector2(260, 54)
 	if confirm_new_game_armed:
-		reset_btn.text = "再次點擊確認重置全部進度！"
+		reset_btn.text = "再次點擊確認重置本槽！"
 		reset_btn.modulate = Color(1.0, 0.45, 0.42)
 	else:
-		reset_btn.text = "重開新遊戲（清除存檔）"
+		reset_btn.text = "重開本槽（清除槽 %d）" % slot_num
 	reset_btn.pressed.connect(func() -> void:
 		if not confirm_new_game_armed:
 			confirm_new_game_armed = true
 			AudioManager.play("error")
-			feedback_label.text = "警告：再次點擊將清除目前存檔、裝備、樓層與家園配置並重新開始。"
+			feedback_label.text = "警告：再次點擊將清除存檔槽 %d 之裝備、樓層與家園配置並重新開始。" % slot_num
 			_rebuild_content()
 			return
 		confirm_new_game_armed = false
@@ -2754,7 +2777,7 @@ func _build_settings() -> void:
 		GameState.ensure_starter_homeland_buildings()
 		SaveManager.save_game()
 		AudioManager.play("level_up")
-		feedback_label.text = "已重新開始新遊戲並建立初始村莊！"
+		feedback_label.text = "已於存檔槽 %d 重新開始新遊戲並建立初始村莊！" % slot_num
 		message_emitted.emit(feedback_label.text)
 		_rebuild_content()
 	)
@@ -3493,15 +3516,26 @@ func _build_homeland_overview() -> void:
 	sum_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sum_lbl.add_theme_font_size_override("font_size", 18)
 	sum_lbl.modulate = Color(1.0, 0.94, 0.72)
+	var realm_status_line: String = ""
+	if GameState.is_realm_unlocked():
+		var cp_list: Array[int] = GameState.get_available_realm_start_floors()
+		var cp_strs: PackedStringArray = []
+		for f_cp: int in cp_list:
+			cp_strs.append("%dF" % f_cp)
+		realm_status_line = "秘境環境權重（合計 %d）：%s（掉寶稀有度 +%d%%）｜已解鎖起點：%s" % [
+			env_total, "｜".join(env_parts), env_total, " / ".join(cp_strs)
+		]
+	else:
+		realm_status_line = "🔒 隨機秘境尚未解鎖：請先通關固定主塔 20F（目前最高 %dF / 20F）" % int(GameState.tower.get("unlocked_max_floor", 1))
 	sum_lbl.text = (
 		"【領地狀態摘要】\n"
 		+ "繁榮度：%d（%s）｜建築／設施總計：%d 座｜道路：%d 格｜居民：%d / %d\n"
-		+ "秘境環境權重（合計 %d）：%s（掉寶稀有度 +%d%%）"
+		+ "%s"
 	) % [
 		int(pros.get("score", 0)), str(pros.get("rank_zh", "")),
 		placed.size(), (GameState.homeland.get("roads", []) as Array).size(),
 		res_cnt, res_cap,
-		env_total, "｜".join(env_parts), env_total
+		realm_status_line
 	]
 	sum_vb.add_child(sum_lbl)
 

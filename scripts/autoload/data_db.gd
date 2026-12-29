@@ -27,6 +27,7 @@ var cosmetics_data: Dictionary = {}
 var realm_events_raw: Dictionary = {}
 var craft_cards_raw: Dictionary = {}
 var achievements_raw: Dictionary = {}
+var tutorial_quests_raw: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -73,6 +74,7 @@ func load_all() -> bool:
 	realm_events_raw = _load_json("realm_events.json")
 	craft_cards_raw = _load_json("craft_cards.json")
 	achievements_raw = _load_json("achievements.json")
+	tutorial_quests_raw = _load_json("tutorial_quests.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))

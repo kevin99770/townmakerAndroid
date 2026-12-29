@@ -10,6 +10,7 @@ const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
+const TutorialGuideRef = preload("res://scripts/core/tutorial_guide.gd")
 const SAVE_SCHEMA_VERSION: int = 1
 
 var active_scene: String = "homeland"
@@ -82,6 +83,11 @@ func reset_new_game() -> void:
 		"relics": [],
 		"residents": _get_starter_resident_ids(),
 		"homeland_tutorial_done": false,
+		"tutorial_progress": {
+			"claimed_ids": [],
+			"visited_forge": false,
+			"hidden": false
+		},
 		"gacha": {
 			"total_spins": 0,
 			"spins_since_rare": 0,
@@ -348,8 +354,53 @@ func handle_tower_death() -> int:
 	return respawn_floor
 
 
-## 進入隨機秘境時鎖定當下家園環境快照、地圖裝置詞條與臨時戰利品背包。
-func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = []) -> void:
+## 檢查隨機秘境是否已解鎖（預設需通關固定主塔 20F 擊敗穹岩古王）。
+func is_realm_unlocked() -> bool:
+	if not bool(DataDB.realm_rules.get("require_tower_clear", true)):
+		return true
+	return is_tower_nightmare_unlocked()
+
+
+func get_best_realm_floor() -> int:
+	var rec: Dictionary = _ensure_realm_records()
+	return max(int(player.get("best_realm_floor", 0)), int(rec.get("best_floor", 0)))
+
+
+func get_realm_checkpoint_interval() -> int:
+	return max(1, int(DataDB.realm_rules.get("checkpoint_interval", 5)))
+
+
+## 回傳玩家目前可選之隨機秘境起始層（固定含 1F，並依歷史最高層每 5 層解鎖：5、10、15、20…）。
+func get_available_realm_start_floors() -> Array[int]:
+	var floors: Array[int] = [1]
+	var best: int = get_best_realm_floor()
+	var step: int = get_realm_checkpoint_interval()
+	var cp: int = step
+	while cp <= best:
+		floors.append(cp)
+		cp += step
+	return floors
+
+
+func get_next_realm_checkpoint_floor() -> int:
+	var best: int = get_best_realm_floor()
+	var step: int = get_realm_checkpoint_interval()
+	return (int(floor(float(best) / float(step))) + 1) * step
+
+
+func sanitize_realm_start_floor(requested_floor: int) -> int:
+	var avail: Array[int] = get_available_realm_start_floors()
+	if avail.has(requested_floor):
+		return requested_floor
+	var best_match: int = 1
+	for f: int in avail:
+		if f <= requested_floor and f > best_match:
+			best_match = f
+	return best_match
+
+
+## 進入隨機秘境時鎖定當下家園環境快照、地圖裝置詞條、起始檢查點層數與臨時戰利品背包。
+func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = [], start_floor: int = 1) -> void:
 	recompute_env_weights()
 	is_in_combat = false
 	var map_dev := preload("res://scripts/core/realm_map_device.gd")
@@ -357,7 +408,8 @@ func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = []) -> vo
 	var eff: Dictionary = map_dev.aggregate_effects(DataDB.realm_rules, safe_mods)
 	var run_seed: int = custom_seed if custom_seed != 0 else int(Time.get_unix_time_from_system())
 	var env_snap: Dictionary = (homeland.get("computed_env_weights", {}) as Dictionary).duplicate(true)
-	var prev_best_before_run: int = int(player.get("best_realm_floor", 0))
+	var prev_best_before_run: int = get_best_realm_floor()
+	var safe_start_floor: int = sanitize_realm_start_floor(start_floor)
 	var mod_names: Array[String] = []
 	for mid_s: String in safe_mods:
 		var mdef: Dictionary = map_dev.get_modifier_by_id(DataDB.realm_rules, mid_s)
@@ -376,11 +428,13 @@ func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = []) -> vo
 		"map_device_mods": Array(safe_mods),
 		"map_device_effects": eff,
 		"run_buffs": {},
-		"floor_index": 1,
+		"start_floor": safe_start_floor,
+		"floor_index": safe_start_floor,
 		"player_cell": [0, 0],
 		"floor_state": {},
 		"run_stats": {
-			"max_floor_reached": 1,
+			"start_floor": safe_start_floor,
+			"max_floor_reached": safe_start_floor,
 			"floors_cleared": 0,
 			"kills": 0,
 			"elites_slain": 0,
@@ -400,8 +454,8 @@ func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = []) -> vo
 			"cards": {}
 		}
 	}
-	if int(player.get("best_realm_floor", 0)) < 1:
-		player["best_realm_floor"] = 1
+	if int(player.get("best_realm_floor", 0)) < safe_start_floor:
+		player["best_realm_floor"] = safe_start_floor
 	state_changed.emit()
 
 
@@ -710,6 +764,7 @@ func from_save_dict(data: Dictionary) -> void:
 	if not player.has("bestiary_kills") or typeof(player["bestiary_kills"]) != TYPE_DICTIONARY:
 		player["bestiary_kills"] = {}
 	_ensure_realm_records()
+	_ensure_tutorial_progress()
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
@@ -3143,7 +3198,7 @@ func settle_tower_enemy_victory(
 		else:
 			bonus_notes.append("★ 恭喜通關固定主塔 20F！")
 			if unlock_tower_nightmare():
-				bonus_notes.append("🔥 已解鎖【惡夢主塔 NG+】！可於主塔上方切換高難度重刷 1～20F")
+				bonus_notes.append("🔥 已正式解鎖【無盡隨機秘境】與【惡夢主塔 NG+】！回村可佈置環境挑戰無盡秘境")
 	elif is_boss:
 		var joined_b: Array[Dictionary] = check_and_unlock_residents(floor_num)
 		for rd: Dictionary in joined_b:
@@ -3539,6 +3594,102 @@ func get_bestiary_summary() -> Dictionary:
 		"mastered": mastered,
 		"total_kills": total_bestiary_kills
 	}
+
+
+func _ensure_tutorial_progress() -> Dictionary:
+	var tp: Dictionary = player.get("tutorial_progress", {}) if typeof(player.get("tutorial_progress", null)) == TYPE_DICTIONARY else {}
+	if not tp.has("claimed_ids") or typeof(tp["claimed_ids"]) != TYPE_ARRAY:
+		tp["claimed_ids"] = []
+	if not tp.has("visited_forge"):
+		tp["visited_forge"] = false
+	if not tp.has("hidden"):
+		tp["hidden"] = false
+	player["tutorial_progress"] = tp
+	return tp
+
+
+func mark_tutorial_flag(flag_key: String, value: bool = true) -> void:
+	if flag_key.is_empty():
+		return
+	var tp: Dictionary = _ensure_tutorial_progress()
+	if bool(tp.get(flag_key, false)) == value:
+		return
+	tp[flag_key] = value
+	player["tutorial_progress"] = tp
+	state_changed.emit()
+
+
+func set_tutorial_hidden(is_hidden: bool) -> void:
+	var tp: Dictionary = _ensure_tutorial_progress()
+	tp["hidden"] = is_hidden
+	player["tutorial_progress"] = tp
+	state_changed.emit()
+
+
+func get_tutorial_status() -> Dictionary:
+	_ensure_tutorial_progress()
+	var env_w: Dictionary = homeland.get("computed_env_weights", {})
+	return TutorialGuideRef.evaluate_all(DataDB.tutorial_quests_raw, player, homeland, tower, env_w)
+
+
+func claim_tutorial_step(step_id: String) -> Dictionary:
+	var status: Dictionary = get_tutorial_status()
+	var target_entry: Dictionary = {}
+	for e_v: Variant in status.get("entries", []):
+		var e: Dictionary = e_v
+		if str(e.get("id", "")) == step_id:
+			target_entry = e
+			break
+	if target_entry.is_empty():
+		return {"ok": false, "reason": "找不到對應的新手引導步驟。"}
+	if bool(target_entry.get("claimed", false)):
+		return {"ok": false, "reason": "此引導步驟獎勵已領取。"}
+	if not bool(target_entry.get("completed", false)):
+		return {"ok": false, "reason": "尚未達成此引導步驟目標。"}
+
+	var tp: Dictionary = _ensure_tutorial_progress()
+	var claimed: Array = (tp.get("claimed_ids", []) as Array).duplicate()
+	claimed.append(step_id)
+	tp["claimed_ids"] = claimed
+	player["tutorial_progress"] = tp
+
+	var st_def: Dictionary = target_entry.get("def", {})
+	var rew: Dictionary = st_def.get("rewards", {})
+	var reward_parts: PackedStringArray = []
+	var gems_g: int = int(rew.get("gems", 0))
+	if gems_g > 0:
+		add_gems(gems_g)
+		reward_parts.append("星鑽 +%d" % gems_g)
+	var mats_r: Dictionary = rew.get("materials", {})
+	for mk: Variant in mats_r.keys():
+		var amt: int = int(mats_r[mk])
+		if amt > 0:
+			add_material(str(mk), amt)
+			var m_def: Dictionary = DataDB.get_item(str(mk))
+			reward_parts.append("%s×%d" % [str(m_def.get("name_zh", str(mk))), amt])
+	var cons_r: Dictionary = rew.get("consumables", {})
+	for ck: Variant in cons_r.keys():
+		var camt: int = int(cons_r[ck])
+		if camt > 0:
+			add_consumable(str(ck), camt)
+			var c_def: Dictionary = DataDB.get_item(str(ck))
+			reward_parts.append("%s×%d" % [str(c_def.get("name_zh", str(ck))), camt])
+	var cards_r: Dictionary = rew.get("craft_cards", {})
+	for crk: Variant in cards_r.keys():
+		var cr_amt: int = int(cards_r[crk])
+		if cr_amt > 0:
+			add_craft_card(str(crk), cr_amt)
+			var cr_def: Dictionary = DataDB.get_craft_card(str(crk))
+			reward_parts.append("%s×%d" % [str(cr_def.get("name_zh", str(crk))), cr_amt])
+
+	state_changed.emit()
+	return {
+		"ok": true,
+		"step_id": step_id,
+		"title_zh": str(st_def.get("title_zh", step_id)),
+		"reward_text": "、".join(reward_parts)
+	}
+
 
 
 

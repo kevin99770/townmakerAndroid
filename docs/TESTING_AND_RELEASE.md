@@ -12,7 +12,7 @@
 | 基準解析度／方向 | `1920×1080`、Landscape（`window/handheld/orientation=4`） | [project.godot](../project.godot) |
 | 渲染器（Renderer） | `mobile`（`renderer/rendering_method="mobile"`） | [project.godot](../project.godot) |
 | Android JDK | OpenJDK 17（或相容 `apksigner` 工具鏈之 OpenJDK） | [WORKFLOW.md](WORKFLOW.md) |
-| JSON 資料檔數量 | **41 份**（21 份主資料＋20 份 `data/tower_floors/floor_*.json`，皆須含 `schema_version`） | `data/` |
+| JSON 資料檔數量 | **42 份**（22 份主資料＋20 份 `data/tower_floors/floor_*.json`，皆須含 `schema_version`） | `data/` |
 
 ---
 
@@ -53,15 +53,15 @@ timeout 30 godot --headless --path . --script res://tests/test_milestone2_v1.gd
 timeout 30 godot --headless --path . --script res://tests/test_polish_v1.gd
 ```
 
-| 測試腳本 | 涵蓋範圍 | 最近一次（`v1.17.0`）檢查數 |
+| 測試腳本 | 涵蓋範圍 | 最近一次（`v1.18.0`）檢查數 |
 | :--- | :--- | :---: |
 | [test_milestone0.gd](../tests/test_milestone0.gd) | 專案骨架、Autoload、空白場景切換與自動存檔 | `42` |
 | [test_milestone1_core.gd](../tests/test_milestone1_core.gd) | `CombatEngine`、`StatusSystem`、`EnvironmentCalc`、`DropResolver` 核心公式 | `37` |
 | [test_milestone1_mvp.gd](../tests/test_milestone1_mvp.gd) | 主塔 3 層基礎流程、家園網格、隨機秘境進出與結算 | `75` |
 | [test_milestone2.gd](../tests/test_milestone2.gd) | `LootGenerator` 詞綴、家園建築功能與天賦樹計算 | `34` |
 | [test_milestone2_v1.gd](../tests/test_milestone2_v1.gd) | 20 層主塔、Boss 遺物／符文、V1 擴充與相容性 | `555` |
-| [test_polish_v1.gd](../tests/test_polish_v1.gd) | 升級、4 技上限、14 主動技（含多段／必中／命中獲盾）、53 節點四樹交聯天賦（9 核心／退點／尋路／全套含裝備流派預設／8 項新機制）、翠綠套裝獨立稀有度＋7 套裝＋24 詞綴＋10 傳說、2× 倍速、敵方意圖預告、單怪／整層弱怪掃蕩、即時傷害預覽、8 秘境奇遇／8 地圖詞條、秘境單局戰報與歷史戰績、16 成就系統、裝備淬鍊升等、裝評／品質評等 `S+～C`／`MAX!`／收藏鎖定／一鍵配裝、圖鑑狩獵統計、拉霸、星鑽外觀、功能卡、`★T1`/`◆T2`、四頭目二階、惡夢主塔 NG+、家園四向旋轉與建築 `flip_h` | `1,252` |
-| **合計** | **全 6 套** | **`1,995` PASS** |
+| [test_polish_v1.gd](../tests/test_polish_v1.gd) | 3 槽位多存檔與全域設定、秘境 20F 通關解鎖與 5 層檢查點、破防＋承傷清掃規則、53 節點三階（小／中／大天賦）跨界星盤、全局怪物與成長曲線重平衡、8 步驟新手引導（`TutorialGuide`）、14 主動技、全套裝備流派預設、翠綠套裝＋7 套裝＋24 詞綴＋10 傳說、2× 倍速、敵方意圖預告、即時傷害預覽、8 奇遇／8 地圖詞條、秘境單局戰報與歷史戰績、16 成就、裝備淬鍊、裝評／`S+～C` 評等／收藏鎖定／一鍵配裝、圖鑑狩獵、拉霸、星鑽外觀、功能卡、四頭目二階、惡夢主塔 NG+、家園四向旋轉與建築 `flip_h` | `1,293` |
+| **合計** | **全 6 套** | **`2,036` PASS** |
 
 > 註：`test_polish_v1.gd` 會刻意模擬損毀存檔以驗證 `.bak` 還原機制，終端輸出預期會出現一筆模擬損毀錯誤／警告訊息，只要結尾印出 `POLISH_V1_TESTS_PASS` 且 exit code 為 `0` 即為正常。
 
@@ -108,7 +108,7 @@ timeout 30 godot --headless --verbose --path . --quit-after 3
    ```
 2. **版本號與內容物抽查**：
    - 確認 `version/code` 遞增、`version/name` 與 `HomelandModals` 顯示版本一致。
-   - 確認 APK 壓縮包內已打包全部 `data/**/*.json`（41 份）、匯入後 `.ctex` 貼圖與 `arm64-v8a` `.so` 函式庫。
+   - 確認 APK 壓縮包內已打包全部 `data/**/*.json`（42 份）、匯入後 `.ctex` 貼圖與 `arm64-v8a` `.so` 函式庫。
    - 記錄檔案大小與 SHA-256 前綴供測試回報比對。
 
 ---
