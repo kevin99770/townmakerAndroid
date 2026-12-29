@@ -4,6 +4,36 @@
 
 ---
 
+## v1.15.0（2026-12-28）
+
+- **16 項資料驅動里程碑成就系統**（[achievements.json](../data/achievements.json) `schema_version: 1`、[achievement_system.gd](../scripts/core/achievement_system.gd)、[data_db.gd](../scripts/autoload/data_db.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 橫跨 4 大分類（主塔征途、秘境探索、家園建設、流派養成）共 **16 項里程碑**，結合即時遊戲進度與持久化計數器 `player.stats_log`（累計擊殺、秘境奇遇次數、鍛造／洗鍊／淬鍊次數、主塔掃蕩次數）自動溯及既往進度，舊存檔無痛遷移。
+  - 家園頂部新增 **`🏆成就(N)`** 即時可領紅點鈕，成就面板支援分類篩選、進度條、單筆領獎與 **`✨ 一鍵全領`**，免費發放星鑽、金幣與裝備洗鍊功能卡（鎖定洗鍊卡／神聖重骰卡／昇華升階卡）。
+- **鐵匠鋪裝備淬鍊升等（`⬆ 淬鍊 Lv.X→Y`）**（[loot_generator.gd](../scripts/core/loot_generator.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 無頭核心新增 `LootGenerator.upgrade_equipment_level()` 與 `GameState.upgrade_equipment_level()`：消耗金幣／石材／木材（享鐵匠居民折扣）將穿戴或背包內的任意裝備（含翠綠套裝與橘傳說）提升 `iLv +1`，重新依等級公式強化底材基礎數值並**完整保留所有詞綴、符文、元素灌注與套裝屬性**；上限自動對齊目前勇者等級（最高 `iLv.30`），確保永不因升等無法穿戴。
+- 驗證：41 份 JSON、無頭匯入（含 `achievement_system.gd.uid`）、全 6 套測試共 **`1,922`** 項檢查通過（`test_polish_v1.gd` **`1,179`** 項）；`V1150_SMOKE_OK` 全四場景 `--verbose` 零 `ObjectDB` 洩漏、零警告、零錯誤。
+
+## v1.14.0（2026-12-28）
+
+- **戰鬥演出倍速切換（`⚡ 1× 標準 / ⚡ 2× 疾速`）**（[game_state.gd](../scripts/autoload/game_state.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - 新增持久化設定 `player.settings.combat_speed`（舊存檔安全遷移預設 `1×`），於主塔戰鬥頂列、秘境頂列與系統設定皆可隨時一鍵切換，雙模式計時器與揮擊補間同步套用 `get_combat_speed_scale()`（`1.0`／`0.5`）。
+- **固定主塔弱怪一鍵掃蕩（`⚡ 一鍵掃蕩`）與共用主塔結算**（[combat_engine.gd](../scripts/core/combat_engine.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)）：
+  - 無頭引擎新增 `CombatEngine.simulate_quick_sweep()`：禁止頭目掃蕩，以確定性保守普攻模擬（勇者不依賴運氣暴擊與閃避、套用開戰遺物）判定勝後剩餘 HP `>= 65%` 時開放一鍵掃蕩；抽離共用 `GameState.build_tower_enemy_unit()` 與 `GameState.settle_tower_enemy_victory()`，確保手動戰鬥與掃蕩共享完全一致的掉落、經驗、惡夢高裝等裝備與委託結算。
+- **主塔戰鬥按鈕即時傷害／護盾預覽**（[combat_engine.gd](../scripts/core/combat_engine.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)）：
+  - 無頭引擎新增 `CombatEngine.preview_action_damage()`，主塔普通攻擊與全部主動技能按鈕即時顯示預期非暴擊傷害（含多段 `2×N`、狀態追擊 `⚡`、命中護盾 `盾+X` 與支援回血／護盾量）。
+- **隨機秘境奇遇與地圖裝置詞條擴充**（[realm_events.json](../data/realm_events.json) `schema_version: 2`、[realm_rules.json](../data/realm_rules.json) `schema_version: 6`、[realm_map_device.gd](../scripts/core/realm_map_device.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)）：
+  - 事件房由 5 種擴充至 **8 種**：新增 **古鍛造鐵砧**（研磨兵刃／銘刻會心／拆解爐心）、**暗影試煉之鏡**（獻血換連擊＋閃避／回魔＋暴傷／擊碎拿星鑽）、**鍍金秘藏祭壇**（60G 抽高機率翠綠套裝／虔誠祈取保底功能卡／搬金磚）。
+  - 地圖裝置詞條由 6 種擴充至 **8 種**：新增 **套裝獵手（`set_hunter`）**（大幅提升裝備掉率與翠綠套裝機率）與 **秘寶卡匣（`card_vault`）**（額外 +1 寶箱、洗鍊功能卡掉率 +18%）。
+- 驗證：40 份 JSON、無頭匯入、全 6 套測試共 **`1,902`** 項檢查通過（`test_polish_v1.gd` **`1,159`** 項）。
+
+## v1.13.0（2026-12-28）
+
+- **5 招全新武器專屬主動技能（`9 → 14` 招）與無頭多段／必中／命中獲盾機制**（[skills.json](../data/skills.json) `schema_version: 3`、[items.json](../data/items.json) `schema_version: 4`、[recipes.json](../data/recipes.json) `schema_version: 2`、[combat_engine.gd](../scripts/core/combat_engine.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)）：
+  - 為 `v1.6.0` 新增的 5 把自由元素武器補齊專屬技能：**奧術風暴**（奧術法杖：對任意異常目標倍率 +35%）、**穿心連矢**（獵影長弓：必中不可閃避＋額外暴率 +25%）、**幻影雙連斬**（雙影匕首：連續 2 段打擊）、**血怒狂劈**（狂戰巨斧：自帶額外 +20% 吸血＋對破甲目標追擊 +35%）、**壁壘盾擊**（堡壘戰鎚：攻擊同時獲得護盾 +28，隨技能等級成長）。
+- **獨立 D2 式翠綠「套裝（`set`）」稀有度、7 大套裝共鳴、24 詞綴與 10 傳說**（[affixes.json](../data/affixes.json) `schema_version: 4`、[sets.json](../data/sets.json) `schema_version: 2`、[loot_generator.gd](../scripts/core/loot_generator.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[equipment_grid_ui.gd](../scripts/ui/equipment_grid_ui.gd)）：
+  - 正式實作獨立翠綠 **`set`（`#66BB6A`）** 稀有度（固定 2 條專屬詞綴＋1 條隨機詞綴、批次分解藍白絕不誤刪、方格顯示翠綠 `✦套` 角標、8 件命名套裝範本）；新增 3 套跨界裝備套裝（**影舞絕殺**、**符文壁壘**、**瘟疫秘典**，`4 → 7` 套）、5 條跨界新詞綴（連擊／荊棘／暴擊護盾／狀態增傷／防禦獲盾，`19 → 24` 條）與 4 件新傳說武器（**星隕獵弓**、**夜影雙牙**、**噬血戰斧**、**星穹權杖**，`6 → 10` 件）。
+- 驗證：40 份 JSON、無頭匯入、全 6 套測試共 **`1,874`** 項檢查通過（`test_polish_v1.gd` **`1,131`** 項）。
+
 ## v1.12.0（2026-12-28）
 
 - **53 節點四象限跨界交聯天賦星盤**（[talent_tree.json](../data/talent_tree.json) `schema_version: 3`、[talent_calc.gd](../scripts/core/talent_calc.gd)）：

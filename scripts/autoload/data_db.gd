@@ -26,6 +26,7 @@ var gacha_data: Dictionary = {}
 var cosmetics_data: Dictionary = {}
 var realm_events_raw: Dictionary = {}
 var craft_cards_raw: Dictionary = {}
+var achievements_raw: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -41,6 +42,7 @@ var expeditions_by_id: Dictionary = {}
 var cosmetics_by_id: Dictionary = {}
 var realm_events_by_id: Dictionary = {}
 var craft_cards_by_id: Dictionary = {}
+var achievements_by_id: Dictionary = {}
 var tower_floors_by_number: Dictionary = {}
 
 
@@ -70,6 +72,7 @@ func load_all() -> bool:
 	cosmetics_data = _load_json("cosmetics.json")
 	realm_events_raw = _load_json("realm_events.json")
 	craft_cards_raw = _load_json("craft_cards.json")
+	achievements_raw = _load_json("achievements.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
@@ -85,6 +88,7 @@ func load_all() -> bool:
 	cosmetics_by_id = _index_array(cosmetics_data.get("items", []))
 	realm_events_by_id = _index_array(realm_events_raw.get("events", []))
 	craft_cards_by_id = _index_array(craft_cards_raw.get("cards", []))
+	achievements_by_id = _index_array(achievements_raw.get("achievements", []))
 	tower_floors_by_number = _load_tower_floors()
 
 	is_loaded = load_errors.is_empty()
@@ -455,6 +459,14 @@ func format_craft_cards(card_counts: Dictionary) -> String:
 		var nm: String = str(cdef.get("short_zh", cdef.get("name_zh", cid)))
 		parts.append("%s×%d" % [nm, amt])
 	return "、".join(parts) if not parts.is_empty() else "無"
+
+
+func get_achievement(ach_id: String) -> Dictionary:
+	return achievements_by_id.get(ach_id, {})
+
+
+func get_all_achievements() -> Array:
+	return achievements_raw.get("achievements", [])
 
 
 func _index_array(entries: Array) -> Dictionary:

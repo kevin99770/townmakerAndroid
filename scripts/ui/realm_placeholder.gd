@@ -1429,6 +1429,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> String:
 	var is_gold_boss: bool = (str(e.get("rarity_tier", "")) == "gold_boss")
 	e["alive"] = false
+	GameState.record_stat("total_kills", 1)
 	var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
 	var drop_mult: float = float(e.get("drop_mult", 1.0))
 	var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops_multi(e_def, emp_list, rng, drop_mult)

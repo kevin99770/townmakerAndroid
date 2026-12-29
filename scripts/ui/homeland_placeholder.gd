@@ -28,6 +28,7 @@ var sfx_btn: Button
 var bgm_btn: Button
 var gems_label: Label
 var cosmetics_quick_btn: Button
+var ach_btn: Button
 var tool_buttons: Dictionary = {}
 var tutorial_banner: PanelContainer
 
@@ -194,6 +195,14 @@ func _build_ui() -> void:
 		modals.open_tab("codex")
 	)
 	nav_row.add_child(codex_btn)
+
+	ach_btn = Button.new()
+	ach_btn.text = "🏆成就"
+	ach_btn.custom_minimum_size = Vector2(96, 46)
+	ach_btn.pressed.connect(func() -> void:
+		modals.open_tab("achievements")
+	)
+	nav_row.add_child(ach_btn)
 
 	sfx_btn = Button.new()
 	sfx_btn.text = "🔊" if AudioManager.is_sfx_enabled() else "🔇"
@@ -1106,6 +1115,10 @@ func _refresh() -> void:
 		var claimable_cnt: int = GameState.get_claimable_prosperity_milestones().size()
 		cosmetics_quick_btn.text = ("外觀★%d" % claimable_cnt) if claimable_cnt > 0 else "外觀"
 		cosmetics_quick_btn.modulate = Color(1.0, 0.92, 0.44) if claimable_cnt > 0 else Color(0.62, 0.94, 1.0)
+	if ach_btn != null:
+		var ach_claim_cnt: int = GameState.get_claimable_achievement_count()
+		ach_btn.text = ("🏆成就(%d)" % ach_claim_cnt) if ach_claim_cnt > 0 else "🏆成就"
+		ach_btn.modulate = Color(1.0, 0.90, 0.42) if ach_claim_cnt > 0 else Color(1, 1, 1)
 
 	if sfx_btn != null:
 		sfx_btn.text = "🔊" if AudioManager.is_sfx_enabled() else "🔇"

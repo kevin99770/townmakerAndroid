@@ -13,8 +13,9 @@ const ElementInfusionRef = preload("res://scripts/core/element_infusion.gd")
 const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
+const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
 
-const APP_VERSION_TEXT := "v1.12.0-test"
+const APP_VERSION_TEXT := "v1.15.0-test"
 
 signal message_emitted(text: String)
 
@@ -38,6 +39,7 @@ var talent_subtab: String = "tree" # "tree", "skills"
 var talent_branch_filter: String = "all" # "all", "berserk", "bastion", "shadow", "arcane", "hybrid"
 var talent_view_zoom: float = 0.78
 var talent_view_pan := Vector2.ZERO
+var ach_filter_cat: String = "all"
 var confirm_new_game_armed: bool = false
 var _slot_spinning: bool = false
 var _slot_last_reels: Array[String] = ["crown", "gem", "sword"]
@@ -174,6 +176,9 @@ func _rebuild_content() -> void:
 		"codex":
 			title_label.text = "冒險者圖鑑（裝備套裝・怪物弱點・遺物）"
 			_build_codex()
+		"achievements":
+			title_label.text = "冒險者成就（16 項里程碑・一鍵領取星鑽／功能卡）"
+			_build_achievements()
 		"lucky_slot":
 			title_label.text = "幸運拉霸攤（金幣娛樂抽裝・雙重保底）"
 			_build_lucky_slot()
@@ -902,6 +907,36 @@ func _build_forge_detail_panel(dbox: VBoxContainer, forge_cfg: Dictionary) -> vo
 	)
 	act_row.add_child(ex_btn)
 
+	# 裝備淬鍊升等（iLv +1，上限對齊目前勇者等級，保留全部詞綴／符文／灌注）
+	var eq_cur_ilvl: int = max(1, int(sel_eq.get("item_level", 1)))
+	var temper_cap: int = GameState.get_equipment_temper_cap()
+	var temper_cost: Dictionary = GameState.get_equipment_temper_cost(sel_eq)
+	var temper_ok: bool = (eq_cur_ilvl < temper_cap) and GameState.has_materials(temper_cost)
+	var temper_btn := Button.new()
+	temper_btn.text = ("⬆淬鍊 Lv.%d→%d" % [eq_cur_ilvl, eq_cur_ilvl + 1]) if eq_cur_ilvl < temper_cap else ("⬆淬鍊已滿 (Lv.%d)" % temper_cap)
+	temper_btn.custom_minimum_size = Vector2(158, 46)
+	temper_btn.disabled = not temper_ok
+	temper_btn.modulate = Color(0.64, 0.98, 0.72) if temper_ok else Color(0.82, 0.86, 0.92)
+	temper_btn.tooltip_text = "消耗 %s 將裝備等級 +1（重算底材基礎攻防，保留所有詞綴與符文；上限隨勇者等級提高）" % _format_cost(temper_cost)
+	temper_btn.pressed.connect(func() -> void:
+		var tres: Dictionary = GameState.upgrade_equipment_level(target_src, target_ref)
+		if not bool(tres.get("ok", false)):
+			AudioManager.play("error")
+			feedback_label.text = str(tres.get("reason", "無法淬鍊升等。"))
+			return
+		SaveManager.save_game()
+		AudioManager.play("level_up")
+		var up_eq: Dictionary = tres["equipment"]
+		feedback_label.text = "⬆ 淬鍊升等成功！【%s】iLv.%d → iLv.%d（消耗 %s）" % [
+			str(up_eq.get("name_zh", "裝備")),
+			int(tres["old_ilvl"]),
+			int(tres["new_ilvl"]),
+			DataDB.format_materials(tres["cost"])
+		]
+		_rebuild_content()
+	)
+	act_row.add_child(temper_btn)
+
 	if is_bag:
 		var target_idx2: int = forge_selected_inv_index
 		var sv_btn := Button.new()
@@ -1135,6 +1170,7 @@ func _build_forge_craft_view(forge_cfg: Dictionary) -> void:
 			var inv: Array = GameState.player.get("inventory_equipment", [])
 			inv.append(eq)
 			GameState.player["inventory_equipment"] = inv
+			GameState.record_stat("forge_actions", 1)
 			forge_subtab = "bag"
 			forge_selected_source = "inventory"
 			forge_selected_inv_index = inv.size() - 1
@@ -3011,5 +3047,209 @@ func _build_cosmetics() -> void:
 						feedback_label.text = "星鑽不足（需要 %d 星鑽）。" % cost
 				)
 			cv.add_child(act_btn)
+
+
+func _build_achievements() -> void:
+	var all_status: Array[Dictionary] = GameState.get_achievements_status()
+	var total_n: int = all_status.size()
+	var unlocked_n: int = 0
+	var claimed_n: int = 0
+	var claimable_n: int = 0
+	for st: Dictionary in all_status:
+		if bool(st.get("unlocked", false)):
+			unlocked_n += 1
+		if bool(st.get("claimed", false)):
+			claimed_n += 1
+		if bool(st.get("claimable", false)):
+			claimable_n += 1
+
+	var top_card := PanelContainer.new()
+	top_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.95, 0.80, 0.40, 0.86), 0.82, 16, 12))
+	body_container.add_child(top_card)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 12)
+	top_card.add_child(top_row)
+
+	var sum_lbl := Label.new()
+	sum_lbl.text = "🏆 冒險成就總進度：已達成 %d / %d｜已領取 %d｜可領取 %d 項\n達成主塔、秘境、家園與跨界天賦里程碑即可領取免費星鑽、金幣與裝備洗鍊功能卡！" % [
+		unlocked_n, total_n, claimed_n, claimable_n
+	]
+	sum_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sum_lbl.add_theme_font_size_override("font_size", 18)
+	sum_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top_row.add_child(sum_lbl)
+
+	var claim_all_btn := Button.new()
+	claim_all_btn.text = ("✨ 一鍵全領 (%d)" % claimable_n) if claimable_n > 0 else "暫無可領獎勵"
+	claim_all_btn.custom_minimum_size = Vector2(210, 52)
+	claim_all_btn.disabled = claimable_n <= 0
+	claim_all_btn.modulate = Color(1.0, 0.90, 0.42) if claimable_n > 0 else Color(0.82, 0.86, 0.90)
+	claim_all_btn.pressed.connect(func() -> void:
+		var res: Dictionary = GameState.claim_all_achievements()
+		if bool(res.get("ok", false)):
+			SaveManager.save_game()
+			AudioManager.play("level_up")
+			var parts: PackedStringArray = []
+			if int(res.get("gems", 0)) > 0:
+				parts.append("星鑽 +%d" % int(res["gems"]))
+			var rm: Dictionary = res.get("materials", {})
+			if not rm.is_empty():
+				parts.append(DataDB.format_materials(rm))
+			var rc: Dictionary = res.get("cards", {})
+			if not rc.is_empty():
+				parts.append(DataDB.format_craft_cards(rc))
+			var msg: String = "🏆 一鍵領取 %d 項成就獎勵：%s！" % [int(res["count"]), "、".join(parts)]
+			feedback_label.text = msg
+			message_emitted.emit(msg)
+			_rebuild_content()
+	)
+	top_row.add_child(claim_all_btn)
+
+	# 分類篩選按鈕列
+	var cat_row := HBoxContainer.new()
+	cat_row.add_theme_constant_override("separation", 8)
+	body_container.add_child(cat_row)
+	var cat_entries: Array[Dictionary] = [{"id": "all", "name_zh": "全部 (16)", "color_hex": "#ECEFF1"}]
+	for c_def: Dictionary in AchievementSystemRef.get_categories(DataDB.achievements_raw):
+		cat_entries.append(c_def)
+	for ce: Dictionary in cat_entries:
+		var cid: String = str(ce.get("id", "all"))
+		var cbtn := Button.new()
+		cbtn.text = str(ce.get("name_zh", cid))
+		cbtn.custom_minimum_size = Vector2(120, 42)
+		cbtn.modulate = Color(str(ce.get("color_hex", "#FFD54F"))) if ach_filter_cat == cid else Color(0.82, 0.86, 0.90)
+		cbtn.pressed.connect(func() -> void:
+			AudioManager.play("tap")
+			ach_filter_cat = cid
+			_rebuild_content()
+		)
+		cat_row.add_child(cbtn)
+
+	# 排序：可領取優先 → 進行中 → 已領取
+	var filtered: Array[Dictionary] = []
+	for st2: Dictionary in all_status:
+		var d2: Dictionary = st2["def"]
+		if ach_filter_cat != "all" and str(d2.get("category", "")) != ach_filter_cat:
+			continue
+		filtered.append(st2)
+	filtered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var pa: int = 0 if bool(a["claimable"]) else (2 if bool(a["claimed"]) else 1)
+		var pb: int = 0 if bool(b["claimable"]) else (2 if bool(b["claimed"]) else 1)
+		return pa < pb
+	)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	body_container.add_child(grid)
+
+	for st3: Dictionary in filtered:
+		var d3: Dictionary = st3["def"]
+		var aid: String = str(st3["id"])
+		var is_claimable: bool = bool(st3["claimable"])
+		var is_claimed: bool = bool(st3["claimed"])
+		var cur_v: int = int(st3["current"])
+		var tgt_v: int = int(st3["target"])
+
+		var border_col: Color = Color(1.0, 0.86, 0.36, 0.96) if is_claimable else (Color(0.45, 0.82, 0.56, 0.72) if is_claimed else Color(0.55, 0.60, 0.70, 0.68))
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(border_col, 0.86, 14, 12))
+		grid.add_child(card)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 6)
+		card.add_child(cv)
+
+		var hrow := HBoxContainer.new()
+		hrow.add_theme_constant_override("separation", 8)
+		cv.add_child(hrow)
+
+		var nm_lbl := Label.new()
+		nm_lbl.text = "%s%s" % ["★ " if is_claimable else ("✓ " if is_claimed else "◆ "), str(d3.get("name_zh", aid))]
+		nm_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm_lbl.add_theme_font_size_override("font_size", 20)
+		nm_lbl.modulate = Color(1.0, 0.92, 0.45) if is_claimable else (Color(0.68, 0.96, 0.72) if is_claimed else Color(0.95, 0.96, 0.98))
+		hrow.add_child(nm_lbl)
+
+		var prog_lbl := Label.new()
+		prog_lbl.text = "%d / %d" % [mini(cur_v, tgt_v), tgt_v]
+		prog_lbl.add_theme_font_size_override("font_size", 17)
+		prog_lbl.modulate = Color(0.70, 0.98, 0.72) if bool(st3["unlocked"]) else Color(0.84, 0.88, 0.94)
+		hrow.add_child(prog_lbl)
+
+		var desc_lbl := Label.new()
+		desc_lbl.text = str(d3.get("desc", ""))
+		desc_lbl.add_theme_font_size_override("font_size", 16)
+		desc_lbl.modulate = Color(0.86, 0.90, 0.94)
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cv.add_child(desc_lbl)
+
+		var pbar := ProgressBar.new()
+		pbar.min_value = 0.0
+		pbar.max_value = float(tgt_v)
+		pbar.value = float(mini(cur_v, tgt_v))
+		pbar.show_percentage = false
+		pbar.custom_minimum_size = Vector2(0, 12)
+		var bar_style: Dictionary = UIThemeHelperRef.make_bar_style(
+			Color(0.12, 0.14, 0.20, 0.90),
+			Color(0.96, 0.78, 0.26, 1.0) if is_claimable else Color(0.38, 0.80, 0.50, 1.0),
+			6
+		)
+		pbar.add_theme_stylebox_override("background", bar_style["bg"])
+		pbar.add_theme_stylebox_override("fill", bar_style["fg"])
+		cv.add_child(pbar)
+
+		var rew: Dictionary = d3.get("rewards", {})
+		var rew_parts: PackedStringArray = []
+		if int(rew.get("gems", 0)) > 0:
+			rew_parts.append("💎 星鑽 +%d" % int(rew["gems"]))
+		var rew_m: Dictionary = rew.get("materials", {})
+		if not rew_m.is_empty():
+			rew_parts.append(DataDB.format_materials(rew_m))
+		var rew_c: Dictionary = rew.get("cards", {})
+		if not rew_c.is_empty():
+			rew_parts.append("🃏 " + DataDB.format_craft_cards(rew_c))
+
+		var foot := HBoxContainer.new()
+		foot.add_theme_constant_override("separation", 8)
+		cv.add_child(foot)
+
+		var rew_lbl := Label.new()
+		rew_lbl.text = "獎勵：" + "｜".join(rew_parts)
+		rew_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rew_lbl.add_theme_font_size_override("font_size", 15)
+		rew_lbl.modulate = Color(0.98, 0.92, 0.68)
+		rew_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		foot.add_child(rew_lbl)
+
+		var c_btn := Button.new()
+		c_btn.custom_minimum_size = Vector2(126, 40)
+		var target_aid: String = aid
+		if is_claimed:
+			c_btn.text = "已領取 ✓"
+			c_btn.disabled = true
+			c_btn.modulate = Color(0.66, 0.88, 0.70)
+		elif is_claimable:
+			c_btn.text = "領取獎勵"
+			c_btn.modulate = Color(1.0, 0.90, 0.40)
+			c_btn.pressed.connect(func() -> void:
+				var cr: Dictionary = GameState.claim_achievement(target_aid)
+				if bool(cr.get("ok", false)):
+					SaveManager.save_game()
+					AudioManager.play("chest")
+					var msg_c: String = "🏆 已領取成就【%s】獎勵！" % str(cr["name_zh"])
+					feedback_label.text = msg_c
+					message_emitted.emit(msg_c)
+					_rebuild_content()
+			)
+		else:
+			c_btn.text = "進行中"
+			c_btn.disabled = true
+		foot.add_child(c_btn)
+
 
 

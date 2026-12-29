@@ -1536,6 +1536,65 @@ func _run_all() -> void:
 	var r_anvil: Dictionary = game_state.resolve_realm_event_choice(ev_anvil, "dismantle_core", ev_hero14, rng13)
 	_assert_true(bool(r_anvil.get("ok", false)), "古鍛造鐵砧『拆解爐心』應可成功結算")
 
+	# ── 28. v1.15.0 16 項里程碑成就系統與鐵匠鋪裝備淬鍊升等（iLv +1） ──
+	var ach_scr := load("res://scripts/core/achievement_system.gd") as GDScript
+	_assert_true(ach_scr != null, "AchievementSystem 腳本應可載入")
+	_assert_eq(data_db.get_all_achievements().size(), 16, "achievements.json 應定義 16 項里程碑成就")
+	_assert_eq((ach_scr.get_categories(data_db.achievements_raw) as Array).size(), 4, "成就系統應有 4 大分類")
+
+	game_state.reset_new_game()
+	_assert_eq(game_state.get_claimable_achievement_count(), 0, "全新開局時應尚無可領取成就")
+	# 模擬擊敗 1 隻怪＋啟動套裝＋累計掃蕩 5 次＋解鎖惡夢主塔
+	game_state.record_stat("total_kills", 1)
+	game_state.record_stat("quick_sweeps", 5)
+	game_state.tower["unlocked_max_floor"] = 16
+	game_state.tower["nightmare_unlocked"] = true
+	_assert_true(game_state.get_claimable_achievement_count() >= 4, "達成多項里程碑後應至少有 4 項可領取成就")
+	var gems_pre15: int = game_state.get_gems()
+	var card_ex_pre15: int = game_state.get_craft_card_count("card_exalt_tier")
+	var claim_one15: Dictionary = game_state.claim_achievement("ach_nightmare_unlock")
+	_assert_true(bool(claim_one15.get("ok", false)), "達成惡夢解鎖後應可領取『惡夢覺醒』成就")
+	_assert_eq(game_state.get_gems(), gems_pre15 + 35, "領取『惡夢覺醒』應發放 35 星鑽")
+	_assert_eq(game_state.get_craft_card_count("card_exalt_tier"), card_ex_pre15 + 1, "領取『惡夢覺醒』應發放 1 張昇華升階卡")
+	var claim_dup15: Dictionary = game_state.claim_achievement("ach_nightmare_unlock")
+	_assert_true(not bool(claim_dup15.get("ok", false)), "同一成就不可重複領取")
+	var claim_all15: Dictionary = game_state.claim_all_achievements()
+	_assert_true(bool(claim_all15.get("ok", false)) and int(claim_all15.get("count", 0)) >= 3, "一鍵全領應一次領取其餘達成成就")
+	_assert_eq(game_state.get_claimable_achievement_count(), 0, "一鍵全領後可領取數應歸零")
+
+	# 舊存檔遷移：缺少 stats_log / claimed_achievements 時應自動補齊
+	var legacy15: Dictionary = game_state.to_save_dict()
+	(legacy15["player"] as Dictionary).erase("stats_log")
+	(legacy15["player"] as Dictionary).erase("claimed_achievements")
+	game_state.from_save_dict(legacy15)
+	_assert_true(game_state.player.has("stats_log") and game_state.player.has("claimed_achievements"), "舊存檔遷移應補齊 stats_log 與 claimed_achievements")
+
+	# 鐵匠鋪裝備淬鍊升等（iLv +1）：重算底材、保留詞綴／套裝／符文、受勇者等級上限保護
+	game_state.reset_new_game()
+	game_state.player["level"] = 5
+	game_state.add_material("gold", 500)
+	game_state.add_material("stone_chunk", 50)
+	game_state.add_material("wood_log", 50)
+	var eq_t15: Dictionary = lg13.generate_equipment("flame_greatsword", 0.0, rng13, "set", 2)
+	eq_t15["socketed_rune"] = "rune_ember"
+	var old_atk15: int = int((eq_t15.get("base_stats", {}) as Dictionary).get("atk", 0))
+	var old_afs15: Array = (eq_t15.get("affixes", []) as Array).duplicate(true)
+	game_state.player["inventory_equipment"] = [eq_t15]
+	var t_res15: Dictionary = game_state.upgrade_equipment_level("inventory", 0)
+	_assert_true(bool(t_res15.get("ok", false)), "iLv.2 裝備在勇者 Lv.5 時應可淬鍊升等")
+	var up_eq15: Dictionary = t_res15["equipment"]
+	_assert_eq(int(up_eq15.get("item_level", 0)), 3, "淬鍊一次後裝等應由 2 升至 3")
+	_assert_true(int((up_eq15.get("base_stats", {}) as Dictionary).get("atk", 0)) > old_atk15, "淬鍊升等後底材攻擊應顯著提高")
+	_assert_eq(str(up_eq15.get("rarity", "")), "set", "淬鍊升等應保留翠綠套裝稀有度")
+	_assert_eq(str(up_eq15.get("socketed_rune", "")), "rune_ember", "淬鍊升等應保留鑲嵌符文")
+	_assert_eq((up_eq15.get("affixes", []) as Array).size(), old_afs15.size(), "淬鍊升等應保留全部既有詞綴")
+	_assert_true(int((game_state.player.get("stats_log", {}) as Dictionary).get("forge_actions", 0)) >= 1, "淬鍊升等應計入 forge_actions 成就指標")
+	# 達勇者等級上限時阻擋繼續淬鍊
+	game_state.upgrade_equipment_level("inventory", 0)
+	game_state.upgrade_equipment_level("inventory", 0)
+	var t_cap15: Dictionary = game_state.upgrade_equipment_level("inventory", 0)
+	_assert_true(not bool(t_cap15.get("ok", false)), "裝備達目前勇者等級上限（Lv.5）時不可越級淬鍊")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

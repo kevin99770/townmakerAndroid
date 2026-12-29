@@ -1,8 +1,8 @@
 # SKILLS_AND_TALENTS — 技能、屬性配點與類 PoE 天賦樹
 
-本文件彙整 `townmakerAndroid` 目前實作的 **9 招主動技能（含 Lv.1～Lv.5 升級）**、**四大基礎屬性與角色升級成長**，以及 **53 節點四象限跨界交聯被動天賦星盤（9 核心大點＋3 組流派構築預設）**。
+本文件彙整 `townmakerAndroid` 目前實作的 **14 招主動技能（5 基礎＋9 裝備專屬，含 Lv.1～Lv.5 升級）**、**四大基礎屬性與角色升級成長**，以及 **53 節點四象限跨界交聯被動天賦星盤（9 核心大點＋3 組流派構築預設）**。
 
-> **資料來源（Data-Driven）**：[skills.json](../data/skills.json)、[combat_balance.json](../data/combat_balance.json)、[talent_tree.json](../data/talent_tree.json)  
+> **資料來源（Data-Driven）**：[skills.json](../data/skills.json)（`schema_version: 3`）、[combat_balance.json](../data/combat_balance.json)、[talent_tree.json](../data/talent_tree.json)  
 > **核心規則引擎**：[combat_engine.gd](../scripts/core/combat_engine.gd)（`CombatEngine`）、[talent_calc.gd](../scripts/core/talent_calc.gd)（`TalentCalc`）、[enemy_scaler.gd](../scripts/core/enemy_scaler.gd)（`EnemyScaler`）、[game_state.gd](../scripts/autoload/game_state.gd)（`GameState`）  
 > **迭代狀態**：依 [AGENTS.md](../AGENTS.md) 規範，技能與天賦樹皆屬「待試玩持續迭代」模組，調整數值請優先修改 JSON。
 
@@ -13,10 +13,10 @@
 - **嚴格攜帶上限**：`turn_rules.active_skill_slots = 4`（固定主塔與隨機秘境共用）。
 - **技能池解鎖**：
   - 5 招基礎主動技（無裝備綁定）。
-  - 4 招裝備專屬技（`source_type: "equipment"`）：穿戴對應進階基底／傳說裝備時解鎖進技能池，可在非戰鬥狀態自由配置至 4 個快捷戰鬥槽位（透過 `GameState.set_active_skill_slot()` 交換，避免重複佔槽）。
+  - 9 招裝備專屬技（`source_type: "equipment"`）：穿戴對應進階基底／套裝／傳說裝備時解鎖進技能池，可在非戰鬥狀態自由配置至 4 個快捷戰鬥槽位（透過 `GameState.set_active_skill_slot()` 交換，避免重複佔槽）。
 - **戰鬥限制**：戰鬥中不可更換技能槽或裝備；施放技能消耗 MP 與冷卻回合數（`cooldown`），使用道具耗費 1 回合。
 
-### 1.1 全 9 招主動技能一覽表（Lv.1 基礎數值）
+### 1.1 全 14 招主動技能一覽表（Lv.1 基礎數值）
 
 | ID | 中文名稱 | 屬性 | 目標 | MP 消耗 | 冷卻 | 傷害倍率 | 治療／護盾 | 附加狀態／特殊效果 | 來源 |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- | :--- |
@@ -29,6 +29,11 @@
 | `glacier_lance` | 冰晶貫刺 | 水（`water`） | 敵人（射 3） | 16 | 3 | `1.45×` | — | `wet`（100%，2 層，易觸發冰凍） | 裝備：`frost_spear`（霜潮長槍） |
 | `emerald_bloom` | 翡翠生機 | 木（`wood`） | 自身 | 14 | 3 | `0.0×` | 回血 `48`／護盾 `18` | `shield`（100%，1 層） | 裝備：`sylvan_robe`（森語法袍） |
 | `quake_slam` | 震嶽重砸 | 土（`earth`） | 敵人 | 16 | 3 | `1.55×` | — | `armor_break`（100%，2 層） | 裝備：`obsidian_plate`（黑曜重甲） |
+| `arcane_tempest` | 奧術風暴 | 水（`water`） | 敵人（射 2） | 16 | 3 | `1.40×` | — | `wet`（100%，1 層）；對**任意負面異常**目標再 **`+35%` 倍率** | 裝備：`arcane_staff`（奧術法杖） |
+| `piercing_volley` | 穿心連矢 | 物理（`physical`） | 敵人（射 3） | 14 | 2 | `1.45×` | — | **必中不可閃避**、額外暴率 **`+25%`** | 裝備：`hunter_longbow`（獵影長弓） |
+| `phantom_flurry` | 幻影雙連斬 | 物理（`physical`） | 敵人 | 14 | 2 | `0.85× × 2` | — | **連續 2 段打擊**（每段獨立判定暴擊與吸血）；`poison`（50%） | 裝備：`twin_daggers`（雙影匕首） |
+| `crimson_cleave` | 血怒狂劈 | 火（`fire`） | 敵人 | 16 | 3 | `1.55×` | — | **自帶額外吸血 `+20%`**；對破甲目標再 **`+35%` 倍率** | 裝備：`berserker_axe`（狂戰巨斧） |
+| `aegis_bash` | 壁壘盾擊 | 土（`earth`） | 敵人 | 14 | 2 | `1.30×` | 命中護盾 `+28` | 攻擊同時獲得護盾（隨技能等級成長）；`armor_break`（100%，1 層） | 裝備：`bastion_hammer`（堡壘戰鎚） |
 
 > 戰鬥中的基礎動作另包含普攻（回復 **`+4 MP`**）與防禦（承受傷害 **`×0.5`**、回復 **`+8 MP`**），見 [combat_balance.json](../data/combat_balance.json)。
 

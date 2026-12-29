@@ -499,3 +499,32 @@ func _find_rarity(rarity_id: String) -> Dictionary:
 		if str(r.get("id", "")) == rarity_id:
 			return r
 	return rarities[0] as Dictionary if not rarities.is_empty() else {"id": "common", "min_affixes": 0, "max_affixes": 0}
+
+
+## 裝備淬鍊升等（iLv +1）：重算底材基礎數值並保留所有詞綴、符文、灌注與套裝屬性。
+func upgrade_equipment_level(eq: Dictionary, max_ilvl: int = 30) -> Dictionary:
+	if eq.is_empty():
+		return {"ok": false, "reason": "找不到目標裝備。"}
+	var scale_cfg: Dictionary = affixes_data.get("level_scaling", {})
+	var global_max: int = max(1, int(scale_cfg.get("max_item_level", 30)))
+	var cap: int = clampi(max_ilvl, 1, global_max)
+	var old_ilvl: int = max(1, int(eq.get("item_level", 1)))
+	if old_ilvl >= cap:
+		return {"ok": false, "reason": "已達目前可淬鍊等級上限（Lv.%d）。" % cap}
+	var new_ilvl: int = old_ilvl + 1
+	var base_def: Dictionary = get_base_by_id(str(eq.get("item_id", "")))
+	var old_base: Dictionary = (eq.get("base_stats", {}) as Dictionary).duplicate(true)
+	var new_base: Dictionary = scale_base_stats(base_def.get("base_stats", {}), new_ilvl)
+	var updated: Dictionary = eq.duplicate(true)
+	updated["item_level"] = new_ilvl
+	updated["req_level"] = new_ilvl
+	updated["base_stats"] = new_base
+	return {
+		"ok": true,
+		"equipment": updated,
+		"old_ilvl": old_ilvl,
+		"new_ilvl": new_ilvl,
+		"old_base_stats": old_base,
+		"new_base_stats": new_base
+	}
+

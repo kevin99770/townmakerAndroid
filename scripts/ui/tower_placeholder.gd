@@ -820,7 +820,7 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 				return
 			GameState.player["hp"] = max(1, int(sweep_sim.get("remaining_hp", int(GameState.player.get("hp", 1)))))
 			GameState.player["mp"] = int(sweep_sim.get("remaining_mp", int(GameState.player.get("mp", 0))))
-			var settle_res: Dictionary = GameState.settle_tower_enemy_victory(enemy_unit, floor_num, inst_id)
+			var settle_res: Dictionary = GameState.settle_tower_enemy_victory(enemy_unit, floor_num, inst_id, null, true)
 			var lv_res: Dictionary = settle_res.get("lv_res", {})
 			AudioManager.play("level_up" if bool(lv_res.get("leveled_up", false)) else "victory")
 			SaveManager.save_game()

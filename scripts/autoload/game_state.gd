@@ -9,6 +9,7 @@ const SlotMachineRef = preload("res://scripts/core/slot_machine.gd")
 const LootGeneratorRef = preload("res://scripts/core/loot_generator.gd")
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
+const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
 const SAVE_SCHEMA_VERSION: int = 1
 
 var active_scene: String = "homeland"
@@ -101,7 +102,14 @@ func reset_new_game() -> void:
 		},
 		"settings": {
 			"combat_speed": 1
-		}
+		},
+		"stats_log": {
+			"total_kills": 0,
+			"realm_events_resolved": 0,
+			"forge_actions": 0,
+			"quick_sweeps": 0
+		},
+		"claimed_achievements": []
 	}
 
 	homeland = {
@@ -557,6 +565,16 @@ func from_save_dict(data: Dictionary) -> void:
 		var cs_v: int = int(set_d.get("combat_speed", 1))
 		set_d["combat_speed"] = 2 if cs_v >= 2 else 1
 		player["settings"] = set_d
+	if not player.has("stats_log") or typeof(player["stats_log"]) != TYPE_DICTIONARY:
+		player["stats_log"] = {"total_kills": 0, "realm_events_resolved": 0, "forge_actions": 0, "quick_sweeps": 0}
+	else:
+		var sl_d: Dictionary = player["stats_log"]
+		for sk_k: String in ["total_kills", "realm_events_resolved", "forge_actions", "quick_sweeps"]:
+			if not sl_d.has(sk_k):
+				sl_d[sk_k] = 0
+		player["stats_log"] = sl_d
+	if not player.has("claimed_achievements") or typeof(player["claimed_achievements"]) != TYPE_ARRAY:
+		player["claimed_achievements"] = []
 	if data.has("homeland") and typeof(data["homeland"]) == TYPE_DICTIONARY:
 		homeland = (data["homeland"] as Dictionary).duplicate(true)
 	if not homeland.has("roads") or typeof(homeland["roads"]) != TYPE_ARRAY:
@@ -2503,6 +2521,7 @@ func resolve_realm_event_choice(
 			summary_parts.append("安然離開了奇遇地點。")
 
 	event_entry["resolved"] = true
+	record_stat("realm_events_resolved", 1)
 	sync_player_after_combat(hero_unit)
 	state_changed.emit()
 	return {
@@ -2610,6 +2629,7 @@ func apply_equipment_reroll(source: String, slot_or_index: Variant, locked_indic
 
 	var lg := LootGeneratorRef.new(DataDB.affixes_data)
 	var updated: Dictionary = lg.reroll_equipment(eq, rng, -1, safe_locks)
+	record_stat("forge_actions", 1)
 	_write_target_equipment(source, slot_or_index, updated)
 	return {
 		"ok": true,
@@ -2639,6 +2659,7 @@ func apply_equipment_divine_card(source: String, slot_or_index: Variant, rng: Ra
 
 	var lg := LootGeneratorRef.new(DataDB.affixes_data)
 	var updated: Dictionary = lg.divine_reroll_equipment(eq, rng)
+	record_stat("forge_actions", 1)
 	_write_target_equipment(source, slot_or_index, updated)
 	return {
 		"ok": true,
@@ -2672,6 +2693,7 @@ func apply_equipment_exalt_card(source: String, slot_or_index: Variant, rng: Ran
 	spend_craft_card(CraftCardSystemRef.CARD_EXALT_TIER, 1)
 
 	var updated: Dictionary = ex_res["equipment"]
+	record_stat("forge_actions", 1)
 	_write_target_equipment(source, slot_or_index, updated)
 	return {
 		"ok": true,
@@ -2754,10 +2776,14 @@ func settle_tower_enemy_victory(
 	enemy_unit: Dictionary,
 	floor_num: int,
 	instance_id: String,
-	rng: RandomNumberGenerator = null
+	rng: RandomNumberGenerator = null,
+	is_quick_sweep: bool = false
 ) -> Dictionary:
 	if not instance_id.is_empty():
 		mark_tower_flag(floor_num, "defeated_enemies", instance_id)
+	record_stat("total_kills", 1)
+	if is_quick_sweep:
+		record_stat("quick_sweeps", 1)
 
 	var is_nm: bool = is_tower_nightmare()
 	var nm_cfg: Dictionary = (DataDB.combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
@@ -2875,6 +2901,175 @@ func settle_tower_enemy_victory(
 		"drops": base_drops,
 		"bonus_notes": bonus_notes,
 		"notice": notice
+	}
+
+
+## ─── v1.15.0 16 項里程碑成就系統與鐵匠鋪裝備淬鍊升等（iLv +1） ───
+
+func record_stat(stat_key: String, delta: int = 1) -> int:
+	if delta == 0:
+		return int((player.get("stats_log", {}) as Dictionary).get(stat_key, 0))
+	var sl: Dictionary = player.get("stats_log", {})
+	var nxt: int = max(0, int(sl.get(stat_key, 0)) + delta)
+	sl[stat_key] = nxt
+	player["stats_log"] = sl
+	return nxt
+
+
+func get_achievement_metrics() -> Dictionary:
+	var sl: Dictionary = player.get("stats_log", {})
+	var pros: Dictionary = compute_homeland_prosperity()
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
+	var active_ks: int = tc.get_active_keystones(player.get("allocated_talents", [])).size()
+	var active_sets_n: int = 0
+	for s_entry: Dictionary in get_active_equipment_sets():
+		if bool(s_entry.get("active", false)):
+			active_sets_n += 1
+	return {
+		"total_kills": int(sl.get("total_kills", 0)),
+		"tower_max_floor": int(tower.get("unlocked_max_floor", 1)),
+		"nightmare_unlocked": 1 if is_tower_nightmare_unlocked() else 0,
+		"best_realm_floor": int(player.get("best_realm_floor", 0)),
+		"realm_events_resolved": int(sl.get("realm_events_resolved", 0)),
+		"prosperity_score": int(pros.get("score", 0)),
+		"residents_count": (player.get("residents", []) as Array).size(),
+		"forge_actions": int(sl.get("forge_actions", 0)),
+		"gacha_spins": int((player.get("gacha", {}) as Dictionary).get("total_spins", 0)),
+		"talents_allocated": (player.get("allocated_talents", []) as Array).size(),
+		"active_keystones": active_ks,
+		"active_sets_count": active_sets_n,
+		"quick_sweeps": int(sl.get("quick_sweeps", 0))
+	}
+
+
+func get_achievements_status() -> Array[Dictionary]:
+	return AchievementSystemRef.evaluate_all(
+		DataDB.achievements_raw,
+		get_achievement_metrics(),
+		player.get("claimed_achievements", [])
+	)
+
+
+func get_claimable_achievement_count() -> int:
+	return AchievementSystemRef.count_claimable(
+		DataDB.achievements_raw,
+		get_achievement_metrics(),
+		player.get("claimed_achievements", [])
+	)
+
+
+func claim_achievement(ach_id: String) -> Dictionary:
+	var metrics: Dictionary = get_achievement_metrics()
+	var claimed: Array = player.get("claimed_achievements", [])
+	var chk: Dictionary = AchievementSystemRef.can_claim(DataDB.achievements_raw, ach_id, metrics, claimed)
+	if not bool(chk.get("ok", false)):
+		return {"ok": false, "reason": str(chk.get("reason", "無法領取成就。"))}
+	var def: Dictionary = chk["def"]
+	var rew: Dictionary = def.get("rewards", {})
+	var gems_gained: int = max(0, int(rew.get("gems", 0)))
+	if gems_gained > 0:
+		add_gems(gems_gained)
+	var mats_gained: Dictionary = {}
+	var rew_mats: Dictionary = rew.get("materials", {})
+	for mk_v: Variant in rew_mats.keys():
+		var mk: String = str(mk_v)
+		var mv: int = max(0, int(rew_mats[mk_v]))
+		if mv > 0:
+			add_material(mk, mv)
+			mats_gained[mk] = mv
+	var cards_gained: Dictionary = {}
+	var rew_cards: Dictionary = rew.get("cards", {})
+	for ck_v: Variant in rew_cards.keys():
+		var ck: String = str(ck_v)
+		var cv: int = max(0, int(rew_cards[ck_v]))
+		if cv > 0:
+			add_craft_card(ck, cv)
+			cards_gained[ck] = cv
+	claimed.append(ach_id)
+	player["claimed_achievements"] = claimed
+	state_changed.emit()
+	return {
+		"ok": true,
+		"id": ach_id,
+		"name_zh": str(def.get("name_zh", ach_id)),
+		"gems": gems_gained,
+		"materials": mats_gained,
+		"cards": cards_gained
+	}
+
+
+func claim_all_achievements() -> Dictionary:
+	var claimed_names: PackedStringArray = []
+	var total_gems: int = 0
+	var total_mats: Dictionary = {}
+	var total_cards: Dictionary = {}
+	for st: Dictionary in get_achievements_status():
+		if not bool(st.get("claimable", false)):
+			continue
+		var r: Dictionary = claim_achievement(str(st.get("id", "")))
+		if bool(r.get("ok", false)):
+			claimed_names.append(str(r.get("name_zh", "")))
+			total_gems += int(r.get("gems", 0))
+			for mk_v: Variant in (r.get("materials", {}) as Dictionary).keys():
+				var mk: String = str(mk_v)
+				total_mats[mk] = int(total_mats.get(mk, 0)) + int((r["materials"] as Dictionary)[mk_v])
+			for ck_v: Variant in (r.get("cards", {}) as Dictionary).keys():
+				var ck: String = str(ck_v)
+				total_cards[ck] = int(total_cards.get(ck, 0)) + int((r["cards"] as Dictionary)[ck_v])
+	return {
+		"ok": not claimed_names.is_empty(),
+		"count": claimed_names.size(),
+		"names": claimed_names,
+		"gems": total_gems,
+		"materials": total_mats,
+		"cards": total_cards
+	}
+
+
+func get_equipment_temper_cap() -> int:
+	var scale_cfg: Dictionary = DataDB.affixes_data.get("level_scaling", {})
+	var global_max: int = max(1, int(scale_cfg.get("max_item_level", 30)))
+	return clampi(int(player.get("level", 1)), 1, global_max)
+
+
+func get_equipment_temper_cost(eq: Dictionary) -> Dictionary:
+	var ilvl: int = max(1, int(eq.get("item_level", 1)))
+	var raw_cost := {
+		"gold": 35 + ilvl * 12,
+		"stone_chunk": 3 + int(ilvl / 3),
+		"wood_log": 2 + int(ilvl / 4)
+	}
+	return get_discounted_cost(raw_cost, "forge_discount")
+
+
+func upgrade_equipment_level(source: String, slot_or_index: Variant) -> Dictionary:
+	if is_in_combat:
+		return {"ok": false, "reason": "戰鬥中不可淬鍊裝備。"}
+	var eq: Dictionary = _resolve_target_equipment(source, slot_or_index)
+	if eq.is_empty():
+		return {"ok": false, "reason": "找不到目標裝備。"}
+	var cap: int = get_equipment_temper_cap()
+	var old_ilvl: int = max(1, int(eq.get("item_level", 1)))
+	if old_ilvl >= cap:
+		return {"ok": false, "reason": "已達勇者等級淬鍊上限（Lv.%d，提升勇者等級可繼續淬鍊）。" % cap}
+	var mat_cost: Dictionary = get_equipment_temper_cost(eq)
+	if not has_materials(mat_cost):
+		return {"ok": false, "reason": "材料不足，需 %s。" % DataDB.format_materials(mat_cost)}
+	var lg := LootGeneratorRef.new(DataDB.affixes_data)
+	var up_res: Dictionary = lg.upgrade_equipment_level(eq, cap)
+	if not bool(up_res.get("ok", false)):
+		return {"ok": false, "reason": str(up_res.get("reason", "淬鍊升等失敗。"))}
+	if not spend_materials(mat_cost):
+		return {"ok": false, "reason": "扣除材料失敗。"}
+	var updated: Dictionary = up_res["equipment"]
+	record_stat("forge_actions", 1)
+	_write_target_equipment(source, slot_or_index, updated)
+	return {
+		"ok": true,
+		"equipment": updated,
+		"old_ilvl": int(up_res["old_ilvl"]),
+		"new_ilvl": int(up_res["new_ilvl"]),
+		"cost": mat_cost
 	}
 
 

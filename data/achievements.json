@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "description": "資料驅動 16 項里程碑成就（涵蓋主塔征途、秘境探索、家園建設、流派養成），領取後發放星鑽、金幣與裝備洗鍊功能卡。",
+  "categories": [
+    { "id": "tower", "name_zh": "主塔征途", "color_hex": "#FFD54F" },
+    { "id": "realm", "name_zh": "秘境探索", "color_hex": "#CE93D8" },
+    { "id": "homeland", "name_zh": "家園建設", "color_hex": "#81C784" },
+    { "id": "build", "name_zh": "流派養成", "color_hex": "#4FC3F7" }
+  ],
+  "achievements": [
+    {
+      "id": "ach_first_blood",
+      "category": "tower",
+      "name_zh": "初試啼聲",
+      "desc": "累計擊敗 1 名主塔或秘境怪物",
+      "metric": "total_kills",
+      "target": 1,
+      "rewards": { "gems": 5, "materials": { "gold": 60 }, "cards": {} }
+    },
+    {
+      "id": "ach_tower_6f",
+      "category": "tower",
+      "name_zh": "翡翠林破關",
+      "desc": "主塔解鎖進度達 6F（擊敗翡翠林守衛）",
+      "metric": "tower_max_floor",
+      "target": 6,
+      "rewards": { "gems": 10, "materials": { "gold": 100 }, "cards": {} }
+    },
+    {
+      "id": "ach_tower_16f",
+      "category": "tower",
+      "name_zh": "熔岩深淵踏破",
+      "desc": "主塔解鎖進度達 16F（擊敗熔岩君王）",
+      "metric": "tower_max_floor",
+      "target": 16,
+      "rewards": { "gems": 18, "materials": { "gold": 200 }, "cards": { "card_lock_reroll": 1 } }
+    },
+    {
+      "id": "ach_nightmare_unlock",
+      "category": "tower",
+      "name_zh": "惡夢覺醒",
+      "desc": "通關主塔 20F 並解鎖惡夢主塔 NG+",
+      "metric": "nightmare_unlocked",
+      "target": 1,
+      "rewards": { "gems": 35, "materials": { "gold": 300 }, "cards": { "card_exalt_tier": 1 } }
+    },
+    {
+      "id": "ach_realm_3f",
+      "category": "realm",
+      "name_zh": "秘境初探",
+      "desc": "單次隨機秘境最深抵達 3F",
+      "metric": "best_realm_floor",
+      "target": 3,
+      "rewards": { "gems": 10, "materials": { "gold": 90 }, "cards": {} }
+    },
+    {
+      "id": "ach_realm_8f",
+      "category": "realm",
+      "name_zh": "深層行者",
+      "desc": "單次隨機秘境最深抵達 8F",
+      "metric": "best_realm_floor",
+      "target": 8,
+      "rewards": { "gems": 25, "materials": { "gold": 220 }, "cards": { "card_divine_roll": 1 } }
+    },
+    {
+      "id": "ach_realm_events_5",
+      "category": "realm",
+      "name_zh": "奇遇旅人",
+      "desc": "累計完成 5 次秘境奇遇事件房",
+      "metric": "realm_events_resolved",
+      "target": 5,
+      "rewards": { "gems": 15, "materials": { "gold": 120 }, "cards": {} }
+    },
+    {
+      "id": "ach_slayer_50",
+      "category": "realm",
+      "name_zh": "百戰老兵",
+      "desc": "累計擊敗 50 名怪物（主塔與秘境合計）",
+      "metric": "total_kills",
+      "target": 50,
+      "rewards": { "gems": 20, "materials": { "gold": 180 }, "cards": {} }
+    },
+    {
+      "id": "ach_prosperity_120",
+      "category": "homeland",
+      "name_zh": "繁榮小鎮",
+      "desc": "家園繁榮度評分達 120 以上",
+      "metric": "prosperity_score",
+      "target": 120,
+      "rewards": { "gems": 12, "materials": { "gold": 120 }, "cards": {} }
+    },
+    {
+      "id": "ach_residents_6",
+      "category": "homeland",
+      "name_zh": "眾志成城",
+      "desc": "家園招募居民總數達 6 人",
+      "metric": "residents_count",
+      "target": 6,
+      "rewards": { "gems": 20, "materials": { "gold": 180 }, "cards": {} }
+    },
+    {
+      "id": "ach_forge_5",
+      "category": "homeland",
+      "name_zh": "鐵匠學徒",
+      "desc": "累計進行打造、洗鍊或淬鍊升等達 5 次",
+      "metric": "forge_actions",
+      "target": 5,
+      "rewards": { "gems": 12, "materials": { "gold": 100 }, "cards": { "card_lock_reroll": 1 } }
+    },
+    {
+      "id": "ach_gacha_10",
+      "category": "homeland",
+      "name_zh": "星輝好手",
+      "desc": "累計於星輝祈願台抽獎 10 次",
+      "metric": "gacha_spins",
+      "target": 10,
+      "rewards": { "gems": 15, "materials": { "gold": 100 }, "cards": {} }
+    },
+    {
+      "id": "ach_talents_10",
+      "category": "build",
+      "name_zh": "天賦初成",
+      "desc": "同時配置 10 點以上天賦網節點",
+      "metric": "talents_allocated",
+      "target": 10,
+      "rewards": { "gems": 12, "materials": { "gold": 100 }, "cards": {} }
+    },
+    {
+      "id": "ach_keystone_2",
+      "category": "build",
+      "name_zh": "雙核大師",
+      "desc": "同時啟用 2 個以上跨界核心大點（Keystone）",
+      "metric": "active_keystones",
+      "target": 2,
+      "rewards": { "gems": 22, "materials": { "gold": 160 }, "cards": { "card_divine_roll": 1 } }
+    },
+    {
+      "id": "ach_set_resonance",
+      "category": "build",
+      "name_zh": "套裝共鳴",
+      "desc": "成功啟動任意 1 套雙件裝備套裝共鳴",
+      "metric": "active_sets_count",
+      "target": 1,
+      "rewards": { "gems": 18, "materials": { "gold": 120 }, "cards": {} }
+    },
+    {
+      "id": "ach_quick_sweep_5",
+      "category": "build",
+      "name_zh": "橫掃千軍",
+      "desc": "累計於固定主塔使用一鍵掃蕩 5 次",
+      "metric": "quick_sweeps",
+      "target": 5,
+      "rewards": { "gems": 15, "materials": { "gold": 100 }, "cards": {} }
+    }
+  ]
+}
