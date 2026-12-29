@@ -54,13 +54,17 @@ static func get_effective_skill_stats(skill_def: Dictionary, level: int, p_comba
 	var ratio: float = 1.0 + float(lv - 1) * float(up_cfg.get("heal_shield_ratio_per_level", 0.18))
 	var eff_heal: int = int(round(float(skill_def.get("heal_hp", 0)) * ratio))
 	var eff_shield: int = int(round(float(skill_def.get("shield_amount", 0)) * ratio))
+	var eff_shield_on_hit: int = int(round(float(skill_def.get("shield_on_hit", 0)) * ratio))
+	var hits_cnt: int = max(1, int(skill_def.get("hits", 1)))
 	return {
 		"level": lv,
 		"max_level": max_lv,
 		"mp_cost": eff_mp,
 		"damage_multiplier": eff_mult,
 		"heal_hp": eff_heal,
-		"shield_amount": eff_shield
+		"shield_amount": eff_shield,
+		"shield_on_hit": eff_shield_on_hit,
+		"hits": hits_cnt
 	}
 
 
@@ -293,7 +297,8 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 					actor["shield"] = int(actor.get("shield", 0)) + shield_amt
 				result["shield_added"] = shield_amt
 			else:
-				if _roll_dodge(target, actor):
+				var skill_must_hit: bool = bool(skill_def.get("cannot_be_dodged", false))
+				if not skill_must_hit and _roll_dodge(target, actor):
 					result["dodged"] = true
 					result["damage"] = {"final_damage": 0, "is_crit": false, "dodged": true, "matchup_multiplier": 1.0}
 					result["hit"] = {"hp_damage": 0, "absorbed": 0, "dodged": true}
@@ -310,21 +315,63 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 						if not req_st.is_empty() and status_system.has_status(target, req_st):
 							s_mult += float(bv_dict.get("extra_multiplier", 0.0))
 							result["bonus_vs_status_triggered"] = req_st
-					var s_crit: bool = _roll_crit(actor, target)
-					var s_calc: Dictionary = calculate_damage(actor, target, s_elem, s_mult, s_crit, bool(target.get("is_guarding", false)))
-					var s_hit: Dictionary = status_system.apply_damage_with_shield(target, int(s_calc["final_damage"]))
-					result["damage"] = s_calc
-					result["hit"] = s_hit
-					var s_ls: Dictionary = _apply_lifesteal(actor, s_elem, int(s_hit.get("hp_damage", 0)))
-					if int(s_ls["healed"]) > 0:
-						result["lifesteal_healed"] = int(s_ls["healed"])
-						result["lifesteal_type"] = str(s_ls["type"])
-					var s_cs: int = _apply_crit_shield(actor, s_crit)
-					if s_cs > 0:
-						result["crit_shield_added"] = int(result.get("crit_shield_added", 0)) + s_cs
-					var s_th: int = _apply_thorns_reflect(actor, target, int(s_calc["final_damage"]))
-					if s_th > 0:
-						result["thorns_damage"] = int(result.get("thorns_damage", 0)) + s_th
+					var bonus_any: float = float(skill_def.get("bonus_vs_any_debuff", 0.0))
+					if bonus_any > 0.0 and _has_any_debuff(target):
+						s_mult += bonus_any
+						result["bonus_vs_status_triggered"] = "any_debuff"
+
+					var extra_crit: float = float(skill_def.get("extra_crit_chance", 0.0))
+					var bonus_ls_ratio: float = float(skill_def.get("bonus_lifesteal", 0.0))
+					var hit_count: int = int(eff_sk.get("hits", 1))
+					var total_final_dmg: int = 0
+					var total_hp_dmg: int = 0
+					var total_absorbed: int = 0
+					var any_crit: bool = false
+					var hits_landed: int = 0
+					var last_calc: Dictionary = {}
+					var per_hit_dmgs: Array[int] = []
+
+					for _hi in range(hit_count):
+						if int(target.get("hp", 0)) <= 0:
+							break
+						var s_crit: bool = _roll_crit(actor, target, extra_crit)
+						if s_crit:
+							any_crit = true
+						var s_calc: Dictionary = calculate_damage(actor, target, s_elem, s_mult, s_crit, bool(target.get("is_guarding", false)))
+						var s_hit: Dictionary = status_system.apply_damage_with_shield(target, int(s_calc["final_damage"]))
+						hits_landed += 1
+						last_calc = s_calc
+						var this_dmg: int = int(s_calc["final_damage"])
+						var this_hp_dmg: int = int(s_hit.get("hp_damage", 0))
+						total_final_dmg += this_dmg
+						total_hp_dmg += this_hp_dmg
+						total_absorbed += int(s_hit.get("absorbed", 0))
+						per_hit_dmgs.append(this_dmg)
+
+						var s_ls: Dictionary = _apply_lifesteal(actor, s_elem, this_hp_dmg, bonus_ls_ratio)
+						if int(s_ls["healed"]) > 0:
+							result["lifesteal_healed"] = int(result.get("lifesteal_healed", 0)) + int(s_ls["healed"])
+							result["lifesteal_type"] = str(s_ls["type"])
+						var s_cs: int = _apply_crit_shield(actor, s_crit)
+						if s_cs > 0:
+							result["crit_shield_added"] = int(result.get("crit_shield_added", 0)) + s_cs
+						var s_th: int = _apply_thorns_reflect(actor, target, this_dmg)
+						if s_th > 0:
+							result["thorns_damage"] = int(result.get("thorns_damage", 0)) + s_th
+
+					var agg_calc: Dictionary = last_calc.duplicate(true)
+					agg_calc["final_damage"] = total_final_dmg
+					agg_calc["is_crit"] = any_crit
+					result["damage"] = agg_calc
+					result["hit"] = {"hp_damage": total_hp_dmg, "absorbed": total_absorbed}
+					result["hits_landed"] = hits_landed
+					result["per_hit_damages"] = per_hit_dmgs
+
+					var on_hit_sh: int = int(eff_sk.get("shield_on_hit", 0))
+					if on_hit_sh > 0 and int(actor.get("hp", 0)) > 0:
+						actor["shield"] = int(actor.get("shield", 0)) + on_hit_sh
+						result["skill_shield_added"] = on_hit_sh
+
 					if typeof(status_info) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
 						var st_enemy: Dictionary = status_info
 						if rng.randf() <= float(st_enemy.get("chance", 1.0)):
@@ -553,14 +600,14 @@ func _apply_dodge_counter(defender: Dictionary, attacker: Dictionary) -> Diction
 	}
 
 
-func _apply_lifesteal(actor: Dictionary, attack_element: String, hp_damage: int) -> Dictionary:
+func _apply_lifesteal(actor: Dictionary, attack_element: String, hp_damage: int, extra_ratio: float = 0.0) -> Dictionary:
 	if hp_damage <= 0 or int(actor.get("hp", 0)) <= 0:
 		return {"healed": 0, "type": ""}
 	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
 	var max_ls: float = float(dmg_cfg.get("max_lifesteal", 0.50))
 	var is_phys: bool = (attack_element == "physical")
 	var key: String = "physical_lifesteal" if is_phys else "elemental_lifesteal"
-	var ratio: float = clampf(float(actor.get(key, 0.0)), 0.0, max_ls)
+	var ratio: float = clampf(float(actor.get(key, 0.0)) + maxf(0.0, extra_ratio), 0.0, max_ls)
 	if ratio <= 0.0:
 		return {"healed": 0, "type": ""}
 	var raw_heal: int = max(1, int(round(float(hp_damage) * ratio)))
@@ -570,14 +617,14 @@ func _apply_lifesteal(actor: Dictionary, attack_element: String, hp_damage: int)
 	return {"healed": int(actor["hp"]) - before, "type": "physical" if is_phys else "elemental"}
 
 
-func _roll_crit(actor: Dictionary, target: Dictionary = {}) -> bool:
+func _roll_crit(actor: Dictionary, target: Dictionary = {}, extra_flat_crit: float = 0.0) -> bool:
 	if bool(actor.get("disable_crit", false)):
 		return false
 	var dmg_cfg: Dictionary = combat_balance.get("damage", {})
 	var default_crit: float = float(dmg_cfg.get("base_crit_chance", 0.05))
 	var base_crit: float = float(actor.get("base_crit_chance", default_crit))
 	var inc_ratio: float = float(actor.get("crit_chance_increased_ratio", 0.0))
-	var flat_bonus: float = float(actor.get("crit_chance_bonus", 0.0))
+	var flat_bonus: float = float(actor.get("crit_chance_bonus", 0.0)) + extra_flat_crit
 	if not target.is_empty() and status_system.has_status(target, "burn"):
 		flat_bonus += float(actor.get("crit_vs_burn_bonus", 0.0))
 	var max_crit: float = float(dmg_cfg.get("max_crit_chance", 0.85))

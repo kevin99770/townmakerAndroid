@@ -1293,7 +1293,7 @@ func _build_residents() -> void:
 func _build_codex() -> void:
 	# 1. 裝備套裝共鳴圖鑑
 	var s_hdr := Label.new()
-	s_hdr.text = "【裝備套裝共鳴（4 套雙件組合，可混搭觸發雙套裝）】"
+	s_hdr.text = "【裝備套裝共鳴（7 套雙件組合，可混搭觸發雙套裝，支援翠綠套裝獨立詞綴）】"
 	s_hdr.add_theme_font_size_override("font_size", 22)
 	s_hdr.modulate = Color(1.0, 0.90, 0.56)
 	body_container.add_child(s_hdr)
@@ -2285,7 +2285,7 @@ func _build_character_stats() -> void:
 		if bool(s_entry["active"]):
 			var sd: Dictionary = s_entry["def"]
 			set_lines.append("★【%s】%s" % [str(sd.get("name_zh", "")), str(sd.get("desc", ""))])
-	var set_summary: String = ("已啟動套裝：\n" + "\n".join(set_lines)) if not set_lines.is_empty() else "已啟動套裝：無（可至「圖鑑」查看 4 套雙件元素共鳴）"
+	var set_summary: String = ("已啟動套裝：\n" + "\n".join(set_lines)) if not set_lines.is_empty() else "已啟動套裝：無（可至「圖鑑」查看 7 套雙件共鳴）"
 	var tc_stats := TalentCalcRef.new(DataDB.talent_tree_data)
 	var ks_lines: PackedStringArray = []
 	for kd: Dictionary in tc_stats.get_active_keystones(GameState.player.get("allocated_talents", [])):

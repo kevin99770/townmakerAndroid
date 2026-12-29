@@ -229,6 +229,9 @@ static func make_item_grid_tile(
 	elif not can_eq:
 		left_badge.text = "🔒"
 		left_badge.modulate = Color(1.0, 0.52, 0.48)
+	elif rid == "set":
+		left_badge.text = "✦套"
+		left_badge.modulate = Color(0.46, 0.96, 0.56)
 	elif not str(item_def.get("granted_skill_id", "")).is_empty():
 		left_badge.text = "★技"
 		left_badge.modulate = Color(0.58, 0.92, 1.0)

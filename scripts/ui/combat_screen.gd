@@ -932,9 +932,13 @@ func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -
 			AudioManager.play("crit" if s_crit else "skill")
 			var mult: float = float(sd.get("matchup_multiplier", 1.0))
 			var bonus_tag: String = " 追擊!" if res.has("bonus_vs_status_triggered") else ""
-			var txt: String = ("暴擊 -%d!%s" % [sdmg, bonus_tag]) if s_crit else (("克制 -%d%s" % [sdmg, bonus_tag]) if mult > 1.05 else ("-%d%s" % [sdmg, bonus_tag]))
+			var hits_n: int = int(res.get("hits_landed", 1))
+			var hit_tag: String = (" ×%d連擊" % hits_n) if hits_n > 1 else ""
+			var txt: String = ("暴擊 -%d!%s%s" % [sdmg, hit_tag, bonus_tag]) if s_crit else (("克制 -%d%s%s" % [sdmg, hit_tag, bonus_tag]) if mult > 1.05 else ("-%d%s%s" % [sdmg, hit_tag, bonus_tag]))
 			var pcol: Color = Color(1.0, 0.88, 0.30) if s_crit else (Color(0.68, 1.0, 0.62) if mult > 1.05 else Color(1.0, 0.82, 0.48))
 			_play_hit_fx(enemy_img, hero_img, sk_elem, txt, pcol, s_crit)
+			if int(res.get("skill_shield_added", 0)) > 0 and DisplayServer.get_name() != "headless" and hero_img != null:
+				UIThemeHelperRef.spawn_floating_text(fx_layer, _card_fx_center(hero_img, Vector2(400, 300)) + Vector2(0, -52), "🛡護盾 +%d" % int(res["skill_shield_added"]), Color(0.55, 0.90, 1.0), 23)
 	elif atype == "defend":
 		AudioManager.play("tap")
 		if DisplayServer.get_name() != "headless" and hero_img != null:
@@ -1058,7 +1062,8 @@ func _handle_victory() -> void:
 			var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
 			var force_rar: String = ""
 			if is_boss:
-				force_rar = "unique" if drop_rng.randf() < 0.25 else str(nm_cfg.get("boss_equip_min_rarity", "rare"))
+				var boss_rar_roll: float = drop_rng.randf()
+				force_rar = "unique" if boss_rar_roll < 0.25 else ("set" if boss_rar_roll < 0.50 else str(nm_cfg.get("boss_equip_min_rarity", "rare")))
 			var nm_eq: Dictionary = loot_gen.generate_equipment("", 0.35, drop_rng, force_rar, eq_ilvl)
 			var inv: Array = GameState.player.get("inventory_equipment", [])
 			inv.append(nm_eq)
@@ -1247,9 +1252,13 @@ func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary,
 				var mult: float = float(sd.get("matchup_multiplier", 1.0))
 				var s_hex: String = "#FFD54F" if bool(sd.get("is_crit", false)) else ("#A5D6A7" if mult > 1.05 else "#FFCC80")
 				var bonus_txt: String = "（狀態追擊!）" if res.has("bonus_vs_status_triggered") else ""
-				_append_log("[color=%s]%s 施放【%s】%s造成 %d 傷（克制 ×%.2f）[/color]" % [
-					s_hex, actor_name, str(sk.get("name_zh", "")), bonus_txt, int(sd.get("final_damage", 0)), mult
+				var hits_landed: int = int(res.get("hits_landed", 1))
+				var hits_txt: String = ("（%d連擊）" % hits_landed) if hits_landed > 1 else ""
+				_append_log("[color=%s]%s 施放【%s】%s%s造成 %d 傷（克制 ×%.2f）[/color]" % [
+					s_hex, actor_name, str(sk.get("name_zh", "")), hits_txt, bonus_txt, int(sd.get("final_damage", 0)), mult
 				])
+				if int(res.get("skill_shield_added", 0)) > 0:
+					_append_log("[color=#81D4FA]  → 🛡 技能護盾 +%d[/color]" % int(res["skill_shield_added"]))
 		"defend":
 			var d_sh_log: String = ("、護盾 +%d" % int(res["defend_shield_added"])) if int(res.get("defend_shield_added", 0)) > 0 else ""
 			_append_log("[color=#B0BEC5]%s 進入防禦架勢（本回合減傷、MP +%d%s）[/color]" % [actor_name, int(res.get("mp_recovered", 0)), d_sh_log])

@@ -1733,23 +1733,32 @@ func salvage_inventory_by_max_rarity(max_rarity: String, rng: RandomNumberGenera
 ## ─── v1.0.0 裝備套裝共鳴、主動技能升級、居民職能、委託與環境預設 ───
 
 func get_active_equipment_sets() -> Array[Dictionary]:
-	var worn_ids: Dictionary = {}
+	var worn_entries: Array[Dictionary] = []
 	var equip: Dictionary = player.get("equipment", {})
 	for slot_key: Variant in equip.keys():
 		var ev: Variant = equip[slot_key]
 		if typeof(ev) == TYPE_DICTIONARY:
-			var iid: String = str((ev as Dictionary).get("item_id", ""))
+			var ed: Dictionary = ev
+			var iid: String = str(ed.get("item_id", ""))
 			if not iid.is_empty():
-				worn_ids[iid] = true
+				worn_entries.append({"slot": str(slot_key), "item_id": iid, "set_id": str(ed.get("set_id", ""))})
 	var result: Array[Dictionary] = []
 	for s_var: Variant in DataDB.get_all_sets():
 		if typeof(s_var) != TYPE_DICTIONARY:
 			continue
 		var s_def: Dictionary = s_var
-		var cnt: int = 0
-		for req_id_v: Variant in s_def.get("item_ids", []):
-			if worn_ids.has(str(req_id_v)):
-				cnt += 1
+		var sid: String = str(s_def.get("id", ""))
+		var req_items: Array = s_def.get("item_ids", [])
+		var matched_ids: Dictionary = {}
+		var matched_slots: Dictionary = {}
+		for we: Dictionary in worn_entries:
+			var w_iid: String = str(we["item_id"])
+			var w_sid: String = str(we["set_id"])
+			var w_slot: String = str(we["slot"])
+			if (w_sid == sid or req_items.has(w_iid)) and not matched_ids.has(w_iid) and not matched_slots.has(w_slot):
+				matched_ids[w_iid] = true
+				matched_slots[w_slot] = true
+		var cnt: int = matched_slots.size()
 		var req_cnt: int = max(1, int(s_def.get("required_count", 2)))
 		result.append({
 			"def": s_def,

@@ -1,6 +1,6 @@
 {
-  "schema_version": 3,
-  "description": "D2/PoE 式隨機詞綴裝備稀有度、等級成長、T1～T5 詞綴階級區間、武器基礎暴率、詞綴池與傳說範本（共 11 底材、19 詞綴、6 傳說）",
+  "schema_version": 4,
+  "description": "D2/PoE 式隨機詞綴裝備稀有度（含翠綠『套裝』稀有度）、T1～T5 詞綴階級區間、16 底材、24 詞綴、8 綠套裝範本與 10 傳說",
   "level_scaling": {
     "base_stat_per_level": 0.10,
     "affix_scale_per_level": 0.05,
@@ -15,10 +15,11 @@
     { "tier": 1, "label": "T1", "min_ilvl": 10, "flat_min_mult": 1.65, "flat_max_mult": 2.15, "ratio_min_mult": 1.45, "ratio_max_mult": 1.75, "weight_base": 6.0, "weight_per_ilvl": 1.8, "min_weight": 6.0, "color_hex": "#FF8A65" }
   ],
   "rarities": [
-    { "id": "common", "name_zh": "普通", "color_hex": "#ECEFF1", "min_affixes": 0, "max_affixes": 0, "base_weight": 48, "sell_value": 12 },
-    { "id": "magic", "name_zh": "魔法", "color_hex": "#64B5F6", "min_affixes": 1, "max_affixes": 2, "base_weight": 34, "sell_value": 30 },
+    { "id": "common", "name_zh": "普通", "color_hex": "#ECEFF1", "min_affixes": 0, "max_affixes": 0, "base_weight": 46, "sell_value": 12 },
+    { "id": "magic", "name_zh": "魔法", "color_hex": "#64B5F6", "min_affixes": 1, "max_affixes": 2, "base_weight": 32, "sell_value": 30 },
     { "id": "rare", "name_zh": "稀有", "color_hex": "#FFD54F", "min_affixes": 3, "max_affixes": 4, "base_weight": 14, "sell_value": 65 },
-    { "id": "unique", "name_zh": "傳說", "color_hex": "#FF8A65", "min_affixes": 3, "max_affixes": 4, "base_weight": 4, "sell_value": 140 }
+    { "id": "set", "name_zh": "套裝", "color_hex": "#66BB6A", "min_affixes": 2, "max_affixes": 3, "base_weight": 5, "sell_value": 95 },
+    { "id": "unique", "name_zh": "傳說", "color_hex": "#FF8A65", "min_affixes": 3, "max_affixes": 4, "base_weight": 3, "sell_value": 140 }
   ],
   "equipment_bases": [
     { "id": "starter_sword", "name_zh": "鐵製短劍", "slot": "weapon", "base_stats": { "atk": 10, "base_crit_chance": 0.08 } },
@@ -57,7 +58,102 @@
     { "id": "res_wood", "name_zh": "抗木", "stat": "res_wood", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
     { "id": "res_water", "name_zh": "抗水", "stat": "res_water", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
     { "id": "res_fire", "name_zh": "抗火", "stat": "res_fire", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
-    { "id": "res_earth", "name_zh": "抗土", "stat": "res_earth", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true }
+    { "id": "res_earth", "name_zh": "抗土", "stat": "res_earth", "min": 0.08, "max": 0.2, "slots": ["armor", "accessory"], "is_ratio": true },
+    { "id": "double_strike_affix", "name_zh": "疾風", "stat": "double_strike_bonus", "min": 0.04, "max": 0.10, "slots": ["weapon", "accessory"], "is_ratio": true },
+    { "id": "thorns_affix", "name_zh": "荊棘", "stat": "thorns_reflect_ratio", "min": 0.08, "max": 0.20, "slots": ["armor", "accessory"], "is_ratio": true },
+    { "id": "crit_shield_affix", "name_zh": "聖盾", "stat": "crit_shield_gain", "min": 4, "max": 12, "slots": ["weapon", "armor"], "is_ratio": false },
+    { "id": "status_dmg_affix", "name_zh": "厄運", "stat": "status_damage_bonus", "min": 0.06, "max": 0.18, "slots": ["weapon", "accessory"], "is_ratio": true },
+    { "id": "defend_shield_affix", "name_zh": "鐵壁", "stat": "shield_on_defend", "min": 8, "max": 20, "slots": ["armor"], "is_ratio": false }
+  ],
+  "set_items": [
+    {
+      "id": "set_flame_blade",
+      "set_id": "flame_set",
+      "item_id": "flame_greatsword",
+      "name_zh": "熾焰之心・炎刃",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 8, "is_ratio": false },
+        { "id": "burn_slayer", "name_zh": "燼獵", "stat": "crit_vs_burn_bonus", "value": 0.16, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "set_frost_spear",
+      "set_id": "frost_set",
+      "item_id": "frost_spear",
+      "name_zh": "霜潮共鳴・寒槍",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "speed_flat", "name_zh": "迅捷", "stat": "speed", "value": 4, "is_ratio": false },
+        { "id": "elem_leech", "name_zh": "吸魂", "stat": "elemental_lifesteal", "value": 0.10, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "set_sylvan_robe",
+      "set_id": "sylvan_set",
+      "item_id": "sylvan_robe",
+      "name_zh": "森語庇護・翠袍",
+      "slot": "armor",
+      "fixed_affixes": [
+        { "id": "hp_regen", "name_zh": "再生", "stat": "hp_regen_per_turn", "value": 8, "is_ratio": false },
+        { "id": "mp_flat", "name_zh": "靈湧", "stat": "max_mp", "value": 24, "is_ratio": false }
+      ]
+    },
+    {
+      "id": "set_obsidian_plate",
+      "set_id": "obsidian_set",
+      "item_id": "obsidian_plate",
+      "name_zh": "磐岩堡壘・岩甲",
+      "slot": "armor",
+      "fixed_affixes": [
+        { "id": "first_shield", "name_zh": "堅壁", "stat": "first_turn_shield", "value": 28, "is_ratio": false },
+        { "id": "damage_reduction", "name_zh": "守護", "stat": "damage_reduction_ratio", "value": 0.10, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "set_shadow_daggers",
+      "set_id": "shadow_dancer_set",
+      "item_id": "twin_daggers",
+      "name_zh": "影舞絕殺・雙刃",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "double_strike_affix", "name_zh": "疾風", "stat": "double_strike_bonus", "value": 0.08, "is_ratio": true },
+        { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "value": 0.10, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "set_shadow_mail",
+      "set_id": "shadow_dancer_set",
+      "item_id": "ward_mail",
+      "name_zh": "影舞絕殺・輕甲",
+      "slot": "armor",
+      "fixed_affixes": [
+        { "id": "dodge", "name_zh": "靈巧", "stat": "dodge_chance", "value": 0.09, "is_ratio": true },
+        { "id": "speed_flat", "name_zh": "迅捷", "stat": "speed", "value": 3, "is_ratio": false }
+      ]
+    },
+    {
+      "id": "set_runic_hammer",
+      "set_id": "runic_aegis_set",
+      "item_id": "bastion_hammer",
+      "name_zh": "魔導荊棘・戰鎚",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "crit_shield_affix", "name_zh": "聖盾", "stat": "crit_shield_gain", "value": 10, "is_ratio": false },
+        { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 7, "is_ratio": false }
+      ]
+    },
+    {
+      "id": "set_plague_staff",
+      "set_id": "plague_arcane_set",
+      "item_id": "arcane_staff",
+      "name_zh": "星淵厄咒・星杖",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "status_dmg_affix", "name_zh": "厄運", "stat": "status_damage_bonus", "value": 0.15, "is_ratio": true },
+        { "id": "elem_leech", "name_zh": "吸魂", "stat": "elemental_lifesteal", "value": 0.10, "is_ratio": true }
+      ]
+    }
   ],
   "uniques": [
     {
@@ -124,6 +220,50 @@
         { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 8, "is_ratio": false },
         { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "value": 0.1, "is_ratio": true },
         { "id": "res_fire", "name_zh": "抗火", "stat": "res_fire", "value": 0.2, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "starfall_longbow",
+      "item_id": "hunter_longbow",
+      "name_zh": "星隕神弓",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "atk_flat", "name_zh": "鋒利", "stat": "atk", "value": 9, "is_ratio": false },
+        { "id": "crit_damage", "name_zh": "致命", "stat": "crit_multiplier_bonus", "value": 0.28, "is_ratio": true },
+        { "id": "double_strike_affix", "name_zh": "疾風", "stat": "double_strike_bonus", "value": 0.10, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "nightshade_fangs",
+      "item_id": "twin_daggers",
+      "name_zh": "夜影雙牙",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "value": 0.12, "is_ratio": true },
+        { "id": "phys_leech", "name_zh": "嗜血", "stat": "physical_lifesteal", "value": 0.12, "is_ratio": true },
+        { "id": "status_dmg_affix", "name_zh": "厄運", "stat": "status_damage_bonus", "value": 0.18, "is_ratio": true }
+      ]
+    },
+    {
+      "id": "bloodreaver_axe",
+      "item_id": "berserker_axe",
+      "name_zh": "噬血戰斧",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "damage_bonus", "name_zh": "狂暴", "stat": "damage_bonus_ratio", "value": 0.18, "is_ratio": true },
+        { "id": "phys_leech", "name_zh": "嗜血", "stat": "physical_lifesteal", "value": 0.14, "is_ratio": true },
+        { "id": "crit_shield_affix", "name_zh": "聖盾", "stat": "crit_shield_gain", "value": 12, "is_ratio": false }
+      ]
+    },
+    {
+      "id": "astral_scepter",
+      "item_id": "arcane_staff",
+      "name_zh": "星穹權杖",
+      "slot": "weapon",
+      "fixed_affixes": [
+        { "id": "status_dmg_affix", "name_zh": "厄運", "stat": "status_damage_bonus", "value": 0.20, "is_ratio": true },
+        { "id": "elem_leech", "name_zh": "吸魂", "stat": "elemental_lifesteal", "value": 0.14, "is_ratio": true },
+        { "id": "crit_chance", "name_zh": "精準", "stat": "crit_chance_bonus", "value": 0.10, "is_ratio": true }
       ]
     }
   ]

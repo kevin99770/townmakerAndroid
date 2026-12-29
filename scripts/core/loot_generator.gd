@@ -7,6 +7,7 @@ var rarities: Array = []
 var equipment_bases: Array = []
 var affixes_pool: Array = []
 var affix_tiers: Array = []
+var set_items: Array = []
 var uniques: Array = []
 
 
@@ -16,6 +17,7 @@ func _init(p_affixes_data: Dictionary = {}) -> void:
 	equipment_bases = affixes_data.get("equipment_bases", [])
 	affixes_pool = affixes_data.get("affixes", [])
 	affix_tiers = affixes_data.get("affix_tiers", [])
+	set_items = affixes_data.get("set_items", [])
 	uniques = affixes_data.get("uniques", [])
 
 
@@ -38,11 +40,13 @@ func roll_rarity(rarity_bonus: float, rng: RandomNumberGenerator) -> Dictionary:
 		var r: Dictionary = r_var
 		var rid: String = str(r.get("id", "common"))
 		var w: float = float(r.get("base_weight", 10))
-		# 環境總強度越高，高階（magic / rare / unique）權重越提升
+		# 環境總強度越高，高階（magic / rare / set / unique）權重越提升
 		if rid == "magic":
 			w *= (1.0 + bonus * 0.6)
 		elif rid == "rare":
 			w *= (1.0 + bonus * 1.4)
+		elif rid == "set":
+			w *= (1.0 + bonus * 1.8)
 		elif rid == "unique":
 			w *= (1.0 + bonus * 2.0)
 		weighted.append({"def": r, "w": w})
@@ -99,6 +103,42 @@ func generate_equipment(base_id: String = "", rarity_bonus: float = 0.0, rng: Ra
 			"base_stats": scale_base_stats(u_base.get("base_stats", {}), ilvl),
 			"affixes": u_affixes
 		}
+
+	if rarity_id == "set" and not set_items.is_empty():
+		var candidates: Array[Dictionary] = []
+		if base_id.is_empty():
+			for si_v: Variant in set_items:
+				if typeof(si_v) == TYPE_DICTIONARY:
+					candidates.append(si_v as Dictionary)
+		else:
+			for si_v2: Variant in set_items:
+				if typeof(si_v2) == TYPE_DICTIONARY and str((si_v2 as Dictionary).get("item_id", "")) == base_id:
+					candidates.append(si_v2 as Dictionary)
+		if not candidates.is_empty():
+			var si: Dictionary = candidates[gen.randi_range(0, candidates.size() - 1)]
+			var s_iid: String = str(si.get("item_id", "flame_greatsword"))
+			var s_base: Dictionary = get_base_by_id(s_iid)
+			var s_slot: String = str(si.get("slot", s_base.get("slot", "weapon")))
+			var s_affixes: Array = _scale_fixed_affixes((si.get("fixed_affixes", []) as Array).duplicate(true), ilvl)
+			var excluded_ids: Array[String] = []
+			for fa_v: Variant in s_affixes:
+				if typeof(fa_v) == TYPE_DICTIONARY:
+					excluded_ids.append(str((fa_v as Dictionary).get("id", "")))
+			var bonus_rolled: Array[Dictionary] = _roll_affixes_for_slot(s_slot, 1, gen, ilvl, excluded_ids)
+			for br_a: Dictionary in bonus_rolled:
+				s_affixes.append(br_a)
+			return {
+				"uid": "eq_%d_%d" % [Time.get_ticks_usec(), gen.randi()],
+				"item_id": s_iid,
+				"set_id": str(si.get("set_id", "")),
+				"name_zh": str(si.get("name_zh", "套裝裝備")),
+				"slot": s_slot,
+				"rarity": "set",
+				"item_level": ilvl,
+				"req_level": req_lvl,
+				"base_stats": scale_base_stats(s_base.get("base_stats", {}), ilvl),
+				"affixes": s_affixes
+			}
 
 	var base_def: Dictionary = get_base_by_id(base_id) if not base_id.is_empty() else (equipment_bases[gen.randi_range(0, equipment_bases.size() - 1)] as Dictionary)
 	var slot: String = str(base_def.get("slot", "weapon"))
@@ -181,7 +221,10 @@ func reroll_equipment(equipment: Dictionary, rng: RandomNumberGenerator = null, 
 	copy["item_level"] = ilvl
 	copy["req_level"] = max(1, int(copy.get("req_level", ilvl)))
 	var base_name: String = str(base_def.get("name_zh", "裝備"))
-	copy["name_zh"] = "%s的%s" % [str(new_affixes[0].get("name_zh", "")), base_name] if not new_affixes.is_empty() else base_name
+	if rarity_id == "set" and str(copy.get("name_zh", "")).contains("・"):
+		pass
+	else:
+		copy["name_zh"] = "%s的%s" % [str(new_affixes[0].get("name_zh", "")), base_name] if not new_affixes.is_empty() else base_name
 	return copy
 
 

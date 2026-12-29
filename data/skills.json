@@ -1,6 +1,6 @@
 {
-  "schema_version": 2,
-  "description": "主動技能與裝備專屬技能（共 9 招，含秘境射程 range；待試玩後持續迭代平衡）",
+  "schema_version": 3,
+  "description": "主動技能與裝備專屬技能（共 14 招：5 基礎技＋9 裝備專屬技，含多段連擊、必中狙擊、擊中獲盾與異常追擊）",
   "skills": [
     {
       "id": "ember_slash",
@@ -116,6 +116,79 @@
       "granted_by_item": "obsidian_plate",
       "desc": "【黑曜重甲】大地猛砸並附加 2 層破甲",
       "apply_status": { "id": "armor_break", "chance": 1.0, "stacks": 2 }
+    },
+    {
+      "id": "arcane_tempest",
+      "name_zh": "奧術風暴",
+      "element": "water",
+      "mp_cost": 16,
+      "cooldown": 3,
+      "damage_multiplier": 1.4,
+      "range": 2,
+      "target": "enemy",
+      "source_type": "equipment",
+      "granted_by_item": "arcane_staff",
+      "bonus_vs_any_debuff": 0.35,
+      "desc": "【奧術法杖】星瀾魔爆（射程 2 格），目標帶任一負面異常時倍率 +35% 並附加潮濕",
+      "apply_status": { "id": "wet", "chance": 1.0, "stacks": 1 }
+    },
+    {
+      "id": "piercing_volley",
+      "name_zh": "穿心連矢",
+      "element": "physical",
+      "mp_cost": 14,
+      "cooldown": 2,
+      "damage_multiplier": 1.35,
+      "range": 3,
+      "target": "enemy",
+      "source_type": "equipment",
+      "granted_by_item": "hunter_longbow",
+      "cannot_be_dodged": true,
+      "extra_crit_chance": 0.25,
+      "desc": "【獵影長弓】必中狙擊（射程 3 格，不可被閃避），本擊暴率 +25% 並附加破甲",
+      "apply_status": { "id": "armor_break", "chance": 1.0, "stacks": 1 }
+    },
+    {
+      "id": "phantom_flurry",
+      "name_zh": "幻影雙連斬",
+      "element": "physical",
+      "mp_cost": 12,
+      "cooldown": 2,
+      "damage_multiplier": 0.85,
+      "hits": 2,
+      "target": "enemy",
+      "source_type": "equipment",
+      "granted_by_item": "twin_daggers",
+      "desc": "【雙影匕首】連續揮斬 2 次（每擊 0.85×，各自判定暴擊、吸血與暴擊護盾）並附加中毒",
+      "apply_status": { "id": "poison", "chance": 1.0, "stacks": 1 }
+    },
+    {
+      "id": "crimson_cleave",
+      "name_zh": "血怒狂劈",
+      "element": "physical",
+      "mp_cost": 15,
+      "cooldown": 3,
+      "damage_multiplier": 1.6,
+      "target": "enemy",
+      "source_type": "equipment",
+      "granted_by_item": "berserker_axe",
+      "bonus_lifesteal": 0.2,
+      "bonus_vs_status": { "id": "armor_break", "extra_multiplier": 0.35 },
+      "desc": "【狂戰巨斧】毀滅劈砍並自帶 +20% 吸血，對破甲目標再 +35% 倍率"
+    },
+    {
+      "id": "aegis_bash",
+      "name_zh": "壁壘盾擊",
+      "element": "earth",
+      "mp_cost": 14,
+      "cooldown": 3,
+      "damage_multiplier": 1.3,
+      "target": "enemy",
+      "source_type": "equipment",
+      "granted_by_item": "bastion_hammer",
+      "shield_on_hit": 28,
+      "desc": "【堡壘戰鎚】重盾砸擊並附加破甲，同時獲得 28 點護盾（隨等級成長）",
+      "apply_status": { "id": "armor_break", "chance": 1.0, "stacks": 1 }
     }
   ]
 }

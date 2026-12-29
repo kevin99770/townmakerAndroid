@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "裝備套裝共鳴效果（2 件同時穿戴即啟動；單件裝備可參與不同元素共鳴）",
+  "schema_version": 2,
+  "description": "裝備套裝共鳴效果（共 7 套：4 套經典元素套裝＋3 套跨界構築進階套裝；同時支援基底配對與翠綠『套裝』稀有度專屬件）",
   "sets": [
     {
       "id": "flame_set",
@@ -53,6 +53,45 @@
         "damage_reduction_ratio": 0.10
       },
       "desc": "（2件）防禦 +10、開戰護盾 +35、減傷 +10%"
+    },
+    {
+      "id": "shadow_dancer_set",
+      "name_zh": "影舞絕殺",
+      "element": "physical",
+      "required_count": 2,
+      "item_ids": ["twin_daggers", "ward_mail"],
+      "effects": {
+        "dodge_chance": 0.10,
+        "double_strike_bonus": 0.12,
+        "dodge_counter_ratio": 0.35
+      },
+      "desc": "（2件）閃避 +10%、疾速連擊率 +12%、閃避反擊 +35%"
+    },
+    {
+      "id": "runic_aegis_set",
+      "name_zh": "魔導荊棘",
+      "element": "earth",
+      "required_count": 2,
+      "item_ids": ["bastion_hammer", "obsidian_plate"],
+      "effects": {
+        "thorns_reflect_ratio": 0.25,
+        "shield_on_defend": 24,
+        "def": 12
+      },
+      "desc": "（2件）荊棘反傷 +25%、防禦獲盾 +24、防禦 +12"
+    },
+    {
+      "id": "plague_arcane_set",
+      "name_zh": "星淵厄咒",
+      "element": "water",
+      "required_count": 2,
+      "item_ids": ["arcane_staff", "sylvan_robe"],
+      "effects": {
+        "status_damage_bonus": 0.25,
+        "skill_mp_discount": 2,
+        "elemental_lifesteal": 0.10
+      },
+      "desc": "（2件）異常目標增傷 +25%、技能耗魔 -2 MP、元素吸血 +10%"
     }
   ]
 }

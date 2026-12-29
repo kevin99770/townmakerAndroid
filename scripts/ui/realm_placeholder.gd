@@ -1266,7 +1266,7 @@ func _roll_equipment_rarity_with_floor(min_rarity: String, extra_rarity_bonus: f
 	var rarity_bonus: float = float(floor_state.get("rarity_bonus", 0.0)) + extra_rarity_bonus
 	var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
 	var rolled_id: String = str(loot_gen.roll_rarity(rarity_bonus, rng).get("id", "common"))
-	var order := ["common", "magic", "rare", "unique"]
+	var order := ["common", "magic", "rare", "set", "unique"]
 	if not min_rarity.is_empty():
 		var min_i: int = order.find(min_rarity)
 		var cur_i: int = order.find(rolled_id)
@@ -1330,9 +1330,14 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
 				vfx_layer.spawn_hit_effect(e_px, fx_elem, is_crit, 0.96 if is_crit else 0.74)
 			var bonus_tag: String = " 追擊!" if res.has("bonus_vs_status_triggered") else ""
+			var hits_n: int = int(res.get("hits_landed", 1))
+			var hit_tag: String = (" ×%d" % hits_n) if hits_n > 1 else ""
 			var ranged_tag: String = " 遠射" if hit_dist >= 2 else ""
-			_spawn_cell_popup(ec, ("暴擊 -%d!%s" % [dmg_amt, bonus_tag]) if is_crit else ("-%d%s" % [dmg_amt, bonus_tag]), Color(1.0, 0.88, 0.30) if is_crit else Color(1.0, 0.95, 0.82), 27 if is_crit else 23)
-			msg = "%s對[%s]%s%s 造成 %d 傷害！" % [ranged_tag, emp_tag, str(e.get("name_zh", "")), bonus_tag, dmg_amt]
+			_spawn_cell_popup(ec, ("暴擊 -%d!%s%s" % [dmg_amt, hit_tag, bonus_tag]) if is_crit else ("-%d%s%s" % [dmg_amt, hit_tag, bonus_tag]), Color(1.0, 0.88, 0.30) if is_crit else Color(1.0, 0.95, 0.82), 27 if is_crit else 23)
+			msg = "%s對[%s]%s%s%s 造成 %d 傷害！" % [ranged_tag, emp_tag, str(e.get("name_zh", "")), hit_tag, bonus_tag, dmg_amt]
+			if int(res.get("skill_shield_added", 0)) > 0:
+				_spawn_cell_popup(_get_player_cell(), "🛡護盾 +%d" % int(res["skill_shield_added"]), Color(0.55, 0.90, 1.0), 21)
+				msg += " 🛡護盾+%d" % int(res["skill_shield_added"])
 			if int(res.get("lifesteal_healed", 0)) > 0:
 				var ls_tag: String = "物吸" if str(res.get("lifesteal_type", "physical")) == "physical" else "元吸"
 				_spawn_cell_popup(_get_player_cell(), "%s +%d" % [ls_tag, int(res["lifesteal_healed"])], Color(0.98, 0.48, 0.62), 20)

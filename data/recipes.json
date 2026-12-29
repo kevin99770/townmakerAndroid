@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "家園鐵匠鋪、煉金屋與商店交易配方範本（含 6 件進階與技能裝備鍛造）",
+  "schema_version": 2,
+  "description": "家園鐵匠鋪、煉金屋與商店交易配方範本（含 9 件技能裝備鍛造與翠綠套裝分解獎勵）",
   "forge": {
     "craft_recipes": [
       {
@@ -59,31 +59,31 @@
       },
       {
         "id": "craft_arcane_staff",
-        "name_zh": "鍛造奧術法杖（高MP／元吸／自由注入）",
+        "name_zh": "鍛造奧術法杖（附技能：奧術風暴）",
         "base_item_id": "arcane_staff",
         "cost": { "wood_log": 6, "stone_chunk": 4, "gold": 50 }
       },
       {
         "id": "craft_hunter_longbow",
-        "name_zh": "製作獵影長弓（高傷／高暴／閃避）",
+        "name_zh": "製作獵影長弓（附技能：穿心連矢）",
         "base_item_id": "hunter_longbow",
         "cost": { "wood_log": 8, "stone_chunk": 4, "gold": 55 }
       },
       {
         "id": "craft_twin_daggers",
-        "name_zh": "鍛造雙影匕首（高暴率／物吸）",
+        "name_zh": "鍛造雙影匕首（附技能：幻影雙連斬）",
         "base_item_id": "twin_daggers",
         "cost": { "stone_chunk": 7, "wood_log": 3, "gold": 52 }
       },
       {
         "id": "craft_berserker_axe",
-        "name_zh": "鍛造狂戰巨斧（高攻／高暴傷）",
+        "name_zh": "鍛造狂戰巨斧（附技能：血怒狂劈）",
         "base_item_id": "berserker_axe",
         "cost": { "stone_chunk": 10, "wood_log": 4, "gold": 60 }
       },
       {
         "id": "craft_bastion_hammer",
-        "name_zh": "鍛造堡壘戰鎚（高攻／開戰護盾）",
+        "name_zh": "鍛造堡壘戰鎚（附技能：壁壘盾擊）",
         "base_item_id": "bastion_hammer",
         "cost": { "stone_chunk": 12, "wood_log": 3, "gold": 60 }
       }
@@ -95,6 +95,7 @@
       "common": { "stone_chunk": 2, "gold": 8, "random_shards": 0 },
       "magic": { "stone_chunk": 3, "gold": 18, "random_shards": 1 },
       "rare": { "stone_chunk": 5, "gold": 40, "random_shards": 2 },
+      "set": { "stone_chunk": 6, "gold": 60, "random_shards": 3 },
       "unique": { "stone_chunk": 8, "gold": 85, "random_shards": 4 }
     },
     "infusion_rules": {

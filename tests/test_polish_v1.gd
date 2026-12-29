@@ -136,9 +136,9 @@ func _run_all() -> void:
 		_assert_true(e_tex != null, "怪物 %s 的立繪 %s.png 應可載入" % [str(eid_k), hint])
 
 	_assert_eq((data_db.affixes_data.get("equipment_bases", []) as Array).size(), 16, "裝備底材應為 16 件（含 5 種自由元素武器）")
-	_assert_eq((data_db.affixes_data.get("uniques", []) as Array).size(), 6, "傳說裝備應為 6 件")
-	_assert_eq((data_db.affixes_data.get("affixes", []) as Array).size(), 19, "裝備詞綴池應為 19 種（含閃避／回血／物吸／元吸／暴傷）")
-	_assert_eq(data_db.skills_by_id.size(), 9, "技能總數應為 9 招（5 基礎＋4 裝備專屬）")
+	_assert_eq((data_db.affixes_data.get("uniques", []) as Array).size(), 10, "傳說裝備應為 10 件")
+	_assert_eq((data_db.affixes_data.get("affixes", []) as Array).size(), 24, "裝備詞綴池應為 24 種（含跨界連擊／荊棘／暴擊護盾／狀態增傷／防禦護盾）")
+	_assert_eq(data_db.skills_by_id.size(), 14, "技能總數應為 14 招（5 基礎＋9 裝備專屬）")
 
 	for eq_icon_name: String in [
 		"icon_eq_flame_greatsword", "icon_eq_frost_spear", "icon_eq_sylvan_robe",
@@ -423,7 +423,7 @@ func _run_all() -> void:
 		_assert_true(min_gold_af > min_normal_af, "秘境 3F 小黃王層數強化詞綴數應多於一般怪")
 
 	# 12. v1.0.0 裝備套裝共鳴、技能 Lv.1~5 升級、裝飾繁榮度、居民職能、委託派遣、環境預設與 BGM
-	_assert_eq(data_db.get_all_sets().size(), 4, "sets.json 應定義 4 套雙件裝備共鳴")
+	_assert_eq(data_db.get_all_sets().size(), 7, "sets.json 應定義 7 套雙件裝備共鳴")
 	_assert_eq(data_db.get_all_expeditions().size(), 3, "expeditions.json 應定義 3 條村莊委託路線")
 	_assert_eq(data_db.buildings_by_id.size(), 14, "buildings.json 應有 14 種物件（6 功能＋4 環境＋4 裝飾）")
 
@@ -764,7 +764,7 @@ func _run_all() -> void:
 	_assert_true(game_state.realm.has("map_device_mods") and game_state.realm.has("run_buffs"), "舊存檔遷移後應補齊 realm.map_device_mods 與 run_buffs")
 
 	# 18. v1.5.0 PoE 式 T1～T5 詞綴階級區間與高層解鎖驗證
-	_assert_eq(int(data_db.affixes_data.get("schema_version", 0)), 3, "affixes.json schema_version 應升級為 3")
+	_assert_true(int(data_db.affixes_data.get("schema_version", 0)) >= 3, "affixes.json schema_version 應為 3 以上（含 T1～T5 與套裝稀有度）")
 	_assert_eq((data_db.affixes_data.get("affix_tiers", []) as Array).size(), 5, "affix_tiers 應定義 T1～T5 共 5 個階級")
 	var t_rng := RandomNumberGenerator.new()
 	t_rng.seed = 20261228
@@ -1378,6 +1378,84 @@ func _run_all() -> void:
 	_assert_eq(str((game_state.get_build_presets()[0] as Dictionary).get("name", "")), "戰盾測試", "build_presets 應正確寫入並還原自存檔")
 	game_state.from_save_dict({"schema_version": 1, "active_scene": "homeland", "player": {}, "homeland": {}, "tower": {}, "realm": {"active": false}})
 	_assert_eq(game_state.get_build_presets().size(), 3, "舊存檔遷移後 get_build_presets 仍應穩定回傳 3 槽陣列")
+
+	# ── 26. v1.13.0 5 招新武器專屬技能、翠綠『套裝』獨立稀有度、24 詞綴與 7 套裝共鳴 ──
+	_assert_eq(data_db.get_all_skills().size(), 14, "skills.json v3 應包含 14 招主動技能")
+	_assert_eq(data_db.get_all_sets().size(), 7, "sets.json v2 應包含 7 套裝備套裝")
+	_assert_eq((data_db.affixes_data.get("affixes", []) as Array).size(), 24, "affixes.json v4 應包含 24 條詞綴")
+	_assert_eq((data_db.affixes_data.get("set_items", []) as Array).size(), 8, "affixes.json v4 應包含 8 件翠綠套裝範本")
+	_assert_eq(data_db.get_rarity_display_name("set"), "套裝", "set 稀有度應對應中文『套裝』")
+
+	var lg13 := LootGenerator.new(data_db.affixes_data)
+	var rng13 := RandomNumberGenerator.new()
+	rng13.seed = 20261229
+	var green_eq: Dictionary = lg13.generate_equipment("", 0.0, rng13, "set", 10)
+	_assert_eq(str(green_eq.get("rarity", "")), "set", "指定 force_rarity=set 應產出翠綠套裝裝備")
+	_assert_true(not str(green_eq.get("set_id", "")).is_empty(), "翠綠套裝裝備應帶有 set_id")
+	_assert_eq((green_eq.get("affixes", []) as Array).size(), 3, "翠綠套裝應具備 2 固定詞綴＋1 隨機詞綴共 3 條")
+	var set_salv_preview: Dictionary = game_state.get_salvage_preview(green_eq)
+	_assert_true(int(set_salv_preview.get("gold", 0)) >= 60, "翠綠套裝分解金幣應至少為基礎 60G")
+
+	# 批次分解保護：翠綠套裝絕不可被「分解藍白」誤刪
+	game_state.reset_new_game()
+	game_state.player["inventory_equipment"] = [
+		{"item_id": "starter_sword", "name_zh": "白劍", "slot": "weapon", "rarity": "common", "item_level": 1, "req_level": 1, "affixes": []},
+		green_eq
+	]
+	var salv13: Dictionary = game_state.salvage_inventory_by_max_rarity("magic")
+	_assert_eq(int(salv13.get("count", 0)), 1, "批次分解藍白應只分解白劍，保留翠綠套裝")
+	_assert_eq((game_state.player["inventory_equipment"] as Array).size(), 1, "翠綠套裝應安全留存於背包")
+
+	# 測試 3 套新跨界套裝共鳴（影舞絕殺：雙影匕首＋守護鎖甲）
+	game_state.reset_new_game()
+	game_state.player["equipment"]["weapon"] = lg13.generate_equipment("twin_daggers", 0.0, rng13, "set", 8)
+	game_state.player["equipment"]["armor"] = lg13.generate_equipment("ward_mail", 0.0, rng13, "set", 8)
+	var unit_sd: Dictionary = game_state.build_player_combat_unit()
+	_assert_true((unit_sd.get("active_sets", []) as Array).has("shadow_dancer_set"), "穿戴雙影匕首＋守護鎖甲應啟動『影舞絕殺』套裝")
+	_assert_true(float(unit_sd.get("dodge_counter_ratio", 0.0)) >= 0.35, "影舞絕殺套裝應提供閃避反擊 +35%")
+	_assert_true(game_state.get_granted_equipment_skills().has("phantom_flurry"), "裝備雙影匕首應解鎖『幻影雙連斬』專屬技能")
+
+	# 測試 5 招新武器專屬技能的無頭戰鬥引擎機制
+	var eng13 := CombatEngine.new(data_db.elements_raw, data_db.statuses_by_id, data_db.combat_balance, data_db.skills_by_id, data_db.items_by_id, rng13)
+	var sk_actor := {"hp": 120, "max_hp": 220, "mp": 100, "max_mp": 100, "atk": 45, "def": 10, "speed": 12, "base_crit_chance": 0.15, "element": "physical", "statuses": {}, "cooldowns": {}, "shield": 0, "is_guarding": false, "skill_levels": {}}
+	var sk_dummy := {"hp": 500, "max_hp": 500, "mp": 0, "max_mp": 0, "atk": 10, "def": 5, "speed": 10, "dodge_chance": 0.60, "element": "physical", "resistances": {}, "statuses": {"poison": {"stacks": 1, "duration": 2}}, "cooldowns": {}, "shield": 0, "is_guarding": false}
+
+	# (1) 幻影雙連斬：2 段打擊
+	var fl_res: Dictionary = eng13.execute_action(sk_actor, {"hp": 500, "max_hp": 500, "def": 0, "dodge_chance": 0.0, "element": "physical", "resistances": {}, "statuses": {}, "shield": 0, "is_guarding": false}, {"type": "skill", "skill_id": "phantom_flurry"}, "tower")
+	_assert_eq(int(fl_res.get("hits_landed", 0)), 2, "幻影雙連斬應造成 2 段打擊")
+	_assert_eq((fl_res.get("per_hit_damages", []) as Array).size(), 2, "幻影雙連斬應記錄 2 筆分段傷害")
+
+	# (2) 穿心連矢：必中不可被閃避
+	var pv_dodges: int = 0
+	for _pi in range(15):
+		sk_actor["cooldowns"] = {}
+		sk_actor["mp"] = 100
+		var pv_r: Dictionary = eng13.execute_action(sk_actor, sk_dummy, {"type": "skill", "skill_id": "piercing_volley"}, "realm")
+		if bool(pv_r.get("dodged", false)):
+			pv_dodges += 1
+	_assert_eq(pv_dodges, 0, "穿心連矢面對 60% 閃避目標應 100% 必中")
+
+	# (3) 奧術風暴：目標帶任意負面異常即觸發 bonus_vs_any_debuff
+	sk_actor["cooldowns"] = {}
+	sk_actor["mp"] = 100
+	var at_target := {"hp": 500, "max_hp": 500, "def": 0, "dodge_chance": 0.0, "element": "physical", "resistances": {}, "statuses": {"poison": {"stacks": 1, "duration": 2}}, "shield": 0, "is_guarding": false}
+	var at_res: Dictionary = eng13.execute_action(sk_actor, at_target, {"type": "skill", "skill_id": "arcane_tempest"}, "tower")
+	_assert_eq(str(at_res.get("bonus_vs_status_triggered", "")), "any_debuff", "奧術風暴命中中毒目標應觸發 any_debuff 倍率追擊")
+
+	# (4) 血怒狂劈：自帶額外 20% 吸血
+	sk_actor["cooldowns"] = {}
+	sk_actor["mp"] = 100
+	sk_actor["hp"] = 100
+	var cc_res: Dictionary = eng13.execute_action(sk_actor, {"hp": 500, "max_hp": 500, "def": 0, "dodge_chance": 0.0, "element": "physical", "resistances": {}, "statuses": {"armor_break": {"stacks": 1, "duration": 2}}, "shield": 0, "is_guarding": false}, {"type": "skill", "skill_id": "crimson_cleave"}, "tower")
+	_assert_true(int(cc_res.get("lifesteal_healed", 0)) > 0 and str(cc_res.get("bonus_vs_status_triggered", "")) == "armor_break", "血怒狂劈應觸發自帶吸血並對破甲目標追擊")
+
+	# (5) 壁壘盾擊：命中敵人同時獲得護盾
+	sk_actor["cooldowns"] = {}
+	sk_actor["mp"] = 100
+	sk_actor["shield"] = 0
+	var ab_res: Dictionary = eng13.execute_action(sk_actor, {"hp": 500, "max_hp": 500, "def": 0, "dodge_chance": 0.0, "element": "physical", "resistances": {}, "statuses": {}, "shield": 0, "is_guarding": false}, {"type": "skill", "skill_id": "aegis_bash"}, "tower")
+	_assert_eq(int(ab_res.get("skill_shield_added", 0)), 28, "壁壘盾擊 Lv.1 命中應額外獲得 28 點護盾")
+	_assert_eq(int(sk_actor.get("shield", 0)), 28, "壁壘盾擊施放後勇者護盾應增加至 28")
 
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)

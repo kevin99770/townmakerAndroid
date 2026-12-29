@@ -1,6 +1,6 @@
 {
-  "schema_version": 3,
-  "description": "基礎材料、元素碎片、消耗品與裝備基底範本（含武器基礎暴率、秘境射程 range 與專屬技能裝備）",
+  "schema_version": 4,
+  "description": "基礎材料、元素碎片、消耗品與裝備基底範本（含 9 件專屬主動技能裝備、武器基礎暴率與秘境射程 range）",
   "items": [
     {
       "id": "gold",
@@ -206,6 +206,7 @@
       "element": "physical",
       "range": 2,
       "base_stats": { "atk": 13, "max_mp": 35, "elemental_lifesteal": 0.08, "base_crit_chance": 0.10 },
+      "granted_skill_id": "arcane_tempest",
       "stackable": false
     },
     {
@@ -216,6 +217,7 @@
       "element": "physical",
       "range": 3,
       "base_stats": { "atk": 19, "base_crit_chance": 0.14, "dodge_chance": 0.08 },
+      "granted_skill_id": "piercing_volley",
       "stackable": false
     },
     {
@@ -225,6 +227,7 @@
       "slot": "weapon",
       "element": "physical",
       "base_stats": { "atk": 14, "base_crit_chance": 0.16, "physical_lifesteal": 0.08 },
+      "granted_skill_id": "phantom_flurry",
       "stackable": false
     },
     {
@@ -234,6 +237,7 @@
       "slot": "weapon",
       "element": "physical",
       "base_stats": { "atk": 22, "base_crit_chance": 0.07, "crit_multiplier_bonus": 0.25 },
+      "granted_skill_id": "crimson_cleave",
       "stackable": false
     },
     {
@@ -243,6 +247,7 @@
       "slot": "weapon",
       "element": "physical",
       "base_stats": { "atk": 20, "def": 3, "first_turn_shield": 22, "base_crit_chance": 0.06 },
+      "granted_skill_id": "aegis_bash",
       "stackable": false
     }
   ]
