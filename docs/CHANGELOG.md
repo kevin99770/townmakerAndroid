@@ -4,6 +4,19 @@
 
 ---
 
+## v1.20.0（2026-12-30）
+
+- **方向 1 — 戰術戰鬥深化：四大跨屬性元素反應、敵方元素護盾破盾與蓄力斷招／完美格擋反擊**（[elements.json](../data/elements.json) `schema_version: 2`、[combat_balance.json](../data/combat_balance.json) `schema_version: 6`、[enemies.json](../data/enemies.json) `schema_version: 4`、[combat_engine.gd](../scripts/core/combat_engine.gd)、[realm_generator.gd](../scripts/core/realm_generator.gd)、[audio_manager.gd](../scripts/autoload/audio_manager.gd)、[combat_vfx.gd](../scripts/ui/combat_vfx.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)、[realm_canvas.gd](../scripts/world/realm_canvas.gd)、[realm_placeholder.gd](../scripts/ui/realm_placeholder.gd)、[tactical_guide_modal.gd](../scripts/ui/tactical_guide_modal.gd)）：
+  - **四大跨屬性元素反應連鎖**：新增 **`🔥爆燃（火×毒／木×燃）`**、**`💧蒸發（水×燃／火×濕）`**、**`🌿蔓生（木×濕凍／水×毒，保留冰凍；禁回血則轉護盾）`** 與 **`🪨結晶（土×任一元素異常，保留冰凍並額外削盾 +2）`**，支援聖印反應增傷、回魔（`reaction_refund_mp`）與冷卻縮減（`reaction_cd_reduce`）。
+  - **敵方元素護盾破盾**：4 大主塔頭目（5F 木 3／10F 水 4／15F 火 4／20F 土 5，二階轉火補 4 格）與秘境菁英（2 格）／小黃王（4 格）配置元素護盾（有盾 `0.55×` 減傷；弱點削 2、中性削 1、同屬 0），擊碎時造成 `12%` MaxHP 額外傷、**暈眩 1T＋易傷 +35% 2T**。
+  - **蓄力大招預告、斷招反噬與完美格擋反擊**：4 大頭目、4 隻中階精英怪（棘甲衛士／霜泉怨靈／熔甲騎士／玄武岩哨兵）與秘境菁英／小黃王定期蓄力重擊；遭受**冰凍或破盾**即斷招反噬 `14%` MaxHP，以**防禦架勢**接招則觸發 **`0.65×` 完美反擊＋`+10 MP`**。
+  - 補齊 `reaction` / `shield_break` / `charge_warn` 程序音效（嚴守 `LOOP_DISABLED` 紅線）與特效色盤、主塔按鈕反應與破盾預覽、`防禦(完美反擊!)` 提示、秘境畫布護盾格點與閃爍 `⚡蓄力!` 標記，以及修復 `tower_placeholder.gd` 第 801 行未跳脫百分比字串格式化警告（`45%%`）。
+- **方向 2 — 留存構築循環：隨機秘境三選一局內聖印（Run Boons）與家園冒險懸賞板（Bounty Board）**（[realm_boons.json](../data/realm_boons.json) `schema_version: 1`、[bounties.json](../data/bounties.json) `schema_version: 1`、[realm_boon_system.gd](../scripts/core/realm_boon_system.gd)、[bounty_system.gd](../scripts/core/bounty_system.gd)、[realm_boon_modal.gd](../scripts/ui/realm_boon_modal.gd)、[data_db.gd](../scripts/autoload/data_db.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[homeland_placeholder.gd](../scripts/ui/homeland_placeholder.gd)、[homeland_modals.gd](../scripts/ui/homeland_modals.gd)）：
+  - **秘境三選一局內聖印**：實裝 18 張構築聖印（5 大流派、普通／稀有／史詩權重隨層數提升），於深潛新層與 `5F+` 檢查點起跳時彈出橫式 3 欄 `RealmBoonModal`（支援每局 `1` 次重抽、`略過並回復 20% HP` 與頂列 `✦ 選擇聖印` 重開），單局有效、離場記入 `run_stats` 與結算戰報後清空。
+  - **家園冒險懸賞板**：實裝 16 張輪替契約（8 張主塔／工坊通用、8 張終局秘境／惡夢，解鎖秘境前不派發秘境單），同時掛出 3 張並於頂列 `📜懸賞(N)` 與 `🏘領地` 總覽顯示可領紅點；進度隨實戰與鍛造即時累計，每完成 `3` 單額外贈 **`+15` 星鑽＋隨機功能卡 ×1**，支援 **`35` 金幣**刷新未完成契約與滿輪自動補發。
+  - **存檔遷移**：`GameState.from_save_dict()` 自動補齊 `player.bounties`、`player.stats_log` 新計數鍵與 `realm.active_boons` / `pending_boon_choices` / `boon_rerolls_left` / `checkpoint_boon_offered`。
+- 驗證：44 份 JSON、無頭匯入（含 `realm_boon_system.gd.uid`、`bounty_system.gd.uid`、`realm_boon_modal.gd.uid`）、全 6 套測試共 **`2,151`** 項檢查通過（`test_polish_v1.gd` **`1,408`** 項）；`V1200_SMOKE_OK` 全 5 場景＋新彈窗 `--verbose` 零 `ObjectDB` 洩漏、零警告、零錯誤；`--quit-after 3` 零洩漏。
+
 ## v1.19.0（2026-12-29）
 
 - **固定主塔／惡夢主塔 20F 通關榮耀慶祝總覽彈窗（`TowerClearModal`）**（[tower_clear_modal.gd](../scripts/ui/tower_clear_modal.gd)、[game_state.gd](../scripts/autoload/game_state.gd)、[scene_router.gd](../scripts/autoload/scene_router.gd)、[combat_screen.gd](../scripts/ui/combat_screen.gd)、[tower_placeholder.gd](../scripts/ui/tower_placeholder.gd)）：

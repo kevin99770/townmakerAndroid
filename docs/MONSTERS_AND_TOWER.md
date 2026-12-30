@@ -64,7 +64,24 @@
 | `boss_forest_guardian`（5F） | **古木覺醒** | 護盾 `+35`、回復 `12%` MaxHP | `ATK ×1.20` | 勇者 `poison ×2` |
 | `boss_spring_leviathan`（10F） | **深淵怒潮** | 護盾 `+50` | `ATK ×1.22` | 勇者 `wet ×1` |
 | `boss_magma_colossus`（15F） | **熔核過載** | 護盾 `+45` | `ATK ×1.28`、暴率 `+15%` | 勇者 `burn ×2` |
-| `boss_cavern_monarch`（20F） | **古王霸域** | 護盾 `+85` | `ATK ×1.25`、`DEF ×1.20`、**元素由土轉為火**（同步更新火抗 `+40%`／弱水 `-15%`） | 勇者 `armor_break ×1` |
+| `boss_cavern_monarch`（20F） | **古王霸域** | 護盾 `+85`、**重塑 4 格火屬性元素護盾** | `ATK ×1.25`、`DEF ×1.20`、**元素由土轉為火**（同步更新火抗 `+40%`／弱水 `-15%`） | 勇者 `armor_break ×1` |
+
+### 2.5 元素護盾與蓄力重擊配置（`v1.20.0`，`enemies.json` `schema_version: 4`）
+
+| 敵人（登場範圍） | 元素護盾（`elemental_barrier`） | 蓄力大招（`charge_skill`） |
+| :--- | :--- | :--- |
+| `thorn_warden`（棘甲衛士） | 無 | 每 `4T`：**荊棘突刺**（`1.65×` 木傷，`poison×1`） |
+| `frost_wraith`（霜泉怨靈） | 無 | 每 `4T`：**極寒衝擊**（`1.65×` 水傷，`wet×1`） |
+| `cinder_knight`（熔甲騎士） | 無 | 每 `4T`：**焚焰重斬**（`1.65×` 火傷，`burn×1`） |
+| `basalt_sentinel`（玄武岩哨兵） | 無 | 每 `4T`：**崩岩重擊**（`1.65×` 土傷，`armor_break×1`） |
+| `boss_forest_guardian`（5F 頭目） | **木 `3` 格** | 每 `3T`：**古林絞殺**（`1.75×` 木傷，`poison×2`） |
+| `boss_spring_leviathan`（10F 頭目） | **水 `4` 格** | 每 `3T`：**深淵海嘯**（`1.85×` 水傷，`wet×1`） |
+| `boss_magma_colossus`（15F 頭目） | **火 `4` 格** | 每 `3T`：**熔核天墜**（`1.95×` 火傷，`burn×2`） |
+| `boss_cavern_monarch`（20F 終極頭目） | **土 `5` 格**（二階轉火補 `4` 格） | 每 `3T`：**穹岩滅世擊**（`2.05×` 土傷，`armor_break×1`） |
+| 隨機秘境藍光菁英（`elite`） | 依主強化屬性 **`2` 格** | 每 `3T`：蓄力重擊（`1.70×`） |
+| 隨機秘境金色小黃王（`gold_boss`） | 依主強化屬性 **`4` 格** | 每 `3T`：蓄力重擊（`1.90×`） |
+
+> 低階新手怪（`wood_treant`、`water_slime`、`fire_imp`、`earth_golem`、`ash_hound`、`crystal_beetle`）維持無護盾、無蓄力設計，確保 1F～3F 開荒體驗友善。
 
 ---
 

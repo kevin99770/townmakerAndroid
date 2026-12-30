@@ -175,6 +175,9 @@ func _build_sfx_bank() -> void:
 	_streams["level_up"] = _synth_arpeggio([523.25, 659.25, 783.99, 1046.5], 0.09, 0.22)
 	_streams["victory"] = _synth_arpeggio([523.25, 659.25, 783.99, 659.25, 1046.5], 0.085, 0.22)
 	_streams["defeat"] = _synth_arpeggio([392.0, 349.23, 311.13, 261.63], 0.13, 0.20)
+	_streams["reaction"] = _synth_arpeggio([659.25, 880.0, 1174.66], 0.055, 0.24)
+	_streams["shield_break"] = _synth_chord([330.0, 495.0, 990.0, 1320.0], 0.22, 0.26)
+	_streams["charge_warn"] = _synth_tone(180.0, 420.0, 0.24, 0.22, "square")
 
 
 func _build_bgm_bank() -> void:

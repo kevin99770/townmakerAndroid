@@ -1,6 +1,6 @@
 {
-  "schema_version": 5,
-  "description": "戰鬥公式、四大基礎屬性轉換（v1.18.0 收斂重平衡）、速度疾速連擊、惡夢主塔與強化怪物層數成長（主塔與隨機秘境共用）",
+  "schema_version": 6,
+  "description": "戰鬥公式、四大基礎屬性轉換（v1.18.0 收斂重平衡）、戰術破盾與蓄力斷招（v1.20.0）、速度疾速連擊、惡夢主塔與強化怪物層數成長（主塔與隨機秘境共用）",
   "damage": {
     "min_damage": 1,
     "base_crit_chance": 0.05,
@@ -18,6 +18,25 @@
     "speed_double_strike_adv_per_point": 0.008,
     "speed_double_strike_max_chance": 0.42,
     "speed_double_strike_damage_mult": 0.55
+  },
+  "tactical_mechanics": {
+    "barrier_damage_reduction": 0.45,
+    "barrier_break_stun_turns": 1,
+    "barrier_break_vuln_turns": 2,
+    "barrier_break_vuln_ratio": 0.35,
+    "barrier_break_bonus_hp_ratio": 0.12,
+    "barrier_break_min_damage": 15,
+    "barrier_hit_normal": 1,
+    "barrier_hit_weakness": 2,
+    "charge_default_damage_mult": 1.85,
+    "charge_interrupt_hp_ratio": 0.14,
+    "charge_interrupt_min_damage": 16,
+    "charge_guard_counter_ratio": 0.65,
+    "charge_guard_mp_bonus": 10,
+    "realm_elite_barrier_points": 2,
+    "realm_gold_boss_barrier_points": 4,
+    "realm_elite_charge_interval": 3,
+    "realm_gold_boss_charge_interval": 3
   },
   "attributes": {
     "base_value": 10,

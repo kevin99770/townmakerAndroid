@@ -15,7 +15,7 @@ const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
 
-const APP_VERSION_TEXT := "v1.19.0-test"
+const APP_VERSION_TEXT := "v1.20.0-test"
 
 signal message_emitted(text: String)
 
@@ -185,6 +185,9 @@ func _rebuild_content() -> void:
 		"achievements":
 			title_label.text = "冒險者成就（16 項里程碑・一鍵領取星鑽／功能卡）"
 			_build_achievements()
+		"bounties":
+			title_label.text = "冒險懸賞板（輪替 3 張委託・每滿 3 單贈星鑽＋功能卡）"
+			_build_bounties()
 		"lucky_slot":
 			title_label.text = "幸運拉霸攤（金幣娛樂抽裝・雙重保底）"
 			_build_lucky_slot()
@@ -3530,6 +3533,7 @@ func _build_homeland_overview() -> void:
 		env_parts.append("%s %d" % [DataDB.get_element_display_name(ek), wv])
 
 	var claim_ach: int = GameState.get_claimable_achievement_count()
+	var claim_bty: int = GameState.get_claimable_bounty_count()
 	var claim_pros: int = GameState.get_claimable_prosperity_milestones().size()
 	var res_cnt: int = (GameState.player.get("residents", []) as Array).size()
 	var res_cap: int = GameState.get_housing_capacity()
@@ -3568,11 +3572,19 @@ func _build_homeland_overview() -> void:
 	]
 	sum_vb.add_child(sum_lbl)
 
-	# 待領取快捷提醒（成就／繁榮里程碑／已完成委託）
+	# 待領取快捷提醒（成就／懸賞／繁榮里程碑／已完成委託）
 	var alert_row := HFlowContainer.new()
 	alert_row.add_theme_constant_override("h_separation", 10)
 	alert_row.add_theme_constant_override("v_separation", 8)
 	sum_vb.add_child(alert_row)
+
+	if claim_bty > 0:
+		var b_btn := Button.new()
+		b_btn.text = "📜 領取 %d 張懸賞獎勵" % claim_bty
+		b_btn.custom_minimum_size = Vector2(210, 42)
+		b_btn.modulate = Color(0.58, 0.98, 0.78)
+		b_btn.pressed.connect(func() -> void: open_tab("bounties"))
+		alert_row.add_child(b_btn)
 
 	if claim_ach > 0:
 		var a_btn := Button.new()
@@ -3634,6 +3646,7 @@ func _build_homeland_overview() -> void:
 		{"id": "talent_monument", "tab": "talent_tree", "title": "✨ 天賦石碑", "desc": "53 節點交聯天賦星盤、4 招主動技能與 3 組全套流派預設", "requires_build": true},
 		{"id": "citizen_house", "tab": "residents", "title": "🏠 市民房屋", "desc": "居民職能加成檢視與 3 條村莊委託派遣（目前 %d 座）" % int(placed_counts.get("citizen_house", 0)), "requires_build": true},
 		{"id": "lucky_stall", "tab": "lucky_slot", "title": "🎰 幸運拉霸攤", "desc": "金幣三軸拉霸抽裝（5/15 抽雙重保底）", "requires_build": true},
+		{"id": "", "tab": "bounties", "title": "📜 冒險懸賞板", "desc": "3 張輪替契約（滿 3 單贈星鑽＋高階功能卡，可花金幣刷新）", "requires_build": false},
 		{"id": "", "tab": "cosmetics", "title": "💎 星鑽外觀工坊", "desc": "切換勇者光環／拖尾／天色主題與領取繁榮星鑽", "requires_build": false},
 		{"id": "", "tab": "codex", "title": "📖 冒險者圖鑑", "desc": "生涯統計、秘境歷史戰績、7 套裝與 16 怪物狩獵精通", "requires_build": false}
 	]
@@ -3685,6 +3698,236 @@ func _build_homeland_overview() -> void:
 			go_btn.text = "待建造"
 			go_btn.disabled = true
 		frow.add_child(go_btn)
+
+
+func _build_bounties() -> void:
+	_add_resource_strip()
+	var st: Dictionary = GameState.get_bounty_board_status()
+	var entries: Array = st.get("entries", [])
+	var streak_prog: int = int(st.get("streak_progress", 0))
+	var streak_every: int = max(1, int(st.get("streak_every", 3)))
+	var streak_gems: int = int(st.get("streak_gems", 15))
+	var completed_total: int = int(st.get("completed_total", 0))
+	var reroll_cost: int = int(st.get("reroll_gold_cost", 35))
+	var cur_gold: int = int(GameState.player.get("materials", {}).get("gold", 0))
+
+	var head_card := PanelContainer.new()
+	head_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.58, 0.92, 0.82, 0.88), 0.84, 16, 12))
+	body_container.add_child(head_card)
+	var head_row := HBoxContainer.new()
+	head_row.add_theme_constant_override("separation", 14)
+	head_card.add_child(head_row)
+
+	var head_vb := VBoxContainer.new()
+	head_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_vb.add_theme_constant_override("separation", 6)
+	head_row.add_child(head_vb)
+
+	var head_lbl := Label.new()
+	head_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head_lbl.add_theme_font_size_override("font_size", 19)
+	head_lbl.modulate = Color(0.95, 0.98, 0.86)
+	head_lbl.text = "【連單獎勵進度】%d / %d（每完成 %d 單額外贈星鑽 +%d ＋ 隨機功能卡 ×1）｜累計完成：%d 單" % [
+		streak_prog, streak_every, streak_every, streak_gems, completed_total
+	]
+	head_vb.add_child(head_lbl)
+
+	var streak_bar := ProgressBar.new()
+	streak_bar.custom_minimum_size = Vector2(0, 18)
+	streak_bar.max_value = streak_every
+	streak_bar.value = streak_prog
+	streak_bar.show_percentage = false
+	var sb_styles: Dictionary = UIThemeHelperRef.make_bar_style(Color(0.10, 0.14, 0.16, 0.9), Color(0.42, 0.92, 0.72, 1.0), 6)
+	streak_bar.add_theme_stylebox_override("background", sb_styles["bg"])
+	streak_bar.add_theme_stylebox_override("fill", sb_styles["fg"])
+	head_vb.add_child(streak_bar)
+
+	var reroll_btn := Button.new()
+	reroll_btn.text = "🎲 刷新契約\n(%d 金幣)" % reroll_cost
+	reroll_btn.custom_minimum_size = Vector2(154, 58)
+	reroll_btn.disabled = cur_gold < reroll_cost
+	reroll_btn.modulate = Color(1.0, 0.88, 0.45) if cur_gold >= reroll_cost else Color(0.75, 0.75, 0.78)
+	reroll_btn.pressed.connect(func() -> void:
+		var rr: Dictionary = GameState.refresh_bounty_board(true, rng)
+		if bool(rr.get("ok", false)):
+			SaveManager.save_game()
+			AudioManager.play("coin")
+			var msg_r: String = "已花費 %d 金幣刷新 %d 張未完成懸賞契約！" % [int(rr.get("gold_spent", reroll_cost)), int(rr.get("rerolled_count", 0))]
+			feedback_label.text = msg_r
+			message_emitted.emit(msg_r)
+			_rebuild_content()
+		else:
+			AudioManager.play("error")
+			feedback_label.text = str(rr.get("error", "無法刷新懸賞"))
+	)
+	head_row.add_child(reroll_btn)
+
+	var grade_labels := {"bronze": "銅級", "silver": "銀級", "gold": "金級"}
+	var grade_colors := {
+		"bronze": Color(0.84, 0.62, 0.38),
+		"silver": Color(0.68, 0.84, 1.0),
+		"gold": Color(1.0, 0.84, 0.32)
+	}
+
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	body_container.add_child(grid)
+
+	for i in range(entries.size()):
+		var slot_idx: int = i
+		var e: Dictionary = entries[slot_idx]
+		var def: Dictionary = e.get("def", {})
+		var grade: String = str(def.get("grade", "bronze"))
+		var g_col: Color = grade_colors.get(grade, Color(0.8, 0.8, 0.8))
+		var prog: int = int(e.get("progress", 0))
+		var target: int = max(1, int(e.get("target", 1)))
+		var claimed: bool = bool(e.get("claimed", false))
+		var claimable: bool = bool(e.get("claimable", false))
+
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.custom_minimum_size = Vector2(280, 250)
+		var b_col: Color = Color(0.45, 0.96, 0.66) if claimable else (Color(0.42, 0.44, 0.48) if claimed else g_col)
+		card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(b_col, 0.88 if not claimed else 0.56, 16, 14))
+		grid.add_child(card)
+
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 8)
+		card.add_child(vb)
+
+		var badge := Label.new()
+		badge.text = "[%s懸賞]%s" % [str(grade_labels.get(grade, grade)), "  ✨ 可領獎" if claimable else ("  ✓ 已領取" if claimed else "")]
+		badge.add_theme_font_size_override("font_size", 16)
+		badge.modulate = b_col.lightened(0.18)
+		vb.add_child(badge)
+
+		var t_lbl := Label.new()
+		t_lbl.text = str(def.get("title_zh", str(e.get("id", "懸賞"))))
+		t_lbl.add_theme_font_size_override("font_size", 22)
+		t_lbl.modulate = Color(1.0, 0.95, 0.80)
+		t_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vb.add_child(t_lbl)
+
+		var d_lbl := Label.new()
+		d_lbl.text = str(def.get("desc_zh", ""))
+		d_lbl.add_theme_font_size_override("font_size", 15)
+		d_lbl.modulate = Color(0.86, 0.90, 0.96)
+		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vb.add_child(d_lbl)
+
+		var p_bar := ProgressBar.new()
+		p_bar.custom_minimum_size = Vector2(0, 18)
+		p_bar.max_value = target
+		p_bar.value = min(prog, target)
+		p_bar.show_percentage = false
+		var pb_styles: Dictionary = UIThemeHelperRef.make_bar_style(
+			Color(0.12, 0.12, 0.16, 0.9),
+			Color(0.36, 0.92, 0.56, 1.0) if claimable or claimed else g_col,
+			6
+		)
+		p_bar.add_theme_stylebox_override("background", pb_styles["bg"])
+		p_bar.add_theme_stylebox_override("fill", pb_styles["fg"])
+		var p_lbl := Label.new()
+		p_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		p_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		p_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		p_lbl.add_theme_font_size_override("font_size", 13)
+		p_lbl.text = "%d / %d" % [min(prog, target), target]
+		p_bar.add_child(p_lbl)
+		vb.add_child(p_bar)
+
+		var rew_d: Dictionary = def.get("rewards", {})
+		var r_parts: PackedStringArray = []
+		var r_mats: Dictionary = rew_d.get("materials", {})
+		if not r_mats.is_empty():
+			r_parts.append(DataDB.format_materials(r_mats))
+		var r_cons: Dictionary = rew_d.get("consumables", {})
+		for ck_v: Variant in r_cons.keys():
+			r_parts.append("%s×%d" % [str(DataDB.get_item(str(ck_v)).get("name_zh", str(ck_v))), int(r_cons[ck_v])])
+		var r_cards: Dictionary = rew_d.get("cards", {})
+		if not r_cards.is_empty():
+			r_parts.append(DataDB.format_craft_cards(r_cards))
+		var r_gems: int = int(rew_d.get("gems", 0))
+		if r_gems > 0:
+			r_parts.append("星鑽×%d" % r_gems)
+
+		var r_lbl := Label.new()
+		r_lbl.text = "獎勵：" + "、".join(r_parts)
+		r_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		r_lbl.add_theme_font_size_override("font_size", 14)
+		r_lbl.modulate = Color(1.0, 0.90, 0.56)
+		vb.add_child(r_lbl)
+
+		if claimable:
+			var c_btn := Button.new()
+			c_btn.text = "🎁 領取懸賞獎勵"
+			c_btn.custom_minimum_size = Vector2(0, 48)
+			c_btn.modulate = Color(0.58, 1.0, 0.72)
+			c_btn.pressed.connect(func() -> void:
+				var cr: Dictionary = GameState.claim_bounty(slot_idx, rng)
+				if bool(cr.get("ok", false)):
+					SaveManager.save_game()
+					AudioManager.play("level_up" if bool(cr.get("streak_triggered", false)) else "chest")
+					var msg_parts: PackedStringArray = ["已領取【%s】" % str(cr.get("title_zh", ""))]
+					if int(cr.get("gems", 0)) > 0:
+						msg_parts.append("星鑽 +%d" % int(cr["gems"]))
+					if bool(cr.get("streak_triggered", false)):
+						var sc_id: String = str(cr.get("streak_card_id", ""))
+						var sc_name: String = str(DataDB.get_craft_card(sc_id).get("name_zh", sc_id)) if not sc_id.is_empty() else ""
+						msg_parts.append("★滿 3 單連單大獎%s" % ("（＋%s）" % sc_name if not sc_name.is_empty() else ""))
+					if bool(cr.get("board_rotated", false)):
+						msg_parts.append("已自動更新新一輪 3 張契約！")
+					var out_msg: String = "｜".join(msg_parts)
+					feedback_label.text = out_msg
+					message_emitted.emit(out_msg)
+					_rebuild_content()
+				else:
+					AudioManager.play("error")
+					feedback_label.text = str(cr.get("error", "無法領取"))
+			)
+			vb.add_child(c_btn)
+		elif claimed:
+			var done_btn := Button.new()
+			done_btn.text = "✓ 已完成領取"
+			done_btn.custom_minimum_size = Vector2(0, 44)
+			done_btn.disabled = true
+			vb.add_child(done_btn)
+		else:
+			var hint: String = str(def.get("action_hint", ""))
+			var hint_btn := Button.new()
+			hint_btn.custom_minimum_size = Vector2(0, 44)
+			match hint:
+				"open_forge":
+					hint_btn.text = "前往鐵匠鋪 ▶"
+					hint_btn.pressed.connect(func() -> void: open_tab("forge"))
+				"go_tower":
+					hint_btn.text = "前往主塔 ▶"
+					hint_btn.pressed.connect(func() -> void:
+						AudioManager.play("door")
+						SceneRouter.go_to_tower()
+					)
+				"go_realm":
+					hint_btn.text = "前往秘境（頂部列）"
+					hint_btn.pressed.connect(func() -> void:
+						AudioManager.play("tap")
+						close()
+						message_emitted.emit("請點擊家園上方「秘境」按鈕選擇起始層數進入隨機秘境！")
+					)
+				_:
+					hint_btn.text = "進行中 (%d/%d)" % [prog, target]
+					hint_btn.disabled = true
+			vb.add_child(hint_btn)
+
+	var note_lbl := Label.new()
+	note_lbl.text = "※ 懸賞進度會於主塔、秘境、鐵匠鋪即時累計；若本輪 3 張契約全部完成領取，將自動補發新一輪 3 張不重複契約。\n※ 隨機秘境解鎖前僅會派發主塔與工坊相關契約，不會卡關。"
+	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note_lbl.add_theme_font_size_override("font_size", 15)
+	note_lbl.modulate = Color(0.76, 0.80, 0.88)
+	body_container.add_child(note_lbl)
+
 
 
 

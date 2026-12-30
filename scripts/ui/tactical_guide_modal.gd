@@ -166,9 +166,34 @@ static func open(parent: Node, hero_unit: Dictionary, enemy_unit: Dictionary = {
 		st_l.modulate = Color(0.90, 0.92, 0.96)
 		body.add_child(st_l)
 
-	# 3. 生效中的套裝共鳴、全局遺物與秘境當局增益
+	# 2.5 元素反應連鎖＋元素護盾／蓄力反制速查（資料驅動）
+	var rxn_hdr := Label.new()
+	rxn_hdr.text = "\n【元素反應連鎖與破盾斷招（主塔與秘境共用）】"
+	rxn_hdr.add_theme_font_size_override("font_size", 20)
+	rxn_hdr.modulate = Color(0.90, 0.72, 1.0)
+	body.add_child(rxn_hdr)
+
+	var rxn_lines: PackedStringArray = []
+	for rxn_v: Variant in DataDB.get_elemental_reactions():
+		if typeof(rxn_v) != TYPE_DICTIONARY:
+			continue
+		var rxn: Dictionary = rxn_v
+		rxn_lines.append("• %s：%s" % [str(rxn.get("short_zh", rxn.get("name_zh", ""))), str(rxn.get("desc", ""))])
+	rxn_lines.append("• 🛡 元素護盾：存在時減傷 45%；弱點屬性削 2 格、中立削 1 格、同屬性無效。歸零觸發破盾崩解（額外傷＋暈眩 1T＋易傷 35% 2T）。")
+	rxn_lines.append("• 🔥 蓄力大招：敵方蓄力提示後可用「防禦」完美格擋反擊（+10MP），或以「冰凍／破盾」直接斷招反噬！")
+	var rxn_card := PanelContainer.new()
+	rxn_card.add_theme_stylebox_override("panel", UIThemeHelperRef.make_slate_panel(Color(0.80, 0.56, 1.0, 0.68), 0.76, 14, 8))
+	body.add_child(rxn_card)
+	var rxn_lbl := Label.new()
+	rxn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rxn_lbl.add_theme_font_size_override("font_size", 16)
+	rxn_lbl.text = "\n".join(rxn_lines)
+	rxn_lbl.modulate = Color(0.96, 0.92, 1.0)
+	rxn_card.add_child(rxn_lbl)
+
+	# 3. 生效中的套裝共鳴、全局遺物與秘境當局增益／聖印
 	var syn_hdr := Label.new()
-	syn_hdr.text = "\n【已啟動套裝・全局遺物與特殊增益】"
+	syn_hdr.text = "\n【已啟動套裝・全局遺物與本局秘境聖印】"
 	syn_hdr.add_theme_font_size_override("font_size", 20)
 	syn_hdr.modulate = Color(0.68, 0.98, 0.76)
 	body.add_child(syn_hdr)
@@ -183,6 +208,10 @@ static func open(parent: Node, hero_unit: Dictionary, enemy_unit: Dictionary = {
 		if not rd.is_empty():
 			syn_lines.append("◆ 遺物【%s】：%s" % [str(rd.get("name_zh", str(rid_v))), str(rd.get("desc", ""))])
 	if mode == "realm":
+		for bid_v: Variant in GameState.realm.get("active_boons", []):
+			var bdef: Dictionary = DataDB.get_realm_boon(str(bid_v))
+			if not bdef.is_empty():
+				syn_lines.append("✦ 聖印【%s】：%s" % [str(bdef.get("name_zh", str(bid_v))), str(bdef.get("desc", ""))])
 		var rb: Dictionary = GameState.realm.get("run_buffs", {})
 		if not rb.is_empty():
 			var rb_parts: PackedStringArray = []

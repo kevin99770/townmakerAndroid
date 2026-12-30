@@ -377,6 +377,25 @@ func _apply_rarity_tier(instance: Dictionary, tier_id: String, affix_count: int,
 	instance["equip_chance"] = maxf(float(instance.get("equip_chance", 0.35)), float(tier_mults.get("equip_chance", 0.65)))
 	instance["min_rarity"] = str(tier_mults.get("min_rarity", "magic" if tier_id == "elite" else "rare"))
 
+	# v1.20.0：菁英與金色小黃王配置元素護盾與蓄力大招（資料驅動讀取 combat_balance.tactical_mechanics）
+	var tac_cfg: Dictionary = combat_balance.get("tactical_mechanics", {})
+	var bar_elem: String = str(instance.get("empowered_element", instance.get("element", "wood")))
+	var bar_pts: int = int(tac_cfg.get("realm_gold_boss_barrier_points", 4)) if tier_id == "gold_boss" else int(tac_cfg.get("realm_elite_barrier_points", 2))
+	var chg_iv: int = int(tac_cfg.get("realm_gold_boss_charge_interval", 3)) if tier_id == "gold_boss" else int(tac_cfg.get("realm_elite_charge_interval", 3))
+	instance["barrier_element"] = bar_elem
+	instance["barrier_max"] = max(0, bar_pts)
+	instance["barrier_points"] = max(0, bar_pts)
+	instance["charge_skill"] = {
+		"every_turns": max(2, chg_iv),
+		"name_zh": "霸主重擊" if tier_id == "gold_boss" else "菁英強襲",
+		"damage_mult": 1.90 if tier_id == "gold_boss" else 1.70,
+		"element": bar_elem
+	}
+	instance["charge_counter"] = 0
+	instance["charge_state"] = ""
+	instance["stunned_turns"] = 0
+	instance["broken_vuln_turns"] = 0
+
 	var prefix: String = "【黃王】" if tier_id == "gold_boss" else "【菁英】"
 	var affix_str: String = ("·".join(chosen_names) + "・") if not chosen_names.is_empty() else ""
 	instance["name_zh"] = "%s%s%s" % [prefix, affix_str, str(instance.get("name_zh", "怪物"))]

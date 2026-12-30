@@ -40,6 +40,15 @@ func spawn_hit_effect(center: Vector2, element_id: String, is_crit: bool = false
 		"shield":
 			base_col = Color(0.38, 0.84, 1.0)
 			accent_col = Color(0.85, 0.97, 1.0)
+		"reaction":
+			base_col = Color(0.82, 0.42, 1.0)
+			accent_col = Color(1.0, 0.88, 0.34)
+		"shield_break":
+			base_col = Color(0.35, 0.88, 1.0)
+			accent_col = Color(1.0, 1.0, 1.0)
+		"charge":
+			base_col = Color(1.0, 0.24, 0.22)
+			accent_col = Color(1.0, 0.72, 0.26)
 
 	var count: int = 18 if is_crit else 12
 	var particles: Array[Dictionary] = []

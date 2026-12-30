@@ -812,14 +812,29 @@ func _draw_actor(entry: Dictionary, origin: Vector2, tw: float, th: float, font:
 		var bar_col: Color = Color(1.0, 0.82, 0.18) if is_gold_boss else (Color(0.42, 0.78, 1.0) if is_elite else Color(0.94, 0.36, 0.34).lerp(Color(0.36, 0.90, 0.48), hp_ratio))
 		draw_rect(Rect2(bar_rect.position + Vector2(1, 1), Vector2((bar_rect.size.x - 2.0) * hp_ratio, bar_rect.size.y - 2.0)), bar_col)
 
+		# 元素護盾小格（菁英 2 格／小黃王 4 格）
+		var b_max: int = int(e.get("barrier_max", 0))
+		var b_pts: int = int(e.get("barrier_points", 0))
+		if b_max > 0 and b_pts > 0:
+			var pip_w: float = maxf(6.0, (bar_w - float(b_max - 1) * 2.0) / float(b_max))
+			var pip_y: float = bar_rect.position.y + bar_rect.size.y + 2.0
+			var b_col := Color(str(DataDB.get_element(str(e.get("barrier_element", "wood"))).get("color_hex", "#80DEEA")))
+			for bi in range(b_max):
+				var pr := Rect2(bar_rect.position.x + float(bi) * (pip_w + 2.0), pip_y, pip_w, 4.5 * zoom)
+				draw_rect(pr, b_col.lightened(0.18) if bi < b_pts else Color(0.12, 0.10, 0.16, 0.78))
+
 		if e_tex != null:
 			var e_tint: Color = meta.get("tint", Color(1, 1, 1))
+			if str(e.get("charge_state", "")) == "charging":
+				e_tint = e_tint.lerp(Color(1.0, 0.36, 0.30), 0.38 + 0.25 * pulse)
 			SpriteLibraryRef.draw_bottom_aligned(self, e_tex, e_pos + Vector2(0, 10.0 * zoom), tw * 0.74 * size_mult, e_tint, 0.04)
 		else:
 			IsoGridRef.draw_iso_box(self, e_pos, 54.0 * zoom * size_mult, 27.0 * zoom * size_mult, 38.0 * zoom * size_mult, elem_col, elem_col.darkened(0.22), elem_col.darkened(0.38))
 
 		if font != null:
 			draw_string(font, e_pos + Vector2(-72, bar_y - 5.0), "%s[%s]%d" % [str(meta.get("tag_prefix", "")), str(meta.get("el_zh", "")), hp_cur], HORIZONTAL_ALIGNMENT_CENTER, 144, fsz, meta.get("tag_col", elem_col))
+			if str(e.get("charge_state", "")) == "charging":
+				draw_string(font, e_pos + Vector2(-56, bar_y - 40.0), "⚡蓄力!", HORIZONTAL_ALIGNMENT_CENTER, 112, clampi(fsz + 2, 13, 21), Color(1.0, 0.42 + 0.28 * pulse, 0.34))
 			_draw_affix_badges(e.get("floor_affixes", []), e_pos + Vector2(0.0, bar_y - 22.0), font)
 
 

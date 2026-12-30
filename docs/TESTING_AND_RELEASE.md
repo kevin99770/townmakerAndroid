@@ -12,7 +12,7 @@
 | 基準解析度／方向 | `1920×1080`、Landscape（`window/handheld/orientation=4`） | [project.godot](../project.godot) |
 | 渲染器（Renderer） | `mobile`（`renderer/rendering_method="mobile"`） | [project.godot](../project.godot) |
 | Android JDK | OpenJDK 17（或相容 `apksigner` 工具鏈之 OpenJDK） | [WORKFLOW.md](WORKFLOW.md) |
-| JSON 資料檔數量 | **42 份**（22 份主資料＋20 份 `data/tower_floors/floor_*.json`，皆須含 `schema_version`） | `data/` |
+| JSON 資料檔數量 | **44 份**（24 份主資料＋20 份 `data/tower_floors/floor_*.json`，皆須含 `schema_version`） | `data/` |
 
 ---
 
@@ -53,15 +53,15 @@ timeout 30 godot --headless --path . --script res://tests/test_milestone2_v1.gd
 timeout 30 godot --headless --path . --script res://tests/test_polish_v1.gd
 ```
 
-| 測試腳本 | 涵蓋範圍 | 最近一次（`v1.19.0`）檢查數 |
+| 測試腳本 | 涵蓋範圍 | 最近一次（`v1.20.0`）檢查數 |
 | :--- | :--- | :---: |
 | [test_milestone0.gd](../tests/test_milestone0.gd) | 專案骨架、Autoload、空白場景切換與自動存檔 | `42` |
 | [test_milestone1_core.gd](../tests/test_milestone1_core.gd) | `CombatEngine`、`StatusSystem`、`EnvironmentCalc`、`DropResolver` 核心公式 | `37` |
 | [test_milestone1_mvp.gd](../tests/test_milestone1_mvp.gd) | 主塔 3 層基礎流程、家園網格、隨機秘境進出與結算 | `75` |
 | [test_milestone2.gd](../tests/test_milestone2.gd) | `LootGenerator` 詞綴、家園建築功能與天賦樹計算 | `34` |
 | [test_milestone2_v1.gd](../tests/test_milestone2_v1.gd) | 20 層主塔、Boss 遺物／符文、V1 擴充與相容性 | `555` |
-| [test_polish_v1.gd](../tests/test_polish_v1.gd) | 裝備即時比對／5 種排序／批次分解精準預覽、主塔 20F 通關榮耀總覽與秘境奇遇裝備回傳、3 槽位多存檔與全域設定、秘境 20F 通關解鎖與 5 層檢查點、破防＋承傷清掃規則、53 節點三階天賦星盤、全局重平衡、8 步新手引導、14 主動技、全套裝備流派預設、翠綠套裝＋7 套裝＋24 詞綴＋10 傳說、2× 倍速、敵方意圖預告、即時傷害預覽、8 奇遇／8 詞條、秘境戰報與戰績、16 成就、淬鍊升等、裝評／`S+～C` 評等／收藏鎖定／一鍵配裝、圖鑑狩獵、拉霸、星鑽外觀、功能卡、四頭目二階、惡夢 NG+、家園旋轉與翻轉 | `1,335` |
-| **合計** | **全 6 套** | **`2,078` PASS** |
+| [test_polish_v1.gd](../tests/test_polish_v1.gd) | **四大元素反應連鎖、敵方元素護盾破盾／暈眩易傷、蓄力斷招與完美格擋、20F 二階轉火補盾、秘境 18 張三選一局內聖印、家園 16 張冒險懸賞板與連單大獎**、裝備即時比對／5 種排序／批次分解精準預覽、主塔 20F 通關榮耀總覽、3 槽位多存檔與全域設定、秘境 20F 通關解鎖與 5 層檢查點、破防＋承傷清掃規則、53 節點三階天賦星盤、全局重平衡、8 步新手引導、14 主動技、全套裝備流派預設、翠綠套裝＋7 套裝＋24 詞綴＋10 傳說、2× 倍速、敵方意圖預告、即時傷害預覽、8 奇遇／8 詞條、秘境戰報與戰績、16 成就、淬鍊升等、裝評／`S+～C` 評等／收藏鎖定／一鍵配裝、圖鑑狩獵、拉霸、星鑽外觀、功能卡、四頭目二階、惡夢 NG+、家園旋轉與翻轉 | `1,408` |
+| **合計** | **全 6 套** | **`2,151` PASS** |
 
 > 註：`test_polish_v1.gd` 會刻意模擬損毀存檔以驗證 `.bak` 還原機制，終端輸出預期會出現一筆模擬損毀錯誤／警告訊息，只要結尾印出 `POLISH_V1_TESTS_PASS` 且 exit code 為 `0` 即為正常。
 
@@ -74,6 +74,10 @@ timeout 30 godot --headless --path . --quit-after 3
 # 若改動 UI 彈窗、閉包 Callable 或動態建立 Node，額外加 --verbose 檢查退出時有無殘留
 timeout 30 godot --headless --verbose --path . --quit-after 3
 ```
+
+**最近一次（`v1.20.0`）冒煙紀錄**：
+- `smoke_v1200.gd`（Title → Homeland `overview`/`bounties` → Tower 20F boss inspect → Combat live reaction/charge/`TacticalGuideModal` → Realm `RealmBoonModal`/boon pick/exit）：`V1200_SMOKE_OK`（`0` 錯誤、`0` 警告、`0` `ObjectDB` 洩漏；途中抓出並修復 `tower_placeholder.gd:801` 未跳脫百分比 `45%%`）。
+- `--verbose --quit-after 3`：`CLEAN_EXIT_ZERO_LEAKS`（exit `0`）。
 
 **排查重點**：
 - 退出時確認**不得出現** `ObjectDB instances leaked at exit` 或 `resources still in use at exit`。
@@ -108,7 +112,7 @@ timeout 30 godot --headless --verbose --path . --quit-after 3
    ```
 2. **版本號與內容物抽查**：
    - 確認 `version/code` 遞增、`version/name` 與 `HomelandModals` 顯示版本一致。
-   - 確認 APK 壓縮包內已打包全部 `data/**/*.json`（42 份）、匯入後 `.ctex` 貼圖與 `arm64-v8a` `.so` 函式庫。
+   - 確認 APK 壓縮包內已打包全部 `data/**/*.json`（44 份）、匯入後 `.ctex` 貼圖與 `arm64-v8a` `.so` 函式庫。
    - 記錄檔案大小與 SHA-256 前綴供測試回報比對。
 
 ---

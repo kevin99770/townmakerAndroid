@@ -758,6 +758,8 @@ func _trigger_boss_phase2_if_ready() -> bool:
 	_append_log("[color=#FF5252]═══ ★ 頭目狂暴二階：【%s】！ ═══[/color]" % title_zh)
 	if not desc_zh.is_empty():
 		_append_log("[color=#FFAB91]  → %s[/color]" % desc_zh)
+	if int(p2.get("barrier_restored", 0)) > 0:
+		_append_log("[color=#80DEEA]  → 🛡 重鑄【%s】元素護盾 %d 格！[/color]" % [DataDB.get_element_display_name(str(enemy_unit.get("barrier_element", "fire"))), int(p2["barrier_restored"])])
 	if DisplayServer.get_name() != "headless" and enemy_img != null:
 		var e_pos: Vector2 = _card_fx_center(enemy_img, Vector2(640, 300))
 		if vfx_layer != null:
@@ -787,6 +789,9 @@ func _player_act(action: Dictionary) -> void:
 	is_animating_turn = true
 	_refresh_ui()
 
+	if str(action.get("type", "")) == "defend":
+		GameState.record_bounty_event("tactical_guard", 1)
+	_record_tactical_events(res)
 	_play_action_feedback(true, action, res)
 	_log_action_result("勇者", action, res, true)
 	_refresh_ui()
@@ -830,15 +835,18 @@ func _player_act(action: Dictionary) -> void:
 			if not is_inside_tree():
 				return
 
-	# 短暫喘息後進入怪物反擊回合
+	# 短暫喘息後進入怪物行動回合（統一走 decide_enemy_action 支援蓄力／暈眩／冰凍）
 	if DisplayServer.get_name() != "headless":
 		await get_tree().create_timer(0.24 * spd_scale).timeout
 		if not is_inside_tree():
 			return
 
-	var e_res: Dictionary = engine.execute_action(enemy_unit, hero_unit, {"type": "attack"}, "tower")
-	_play_action_feedback(false, {"type": "attack"}, e_res)
-	_log_action_result(str(enemy_unit.get("name_zh", "敵人")), {"type": "attack"}, e_res, false)
+	var e_act: Dictionary = engine.decide_enemy_action(enemy_unit, "tower")
+	var e_res: Dictionary = engine.execute_action(enemy_unit, hero_unit, e_act, "tower")
+	if e_res.has("perfect_guard_counter"):
+		GameState.record_stat("charges_interrupted", 1)
+	_play_action_feedback(false, e_act, e_res)
+	_log_action_result(str(enemy_unit.get("name_zh", "敵人")), e_act, e_res, false)
 	_refresh_ui()
 
 	if DisplayServer.get_name() != "headless":
@@ -880,7 +888,28 @@ func _player_act(action: Dictionary) -> void:
 	_refresh_ui()
 
 
+func _record_tactical_events(res: Dictionary) -> void:
+	if res.has("elemental_reaction"):
+		GameState.record_stat("reactions_triggered", 1)
+		var rxn: Dictionary = res["elemental_reaction"]
+		if str(rxn.get("id", "")) == "crystallize":
+			GameState.record_bounty_event("tactical_guard", 1)
+	if res.has("barrier_break") and bool((res["barrier_break"] as Dictionary).get("broken", false)):
+		GameState.record_stat("barriers_broken", 1)
+	if res.has("charge_interrupted") and bool((res["charge_interrupted"] as Dictionary).get("interrupted", false)):
+		GameState.record_stat("charges_interrupted", 1)
+
+
 func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -> void:
+	if bool(res.get("skipped_by_stun", false)):
+		AudioManager.play("shield_break")
+		var stun_target: TextureRect = hero_img if is_hero else enemy_img
+		if DisplayServer.get_name() != "headless" and stun_target != null:
+			var spos: Vector2 = _card_fx_center(stun_target, Vector2(500, 300))
+			if vfx_layer != null:
+				vfx_layer.spawn_hit_effect(spos, "shield_break", false, 0.95)
+			UIThemeHelperRef.spawn_floating_text(fx_layer, spos + Vector2(0, -40), "💫破盾暈眩跳過!", Color(0.75, 0.94, 1.0), 26)
+		return
 	if bool(res.get("skipped_by_freeze", false)):
 		AudioManager.play("error")
 		var frozen_target: TextureRect = hero_img if is_hero else enemy_img
@@ -891,6 +920,41 @@ func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -
 			UIThemeHelperRef.spawn_floating_text(fx_layer, fpos + Vector2(0, -40), "冰凍跳過!", Color(0.60, 0.90, 1.0), 25)
 		return
 	var atype: String = str(action.get("type", ""))
+	if atype == "charge_prepare":
+		AudioManager.play("charge_warn")
+		var c_img: TextureRect = hero_img if is_hero else enemy_img
+		if DisplayServer.get_name() != "headless" and c_img != null:
+			var cpos: Vector2 = _card_fx_center(c_img, Vector2(640, 300))
+			if vfx_layer != null:
+				vfx_layer.spawn_hit_effect(cpos, "charge", true, 1.15)
+			UIThemeHelperRef.spawn_floating_text(fx_layer, cpos + Vector2(0, -56), "🔥 蓄力：%s!" % str(res.get("charge_name", "大招")), Color(1.0, 0.42, 0.30), 30, 62.0, 1.15)
+			_shake_screen(10.0, 0.24)
+		return
+	elif atype == "charge_release":
+		if bool(res.get("dodged", false)):
+			AudioManager.play("step")
+			var dc_t: TextureRect = enemy_img if is_hero else hero_img
+			if DisplayServer.get_name() != "headless" and dc_t != null:
+				UIThemeHelperRef.spawn_floating_text(fx_layer, _card_fx_center(dc_t, Vector2(500, 300)) + Vector2(0, -48), "閃避大招!", Color(0.75, 0.96, 1.0), 30)
+		else:
+			var cd_info: Dictionary = res.get("damage", {})
+			var cd_dmg: int = int(cd_info.get("final_damage", 0))
+			var cd_crit: bool = bool(cd_info.get("is_crit", false))
+			AudioManager.play("crit")
+			_play_hit_fx(enemy_img if is_hero else hero_img, hero_img if is_hero else enemy_img, str(res.get("charge_element", "fire")), "⚡大招 -%d!" % cd_dmg, Color(1.0, 0.38, 0.28), true)
+			if cd_crit:
+				_shake_screen(16.0, 0.32)
+		if res.has("perfect_guard_counter"):
+			AudioManager.play("crit")
+			var pg: Dictionary = res["perfect_guard_counter"]
+			var pg_dmg: int = int((pg.get("damage", {}) as Dictionary).get("final_damage", 0))
+			var pg_mp: int = int(pg.get("mp_recovered", 0))
+			if DisplayServer.get_name() != "headless" and enemy_img != null:
+				var epos: Vector2 = _card_fx_center(enemy_img, Vector2(640, 300))
+				if vfx_layer != null:
+					vfx_layer.spawn_hit_effect(epos, "shield_break", true, 1.15)
+				UIThemeHelperRef.spawn_floating_text(fx_layer, epos + Vector2(0, -82), "🛡完美格擋反擊 -%d (+%dMP)!" % [pg_dmg, pg_mp], Color(0.62, 0.96, 1.0), 28, 72.0, 1.15)
+		return
 	if atype == "attack":
 		if bool(res.get("dodged", false)):
 			AudioManager.play("step")
@@ -994,6 +1058,36 @@ func _play_action_feedback(is_hero: bool, action: Dictionary, res: Dictionary) -
 				UIThemeHelperRef.spawn_floating_text(fx_layer, _card_fx_center(actor_img, Vector2(400, 300)) + Vector2(18, -76), "⚡閃避反擊 -%d%s" % [dc_dmg, "!" if dc_crit else ""], Color(0.45, 0.96, 1.0), 27 if dc_crit else 24)
 				if int(dc.get("crit_shield_added", 0)) > 0 and target_img != null:
 					UIThemeHelperRef.spawn_floating_text(fx_layer, _card_fx_center(target_img, Vector2(400, 300)) + Vector2(0, -68), "🛡暴盾 +%d" % int(dc["crit_shield_added"]), Color(0.62, 0.90, 1.0), 22)
+		if res.has("elemental_reaction") and target_img != null:
+			AudioManager.play("reaction")
+			var rxn: Dictionary = res["elemental_reaction"]
+			var r_pos: Vector2 = _card_fx_center(target_img, Vector2(640, 300))
+			if vfx_layer != null:
+				vfx_layer.spawn_hit_effect(r_pos, "reaction", true, 1.32)
+			var r_col := Color(str(rxn.get("color_hex", "#FFD54F")))
+			var r_lbl: String = str(rxn.get("short_zh", rxn.get("name_zh", "反應")))
+			if int(rxn.get("bonus_damage", 0)) > 0:
+				r_lbl += " -%d!" % int(rxn["bonus_damage"])
+			elif int(rxn.get("healed_hp", 0)) > 0:
+				r_lbl += " +%dHP!" % int(rxn["healed_hp"])
+			elif int(rxn.get("shield_added", 0)) > 0:
+				r_lbl += " 盾+%d!" % int(rxn["shield_added"])
+			UIThemeHelperRef.spawn_floating_text(fx_layer, r_pos + Vector2(0, -96), r_lbl, r_col, 32, 74.0, 1.18)
+		if res.has("barrier_break") and target_img != null:
+			var bb: Dictionary = res["barrier_break"]
+			var b_pos: Vector2 = _card_fx_center(target_img, Vector2(640, 300))
+			if bool(bb.get("broken", false)):
+				AudioManager.play("shield_break")
+				if vfx_layer != null:
+					vfx_layer.spawn_hit_effect(b_pos, "shield_break", true, 1.42)
+				UIThemeHelperRef.spawn_floating_text(fx_layer, b_pos + Vector2(0, -124), "💥破盾崩解 -%d (暈眩+易傷)!" % int(bb.get("bonus_damage", 0)), Color(0.55, 0.96, 1.0), 31, 78.0, 1.25)
+				_shake_screen(14.0, 0.28)
+			elif int(bb.get("shred", 0)) > 0:
+				UIThemeHelperRef.spawn_floating_text(fx_layer, b_pos + Vector2(48, -42), "🛡削盾 -%d" % int(bb["shred"]), Color(0.58, 0.88, 1.0), 22)
+		if res.has("charge_interrupted") and bool((res["charge_interrupted"] as Dictionary).get("interrupted", false)) and target_img != null:
+			AudioManager.play("shield_break")
+			var ci_pos: Vector2 = _card_fx_center(target_img, Vector2(640, 300))
+			UIThemeHelperRef.spawn_floating_text(fx_layer, ci_pos + Vector2(0, -148), "⚡斷招反噬 -%d!" % int((res["charge_interrupted"] as Dictionary).get("damage", 0)), Color(1.0, 0.88, 0.34), 30, 82.0, 1.25)
 
 
 func _handle_victory() -> void:
@@ -1130,11 +1224,30 @@ func _confirm_leave_combat() -> void:
 
 
 func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary, is_hero: bool) -> void:
+	if bool(res.get("skipped_by_stun", false)):
+		_append_log("[color=#80DEEA]💫 %s 處於【破盾暈眩】跳過本回合！[/color]" % actor_name)
+		return
 	if bool(res.get("skipped_by_freeze", false)):
 		_append_log("[color=#81D4FA]%s 處於【冰凍】跳過本回合！[/color]" % actor_name)
 		return
 	var atype: String = str(action.get("type", ""))
 	match atype:
+		"charge_prepare":
+			_append_log("[color=#FF8A65]🔥 %s 正在蓄力大招【%s】！（下回發動重擊；防禦可完美格擋反擊，冰凍或破盾可斷招！）[/color]" % [actor_name, str(res.get("charge_name", "重擊"))])
+		"charge_release":
+			if bool(res.get("dodged", false)):
+				_append_log("[color=#B3E5FC]%s 施放【%s】，但被閃避！[/color]" % [actor_name, str(res.get("charge_name", "大招"))])
+			else:
+				var cd_info: Dictionary = res.get("damage", {})
+				var ch_hit: Dictionary = res.get("hit", {})
+				_append_log("[color=#FF5252]⚡ %s 釋放蓄力大招【%s】造成 %d 傷（護盾吸收 %d）[/color]" % [
+					actor_name, str(res.get("charge_name", "大招")), int(cd_info.get("final_damage", 0)), int(ch_hit.get("absorbed", 0))
+				])
+			if res.has("perfect_guard_counter"):
+				var pg: Dictionary = res["perfect_guard_counter"]
+				_append_log("[color=#4DD0E1]  → 🛡 完美格擋反擊！對敵造成 %d 傷並回復 +%d MP[/color]" % [
+					int((pg.get("damage", {}) as Dictionary).get("final_damage", 0)), int(pg.get("mp_recovered", 0))
+				])
 		"attack":
 			if bool(res.get("dodged", false)):
 				_append_log("[color=#B3E5FC]%s 普攻被閃避！[/color]" % actor_name)
@@ -1172,8 +1285,8 @@ func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary,
 				var mult: float = float(sd.get("matchup_multiplier", 1.0))
 				var s_hex: String = "#FFD54F" if bool(sd.get("is_crit", false)) else ("#A5D6A7" if mult > 1.05 else "#FFCC80")
 				var bonus_txt: String = "（狀態追擊!）" if res.has("bonus_vs_status_triggered") else ""
-				var hits_landed: int = int(res.get("hits_landed", 1))
-				var hits_txt: String = ("（%d連擊）" % hits_landed) if hits_landed > 1 else ""
+				var hits_n: int = int(res.get("hits_landed", 1))
+				var hits_txt: String = ("（%d連擊）" % hits_n) if hits_n > 1 else ""
 				_append_log("[color=%s]%s 施放【%s】%s%s造成 %d 傷（克制 ×%.2f）[/color]" % [
 					s_hex, actor_name, str(sk.get("name_zh", "")), hits_txt, bonus_txt, int(sd.get("final_damage", 0)), mult
 				])
@@ -1201,6 +1314,31 @@ func _log_action_result(actor_name: String, action: Dictionary, res: Dictionary,
 		_append_log("[color=#F48FB1]  → %s 回復 %d HP[/color]" % [ls_lbl, int(res["lifesteal_healed"])])
 	if int(res.get("regen_hp", 0)) > 0 or int(res.get("regen_mp", 0)) > 0:
 		_append_log("[color=#A5D6A7]  → 回合再生：HP +%d / MP +%d[/color]" % [int(res.get("regen_hp", 0)), int(res.get("regen_mp", 0))])
+
+	if res.has("elemental_reaction"):
+		var rxn: Dictionary = res["elemental_reaction"]
+		var r_parts: PackedStringArray = []
+		if int(rxn.get("bonus_damage", 0)) > 0:
+			r_parts.append("爆傷 %d" % int(rxn["bonus_damage"]))
+		if int(rxn.get("healed_hp", 0)) > 0:
+			r_parts.append("回血 +%d" % int(rxn["healed_hp"]))
+		if int(rxn.get("shield_added", 0)) > 0:
+			r_parts.append("護盾 +%d" % int(rxn["shield_added"]))
+		if int(rxn.get("refund_mp", 0)) > 0:
+			r_parts.append("回魔 +%d" % int(rxn["refund_mp"]))
+		if bool(rxn.get("cd_reduced", false)):
+			r_parts.append("全技CD-1")
+		_append_log("[color=%s]  → ✦ 元素反應【%s】：%s[/color]" % [str(rxn.get("color_hex", "#FFD54F")), str(rxn.get("short_zh", rxn.get("name_zh", ""))), "、".join(r_parts)])
+	if res.has("barrier_break"):
+		var bb: Dictionary = res["barrier_break"]
+		if bool(bb.get("broken", false)):
+			_append_log("[color=#4DD0E1]  → 💥 破盾崩解！額外造成 %d 傷，目標暈眩 1T＋易傷 35%% 2T！[/color]" % int(bb.get("bonus_damage", 0)))
+		elif bool(bb.get("immune", false)):
+			_append_log("[color=#B0BEC5]  → 🛡 同屬性攻擊無法削弱元素護盾[/color]")
+		elif int(bb.get("shred", 0)) > 0:
+			_append_log("[color=#80DEEA]  → 🛡 元素護盾 -%d（剩餘 %d 格）[/color]" % [int(bb["shred"]), int(bb.get("remaining", 0))])
+	if res.has("charge_interrupted") and bool((res["charge_interrupted"] as Dictionary).get("interrupted", false)):
+		_append_log("[color=#FFD54F]  → ⚡ 成功斷招！反噬造成 %d 傷害並瓦解蓄力！[/color]" % int((res["charge_interrupted"] as Dictionary).get("damage", 0)))
 
 	if res.has("status_applied"):
 		var st_res: Dictionary = res["status_applied"]
@@ -1268,10 +1406,24 @@ func _refresh_ui() -> void:
 		p2_badge = "｜🔥二階狂暴"
 	elif typeof(e_def_cur.get("phase2", null)) == TYPE_DICTIONARY:
 		p2_badge = "｜半血二階"
-	enemy_shield_label.text = "屬性：%s（弱點：%s）｜護盾 %d%s" % [
+	var bar_max: int = max(0, int(enemy_unit.get("barrier_max", 0)))
+	var bar_pts: int = max(0, int(enemy_unit.get("barrier_points", 0)))
+	var bar_elem: String = str(enemy_unit.get("barrier_element", elem_id))
+	var bar_txt: String = ""
+	if bar_max > 0 and bar_pts > 0:
+		var bar_weak_names: PackedStringArray = []
+		for bw: Variant in DataDB.get_element(bar_elem).get("weak_to", []):
+			bar_weak_names.append(DataDB.get_element_display_name(str(bw)))
+		var pips: String = "■".repeat(bar_pts) + "□".repeat(max(0, bar_max - bar_pts))
+		bar_txt = "｜🛡[%s]%s(弱%s)" % [DataDB.get_element_display_name(bar_elem), pips, "/".join(bar_weak_names) if not bar_weak_names.is_empty() else "他屬"]
+	var vuln_t: int = max(0, int(enemy_unit.get("broken_vuln_turns", 0)))
+	var vuln_txt: String = ("｜💥易傷(%dT)" % vuln_t) if vuln_t > 0 else ""
+	enemy_shield_label.text = "屬性：%s（弱點：%s）｜護盾 %d%s%s%s" % [
 		DataDB.get_element_display_name(elem_id),
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
 		int(enemy_unit.get("shield", 0)),
+		bar_txt,
+		vuln_txt,
 		p2_badge
 	]
 	var e_affix_str: String = EnemyScalerRef.format_enemy_affixes(enemy_unit)
@@ -1286,10 +1438,26 @@ func _refresh_ui() -> void:
 	]
 
 	var intent: Dictionary = engine.preview_enemy_intent(enemy_unit, hero_unit)
+	var intent_type: String = str(intent.get("intent_type", "attack"))
 	if enemy_intent_label != null:
-		if bool(intent.get("frozen", false)):
+		if intent_type == "stunned":
+			enemy_intent_label.text = "💫 下回意圖：破盾暈眩跳過（0 傷｜易傷 +35%%，絕佳爆發！）"
+			enemy_intent_label.modulate = Color(0.55, 0.96, 1.0)
+		elif intent_type == "frozen" or bool(intent.get("frozen", false)):
 			enemy_intent_label.text = "❄ 下回意圖：冰凍跳過（0 傷，絕佳輸出時機！）"
 			enemy_intent_label.modulate = Color(0.55, 0.92, 1.0)
+		elif intent_type == "charge_release":
+			var chg_d: int = int(intent.get("expected_damage", 0))
+			var chg_g: int = int(intent.get("guard_damage", 0))
+			var chg_name: String = str(intent.get("charge_name", "蓄力重擊"))
+			enemy_intent_label.text = "🚨 蓄力爆發【%s】約 %d 傷！防禦→%d（完美反擊+10MP）｜冰凍/破盾可斷招" % [
+				chg_name, chg_d, chg_g
+			]
+			enemy_intent_label.modulate = Color(1.0, 0.36, 0.32)
+		elif intent_type == "charge_prepare":
+			var p_chg_name: String = str(intent.get("charge_name", "蓄力重擊"))
+			enemy_intent_label.text = "🔥 下回意圖：蓄力準備【%s】（下回 0 傷，再下回爆發重擊！）" % p_chg_name
+			enemy_intent_label.modulate = Color(1.0, 0.68, 0.30)
 		else:
 			var exp_d: int = int(intent.get("expected_damage", 0))
 			var grd_d: int = int(intent.get("guard_damage", 0))
@@ -1313,10 +1481,21 @@ func _refresh_ui() -> void:
 			]
 			enemy_intent_label.modulate = Color(1.0, 0.44, 0.38) if lethal else Color(1.0, 0.88, 0.56)
 	if defend_btn != null:
-		if bool(intent.get("frozen", false)):
+		if intent_type == "stunned":
+			defend_btn.text = "防禦\n[敵暈眩｜+8MP]"
+			defend_btn.modulate = Color(1, 1, 1)
+		elif intent_type == "frozen" or bool(intent.get("frozen", false)):
 			defend_btn.text = "防禦\n[敵冰凍｜+8MP]"
+			defend_btn.modulate = Color(1, 1, 1)
+		elif intent_type == "charge_release":
+			defend_btn.text = "防禦(完美反擊!)\n[降→%d｜反擊+10MP]" % int(intent.get("guard_damage", 0))
+			defend_btn.modulate = Color(0.55, 0.96, 1.0)
+		elif intent_type == "charge_prepare":
+			defend_btn.text = "防禦\n[敵蓄力中｜+8MP]"
+			defend_btn.modulate = Color(1, 1, 1)
 		else:
 			defend_btn.text = "防禦\n[降傷→%d｜+8MP]" % int(intent.get("guard_damage", 0))
+			defend_btn.modulate = Color(1, 1, 1)
 
 	if speed_btn != null:
 		var spd_now: int = GameState.get_combat_speed()
@@ -1324,7 +1503,11 @@ func _refresh_ui() -> void:
 		speed_btn.modulate = Color(1.0, 0.88, 0.45) if spd_now >= 2 else Color(1, 1, 1)
 
 	var atk_prev: Dictionary = engine.preview_action_damage(hero_unit, enemy_unit, {"type": "attack"})
-	basic_btn.text = "普通攻擊\n[預估 %d傷｜+4MP]" % int(atk_prev.get("total", 1))
+	var atk_rxn: Dictionary = atk_prev.get("reaction", {})
+	var atk_rxn_tag: String = (" " + str(atk_rxn.get("short_zh", ""))) if not atk_rxn.is_empty() else ""
+	var atk_shred: int = int(atk_prev.get("barrier_shred", 0))
+	var atk_shred_tag: String = (" 破盾×%d" % atk_shred) if atk_shred > 0 else ""
+	basic_btn.text = "普通攻擊\n[預估 %d傷｜+4MP%s%s]" % [int(atk_prev.get("total", 1)), atk_rxn_tag, atk_shred_tag]
 
 	var cds: Dictionary = hero_unit.get("cooldowns", {})
 	var locked: bool = battle_over or is_animating_turn
@@ -1357,7 +1540,11 @@ func _refresh_ui() -> void:
 			var p_num: String = ("%d×%d" % [p_hits, int(prev.get("per_hit", 1))]) if p_hits > 1 else ("%d" % int(prev.get("total", 1)))
 			var p_bonus: String = "⚡" if bool(prev.get("bonus_triggered", false)) else ""
 			var p_sh: String = (" 盾+%d" % int(prev["shield_on_hit"])) if int(prev.get("shield_on_hit", 0)) > 0 else ""
-			prev_str = "｜估%s%s%s" % [p_num, p_bonus, p_sh]
+			var p_rxn: Dictionary = prev.get("reaction", {})
+			var p_rxn_tag: String = (" " + str(p_rxn.get("short_zh", ""))) if not p_rxn.is_empty() else ""
+			var p_shred: int = int(prev.get("barrier_shred", 0))
+			var p_shred_tag: String = (" 破盾×%d" % p_shred) if p_shred > 0 else ""
+			prev_str = "｜估%s%s%s%s%s" % [p_num, p_bonus, p_sh, p_rxn_tag, p_shred_tag]
 		if cd_left > 0:
 			btn.text = "%s%s%s\n[%s｜CD:%d]" % [prefix, lv_tag, str(sk.get("name_zh", "")), el_name, cd_left]
 			btn.disabled = true

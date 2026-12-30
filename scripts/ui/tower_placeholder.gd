@@ -793,6 +793,23 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	if typeof(def.get("phase2", null)) == TYPE_DICTIONARY:
 		var p2_d: Dictionary = def["phase2"]
 		p2_line = "\n⚠ 半血二階【%s】：%s" % [str(p2_d.get("title_zh", "二階")), str(p2_d.get("desc_zh", ""))]
+	if int(enemy_unit.get("barrier_max", 0)) > 0:
+		var be_id: String = str(enemy_unit.get("barrier_element", enemy_unit.get("element", "wood")))
+		var be_weak: PackedStringArray = []
+		for bw_v: Variant in DataDB.get_element(be_id).get("weak_to", []):
+			be_weak.append(DataDB.get_element_display_name(str(bw_v)))
+		p2_line += "\n🛡 元素護盾：[%s] %d 格（弱 %s 削 2｜減傷 45%%｜破盾暈眩+易傷）" % [
+			DataDB.get_element_display_name(be_id),
+			int(enemy_unit.get("barrier_max", 0)),
+			"/".join(be_weak) if not be_weak.is_empty() else "無"
+		]
+	var cs_d: Dictionary = enemy_unit.get("charge_skill", {})
+	if not cs_d.is_empty():
+		p2_line += "\n🔥 蓄力大招【%s】：每 %d 回合蓄力（%.1f×｜防禦可完美格擋反擊）" % [
+			str(cs_d.get("name_zh", "重擊")),
+			int(cs_d.get("every_turns", 3)),
+			float(cs_d.get("damage_mult", 1.8))
+		]
 	var sweep_note: String = ""
 	if bool(sweep_sim.get("eligible", false)):
 		var pier_note: String = "（敵攻破防，已計入承傷）" if bool(sweep_sim.get("enemy_pierces_hero", false)) else "（防禦佔優）"

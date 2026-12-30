@@ -1,0 +1,207 @@
+{
+  "schema_version": 1,
+  "description": "隨機秘境三選一局內聖印（Run Boons，共 18 種）：每深潛新層或從 5F+ 檢查點啟程時抽取 3 張不重複構築聖印，單局有效、離場結算清空。",
+  "choices_per_offer": 3,
+  "rerolls_per_run": 1,
+  "skip_heal_hp_pct": 0.20,
+  "rarity_weights_by_floor": [
+    { "min_floor": 1, "common": 60, "rare": 30, "epic": 10 },
+    { "min_floor": 5, "common": 45, "rare": 38, "epic": 17 },
+    { "min_floor": 10, "common": 32, "rare": 43, "epic": 25 }
+  ],
+  "archetypes": {
+    "reaction": "元素連鎖",
+    "burst": "爆發處決",
+    "fortress": "堅壁反制",
+    "sustain": "續航回能",
+    "greed": "秘寶貪婪"
+  },
+  "boons": [
+    {
+      "id": "boon_wildfire_core",
+      "name_zh": "爆燃核心",
+      "rarity": "rare",
+      "archetype": "reaction",
+      "color_hex": "#FF8A50",
+      "max_stacks": 1,
+      "desc": "所有元素反應的傷害、治療與護盾效果 +45%",
+      "effects": { "reaction_damage_bonus": 0.45 }
+    },
+    {
+      "id": "boon_arcane_echo",
+      "name_zh": "奧術迴響",
+      "rarity": "epic",
+      "archetype": "reaction",
+      "color_hex": "#CE93D8",
+      "max_stacks": 1,
+      "desc": "每次觸發元素反應時回復 8 MP，並使所有冷卻中技能 CD -1",
+      "effects": { "reaction_refund_mp": 8, "reaction_cd_reduce": 1 }
+    },
+    {
+      "id": "boon_elemental_edge",
+      "name_zh": "四象銳鋒",
+      "rarity": "common",
+      "archetype": "reaction",
+      "color_hex": "#64D2FF",
+      "max_stacks": 1,
+      "desc": "四元素傷害加成 +18%，並獲得元素吸血 +8%",
+      "effects": {
+        "elem_dmg_wood": 0.18,
+        "elem_dmg_water": 0.18,
+        "elem_dmg_fire": 0.18,
+        "elem_dmg_earth": 0.18,
+        "elemental_lifesteal": 0.08
+      }
+    },
+    {
+      "id": "boon_barrier_crusher",
+      "name_zh": "碎盾戰紋",
+      "rarity": "rare",
+      "archetype": "reaction",
+      "color_hex": "#FFD54F",
+      "max_stacks": 1,
+      "desc": "總傷害 +16%、對敵方元素護盾額外削韌 +1，立即獲得 30 護盾",
+      "effects": { "damage_bonus_ratio": 0.16, "barrier_extra_shred": 1, "grant_shield": 30 }
+    },
+    {
+      "id": "boon_frost_resonance",
+      "name_zh": "霜異常共鳴",
+      "rarity": "common",
+      "archetype": "reaction",
+      "color_hex": "#81D4FA",
+      "max_stacks": 1,
+      "desc": "固定暴擊率 +10%，對帶有負面異常目標增傷 +22%",
+      "effects": { "crit_chance_bonus": 0.10, "status_damage_bonus": 0.22 }
+    },
+    {
+      "id": "boon_glass_pact",
+      "name_zh": "琉璃盟約",
+      "rarity": "epic",
+      "archetype": "burst",
+      "color_hex": "#FF5E8A",
+      "max_stacks": 1,
+      "desc": "【高風險】HP 上限 -15%，換取總傷害 +35% 與暴擊傷害 +40%",
+      "effects": { "max_hp_ratio": -0.15, "damage_bonus_ratio": 0.35, "crit_multiplier_bonus": 0.40 }
+    },
+    {
+      "id": "boon_phantom_tempo",
+      "name_zh": "幻影疾步",
+      "rarity": "rare",
+      "archetype": "burst",
+      "color_hex": "#4DD0E1",
+      "max_stacks": 1,
+      "desc": "疾速連擊觸發率 +18%、閃避率 +10%",
+      "effects": { "double_strike_bonus": 0.18, "dodge_chance": 0.10 }
+    },
+    {
+      "id": "boon_riposte_stance",
+      "name_zh": "鏡鋒反勢",
+      "rarity": "rare",
+      "archetype": "fortress",
+      "color_hex": "#80DEEA",
+      "max_stacks": 1,
+      "desc": "閃避成功時以 55% 攻擊反擊敵人；採取防禦時額外獲盾 +35",
+      "effects": { "dodge_counter_ratio": 0.55, "shield_on_defend": 35 }
+    },
+    {
+      "id": "boon_blood_thirst",
+      "name_zh": "嗜血獵印",
+      "rarity": "common",
+      "archetype": "burst",
+      "color_hex": "#F06292",
+      "max_stacks": 1,
+      "desc": "物理／元素吸血各 +10%，並提升攻擊力 +12%",
+      "effects": { "physical_lifesteal": 0.10, "elemental_lifesteal": 0.10, "atk_ratio": 0.12 }
+    },
+    {
+      "id": "boon_iron_bastion",
+      "name_zh": "棘岩重甲",
+      "rarity": "common",
+      "archetype": "fortress",
+      "color_hex": "#A5D6A7",
+      "max_stacks": 1,
+      "desc": "防禦 +8、荊棘反傷 +25%，立即獲得 40 護盾",
+      "effects": { "def": 8, "thorns_reflect_ratio": 0.25, "grant_shield": 40 }
+    },
+    {
+      "id": "boon_crit_aegis",
+      "name_zh": "星芒聖盾",
+      "rarity": "rare",
+      "archetype": "fortress",
+      "color_hex": "#FFE082",
+      "max_stacks": 1,
+      "desc": "每次暴擊獲得 18 護盾，暴擊率相對增幅 +25%",
+      "effects": { "crit_shield_gain": 18, "crit_chance_increased_ratio": 0.25 }
+    },
+    {
+      "id": "boon_mana_spring",
+      "name_zh": "湧泉秘印",
+      "rarity": "common",
+      "archetype": "sustain",
+      "color_hex": "#64B5F6",
+      "max_stacks": 1,
+      "desc": "回合回魔 +4、主動技能耗魔 -2，並立即回復 50% MP",
+      "effects": { "mp_regen_per_turn": 4, "skill_mp_discount": 2, "instant_heal_mp_pct": 0.50 }
+    },
+    {
+      "id": "boon_vital_surge",
+      "name_zh": "生機脈衝",
+      "rarity": "common",
+      "archetype": "sustain",
+      "color_hex": "#66BB6A",
+      "max_stacks": 1,
+      "desc": "回合回血 +8，並立即回復 45% 最大 HP",
+      "effects": { "hp_regen_per_turn": 8, "instant_heal_hp_pct": 0.45 }
+    },
+    {
+      "id": "boon_greed_harvest",
+      "name_zh": "貪婪豐收",
+      "rarity": "epic",
+      "archetype": "greed",
+      "color_hex": "#FFB74D",
+      "max_stacks": 1,
+      "desc": "【高風險】閃避率 -10%，換取材料掉落倍率 +40%、掉裝率 +12%",
+      "effects": { "dodge_chance": -0.10, "boon_drop_mult_bonus": 0.40, "boon_equip_chance_bonus": 0.12 }
+    },
+    {
+      "id": "boon_card_magnet",
+      "name_zh": "靈卡磁場",
+      "rarity": "rare",
+      "archetype": "greed",
+      "color_hex": "#FFA726",
+      "max_stacks": 1,
+      "desc": "秘境洗鍊功能卡掉率 +12%，擊敗金色小黃王額外 +4 星鑽",
+      "effects": { "boon_card_drop_bonus": 0.12, "boon_gold_boss_gems": 4 }
+    },
+    {
+      "id": "boon_slayer_momentum",
+      "name_zh": "連斬之勢",
+      "rarity": "rare",
+      "archetype": "burst",
+      "color_hex": "#FFAB91",
+      "max_stacks": 1,
+      "desc": "攻擊力 +10%；每次擊殺敵人立即回復 10% HP 與 8 MP",
+      "effects": { "on_kill_heal_pct": 0.10, "on_kill_mp": 8, "atk_ratio": 0.10 }
+    },
+    {
+      "id": "boon_floor_ward",
+      "name_zh": "界域庇護",
+      "rarity": "common",
+      "archetype": "fortress",
+      "color_hex": "#90CAF9",
+      "max_stacks": 1,
+      "desc": "減傷 +10%，每進入新秘境層立即獲得 45 點護盾",
+      "effects": { "on_floor_shield": 45, "damage_reduction_ratio": 0.10 }
+    },
+    {
+      "id": "boon_executioner",
+      "name_zh": "處決聖裁",
+      "rarity": "epic",
+      "archetype": "burst",
+      "color_hex": "#E57373",
+      "max_stacks": 1,
+      "desc": "所有攻擊必中（無視閃避），且對生命 ≤50% 的敵人增傷 +30%",
+      "effects": { "execute_damage_bonus": 0.30, "cannot_be_dodged": 1 }
+    }
+  ]
+}
