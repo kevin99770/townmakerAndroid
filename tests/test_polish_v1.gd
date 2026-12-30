@@ -1956,6 +1956,315 @@ func _run_all() -> void:
 	game_state.from_save_dict(legacy18)
 	_assert_true(game_state.player.has("tutorial_progress"), "舊存檔遷移應自動補齊 tutorial_progress")
 
+	# 32. v1.19.0：裝備即時比對、背包智慧排序、批次分解精準預覽、主塔 20F 通關榮耀總覽與秘境奇遇裝備回傳
+	var lg19 := LootGenerator.new(data_db.affixes_data)
+	var rng19 := RandomNumberGenerator.new()
+	rng19.seed = 11900
+	game_state.reset_new_game()
+	game_state.player["level"] = 10
+
+	# (1) compare_equipment_against_equipped：武器升級／降級、等級不足鎖定、飾品自動比對空槽／較弱槽
+	var worn_sword19: Dictionary = lg19.generate_equipment("starter_sword", 0.0, rng19, "common", 1)
+	var strong_gs19: Dictionary = lg19.generate_equipment("flame_greatsword", 0.5, rng19, "rare", 8)
+	var over_lvl_gs19: Dictionary = lg19.generate_equipment("flame_greatsword", 0.5, rng19, "rare", 15)
+	var weak_ring19: Dictionary = lg19.generate_equipment("copper_ring", 0.0, rng19, "common", 1)
+	var strong_ring19: Dictionary = lg19.generate_equipment("ruby_signet", 0.4, rng19, "rare", 6)
+	var eq_map19 := {"weapon": strong_gs19, "armor": null, "accessory_1": null, "accessory_2": null}
+	var cmp_down: Dictionary = LootGenerator.compare_equipment_against_equipped(worn_sword19, eq_map19, data_db.items_by_id, 10)
+	_assert_true(bool(cmp_down.get("valid", false)) and not bool(cmp_down.get("is_upgrade", true)) and float(cmp_down.get("score_delta", 0.0)) < 0.0, "低裝評武器比對高裝評武器時應判定為降級 (score_delta < 0)")
+	var eq_map19b := {"weapon": worn_sword19, "armor": null, "accessory_1": null, "accessory_2": null}
+	var cmp_up: Dictionary = LootGenerator.compare_equipment_against_equipped(strong_gs19, eq_map19b, data_db.items_by_id, 10)
+	_assert_true(bool(cmp_up.get("is_upgrade", false)) and float(cmp_up.get("score_delta", 0.0)) > 0.0 and bool(cmp_up.get("can_equip_now", false)), "高裝評可穿戴武器比對初始短劍時應判定為升級且可穿戴")
+	var cmp_lock: Dictionary = LootGenerator.compare_equipment_against_equipped(over_lvl_gs19, eq_map19b, data_db.items_by_id, 10)
+	_assert_true(not bool(cmp_lock.get("can_equip_now", true)) and int(cmp_lock.get("req_level", 1)) == 15, "需求等級高於角色等級時 can_equip_now 應為 false")
+	var cmp_acc_empty: Dictionary = LootGenerator.compare_equipment_against_equipped(weak_ring19, eq_map19b, data_db.items_by_id, 10)
+	_assert_true(str(cmp_acc_empty.get("target_slot", "")) == "accessory_1" and bool(cmp_acc_empty.get("is_upgrade", false)), "飾品1為空時應自動比對空槽 accessory_1 並標記升級")
+	var eq_map19c := {"weapon": worn_sword19, "armor": null, "accessory_1": strong_ring19, "accessory_2": weak_ring19}
+	var cmp_acc_weak: Dictionary = LootGenerator.compare_equipment_against_equipped(strong_ring19, eq_map19c, data_db.items_by_id, 10)
+	_assert_eq(str(cmp_acc_weak.get("target_slot", "")), "accessory_2", "雙飾品皆已穿戴時應自動比對裝評較弱的 accessory_2")
+
+	# (2) sort_equipment_indices：5 種排序模式皆回傳正確排列且絕不更動原陣列
+	var sort_inv19: Array = [
+		lg19.generate_equipment("starter_sword", 0.0, rng19, "common", 2),
+		lg19.generate_equipment("flame_greatsword", 0.6, rng19, "unique", 10),
+		lg19.generate_equipment("copper_ring", 0.2, rng19, "magic", 14),
+		lg19.generate_equipment("ward_mail", 0.4, rng19, "rare", 6),
+		lg19.generate_equipment("sylvan_robe", 0.5, rng19, "set", 8)
+	]
+	var orig_first_uid: String = str((sort_inv19[0] as Dictionary).get("uid", ""))
+	var idx_def: Array[int] = LootGenerator.sort_equipment_indices(sort_inv19, data_db.items_by_id, "default")
+	_assert_eq(idx_def, [0, 1, 2, 3, 4] as Array[int], "default 排序應維持原始順序 0..4")
+	for smode: String in ["power_desc", "quality_desc", "ilvl_desc", "rarity_desc"]:
+		var s_idxs: Array[int] = LootGenerator.sort_equipment_indices(sort_inv19, data_db.items_by_id, smode)
+		_assert_eq(s_idxs.size(), 5, "排序模式 %s 應保留全部 5 個索引" % smode)
+		var uniq_check := {}
+		for xi: int in s_idxs:
+			uniq_check[xi] = true
+		_assert_eq(uniq_check.size(), 5, "排序模式 %s 索引不可重複" % smode)
+		for k in range(s_idxs.size() - 1):
+			var ea: Dictionary = sort_inv19[s_idxs[k]]
+			var eb: Dictionary = sort_inv19[s_idxs[k + 1]]
+			if smode == "power_desc":
+				_assert_true(LootGenerator.compute_equipment_power_score(ea, data_db.get_item(str(ea["item_id"]))) >= LootGenerator.compute_equipment_power_score(eb, data_db.get_item(str(eb["item_id"]))), "power_desc 應嚴格遞減")
+			elif smode == "ilvl_desc":
+				_assert_true(int(ea["item_level"]) >= int(eb["item_level"]), "ilvl_desc 應嚴格遞減")
+			elif smode == "quality_desc":
+				_assert_true(float(LootGenerator.evaluate_equipment_roll_quality(ea)["score_pct"]) >= float(LootGenerator.evaluate_equipment_roll_quality(eb)["score_pct"]), "quality_desc 應嚴格遞減")
+			elif smode == "rarity_desc":
+				var rmap := {"unique": 5, "set": 4, "rare": 3, "magic": 2, "common": 1}
+				_assert_true(int(rmap[str(ea["rarity"])]) >= int(rmap[str(eb["rarity"])]), "rarity_desc 應嚴格遞減")
+	_assert_eq(str((sort_inv19[0] as Dictionary).get("uid", "")), orig_first_uid, "sort_equipment_indices 不可異動原背包陣列順序")
+
+	# (3) preview_salvage_batch 與實際 salvage_inventory_by_max_rarity 完全吻合且保護收藏／高階裝
+	var fav_common19: Dictionary = lg19.generate_equipment("starter_sword", 0.0, rng19, "common", 1)
+	fav_common19["is_favorite"] = true
+	game_state.player["inventory_equipment"] = [
+		lg19.generate_equipment("starter_sword", 0.0, rng19, "common", 3),
+		fav_common19,
+		lg19.generate_equipment("copper_ring", 0.1, rng19, "magic", 5),
+		lg19.generate_equipment("flame_greatsword", 0.4, rng19, "rare", 6),
+		lg19.generate_equipment("sylvan_robe", 0.5, rng19, "set", 6),
+		lg19.generate_equipment("element_blade", 0.6, rng19, "unique", 6)
+	]
+	var prev_m19: Dictionary = game_state.preview_salvage_batch("magic")
+	_assert_eq(int(prev_m19.get("count", 0)), 2, "preview_salvage_batch(magic) 應只納入 2 件未上鎖藍白裝")
+	_assert_eq(int(prev_m19.get("skipped_favorites", 0)), 1, "應統計略過 1 件收藏鎖定裝")
+	_assert_eq(int(prev_m19.get("skipped_protected", 0)), 3, "應統計保護 3 件黃／綠／橘高階裝")
+	var gold_pre19: int = int(game_state.player["materials"]["gold"])
+	var stone_pre19: int = int(game_state.player["materials"]["stone_chunk"])
+	var actual_sv19: Dictionary = game_state.salvage_inventory_by_max_rarity("magic", rng19)
+	_assert_eq(int(actual_sv19.get("count", 0)), int(prev_m19.get("count", 0)), "預覽分解件數應與實際分解完全一致")
+	_assert_eq(int(game_state.player["materials"]["gold"]) - gold_pre19, int(prev_m19.get("gold", 0)), "預覽金幣收益應與實際入帳完全一致")
+	_assert_eq(int(game_state.player["materials"]["stone_chunk"]) - stone_pre19, int(prev_m19.get("stone_chunk", 0)), "預覽石材收益應與實際入帳完全一致")
+
+	# (4) 主塔 20F 首通／重複通關旗標、惡夢裝備掉落回傳與 build_tower_clear_summary
+	game_state.reset_new_game()
+	var monarch20_u: Dictionary = game_state.build_tower_enemy_unit({"id": "t20_boss", "enemy_id": "boss_cavern_monarch"}, 20)
+	var clr_res1: Dictionary = game_state.settle_tower_enemy_victory(monarch20_u, 20, "t20_boss_1", rng19, false)
+	_assert_true(bool(clr_res1.get("cleared_tower_20f", false)) and bool(clr_res1.get("first_tower_20f_clear", false)), "首通 20F 穹岩古王應回傳 cleared_tower_20f=true 且 first_tower_20f_clear=true")
+	var clr_res2: Dictionary = game_state.settle_tower_enemy_victory(monarch20_u, 20, "t20_boss_2", rng19, false)
+	_assert_true(bool(clr_res2.get("cleared_tower_20f", false)) and not bool(clr_res2.get("first_tower_20f_clear", true)), "重複通關普通 20F 時 first_tower_20f_clear 應為 false")
+	var clr_sum19: Dictionary = game_state.build_tower_clear_summary(false, true)
+	_assert_true(bool(clr_sum19.get("realm_unlocked", false)) and int(clr_sum19.get("relic_count", 0)) >= 1 and clr_sum19.has("active_keystones") and clr_sum19.has("bestiary_discovered"), "build_tower_clear_summary 應包含完整通關榮耀與終局解鎖資訊")
+	game_state.set_tower_difficulty("nightmare")
+	var nm_boss20_u: Dictionary = game_state.build_tower_enemy_unit({"id": "nm20_boss", "enemy_id": "boss_cavern_monarch"}, 20)
+	var nm_clr_res: Dictionary = game_state.settle_tower_enemy_victory(nm_boss20_u, 20, "nm20_boss_1", rng19, false)
+	_assert_true(not (nm_clr_res.get("dropped_equipment", {}) as Dictionary).is_empty(), "惡夢 20F 頭目必掉裝備並回傳非空 dropped_equipment")
+
+	# (5) 秘境奇遇事件裝備回傳 dropped_equipment
+	game_state.start_realm_run(11901, [], 1)
+	var ev_entry19 := {"event_id": "cursed_altar", "resolved": false, "cell": [2, 2]}
+	var ev_hero19: Dictionary = game_state.build_player_combat_unit()
+	var ev_res19: Dictionary = game_state.resolve_realm_event_choice(ev_entry19, "blood_gear", ev_hero19, rng19)
+	_assert_true(bool(ev_res19.get("ok", false)) and not (ev_res19.get("dropped_equipment", {}) as Dictionary).is_empty(), "秘境奇遇獲得裝備時應於回傳字典帶出 dropped_equipment")
+
+	# 33. v1.20.0：跨屬性元素反應、元素護盾破盾、蓄力預告／斷招／完美格擋、秘境局內聖印與家園懸賞板
+	var rng20 := RandomNumberGenerator.new()
+	rng20.seed = 20261230
+	var eng20 := CombatEngine.new(data_db.elements_raw, data_db.statuses_by_id, data_db.combat_balance, data_db.skills_by_id, data_db.items_by_id, rng20)
+
+	# (1) 4 大跨屬性元素反應 + preview_elemental_reaction + 反應回魔／減CD
+	var hero20 := {"name_zh": "勇者", "hp": 180, "max_hp": 220, "mp": 40, "max_mp": 100, "atk": 40, "def": 16, "speed": 14, "element": "physical", "attack_element": "physical", "dodge_chance": 0.0, "disable_crit": true, "statuses": {}, "cooldowns": {"solar_burst": 3}, "reaction_damage_bonus": 0.45, "reaction_refund_mp": 8, "reaction_cd_reduce": 1}
+	var tgt_wf := {"name_zh": "毒靶", "hp": 500, "max_hp": 500, "atk": 10, "def": 8, "speed": 8, "element": "wood", "dodge_chance": 0.0, "statuses": {"poison": {"stacks": 2, "duration": 3, "source_atk": 10}}}
+	var prev_wf: Dictionary = eng20.preview_elemental_reaction("fire", tgt_wf, "burn")
+	_assert_eq(str(prev_wf.get("id", "")), "wildfire", "火攻帶毒目標應預覽爆燃（wildfire）")
+	var act_wf: Dictionary = eng20.execute_action(hero20, tgt_wf, {"type": "skill", "skill_id": "ember_slash"}, "tower")
+	_assert_true(act_wf.has("elemental_reaction"), "ember_slash 攻擊中毒目標應觸發爆燃反應")
+	var rxn_wf: Dictionary = act_wf.get("elemental_reaction", {})
+	_assert_eq(str(rxn_wf.get("id", "")), "wildfire", "觸發的反應 id 應為 wildfire")
+	_assert_true(int(rxn_wf.get("bonus_damage", 0)) >= 20, "爆燃應造成額外真實爆傷且受 reaction_damage_bonus 強化")
+	_assert_true(int(rxn_wf.get("refund_mp", 0)) == 8 and bool(rxn_wf.get("cd_reduced", false)), "奧術迴響聖印應使反應回魔 8 並縮減冷卻")
+	_assert_eq(int(hero20["cooldowns"].get("solar_burst", 9)), 1, "reaction_cd_reduce(-1) 與回合末冷卻遞減(-1) 應使 solar_burst CD 由 3 降至 1")
+	_assert_true((tgt_wf["statuses"] as Dictionary).has("burn") and not (tgt_wf["statuses"] as Dictionary).has("poison"), "爆燃應消耗毒層並殘留燃燒")
+
+	var hero20_vap := hero20.duplicate(true)
+	hero20_vap["mp"] = 80
+	var tgt_vap := {"name_zh": "燃靶", "hp": 500, "max_hp": 500, "atk": 10, "def": 8, "speed": 8, "element": "fire", "dodge_chance": 0.0, "statuses": {"burn": {"stacks": 2, "duration": 2, "source_atk": 10}}}
+	var act_vap: Dictionary = eng20.execute_action(hero20_vap, tgt_vap, {"type": "skill", "skill_id": "frost_wave"}, "tower")
+	_assert_eq(str((act_vap.get("elemental_reaction", {}) as Dictionary).get("id", "")), "vaporize", "水技打燃燒目標應觸發蒸發（vaporize）")
+	_assert_true((tgt_vap["statuses"] as Dictionary).has("armor_break"), "蒸發反應應附加破甲（armor_break）")
+
+	# 蔓生：保留 freeze + disable_hp_regen 時轉為護盾
+	var hero20_bl := hero20.duplicate(true)
+	hero20_bl["mp"] = 80
+	hero20_bl["hp"] = 100
+	hero20_bl["shield"] = 0
+	hero20_bl["disable_hp_regen"] = true
+	var tgt_bl := {"name_zh": "凍靶", "hp": 500, "max_hp": 500, "atk": 10, "def": 8, "speed": 8, "element": "water", "dodge_chance": 0.0, "statuses": {"freeze": {"stacks": 1, "duration": 1, "source_atk": 10}}}
+	var act_bl: Dictionary = eng20.execute_action(hero20_bl, tgt_bl, {"type": "skill", "skill_id": "thorn_dart"}, "tower")
+	var rxn_bl: Dictionary = act_bl.get("elemental_reaction", {})
+	_assert_eq(str(rxn_bl.get("id", "")), "bloom", "木技打冰凍目標應觸發蔓生（bloom）")
+	_assert_true((tgt_bl["statuses"] as Dictionary).has("freeze"), "蔓生必須保留冰凍狀態不消耗")
+	_assert_true(int(rxn_bl.get("healed_hp", 0)) == 0 and int(rxn_bl.get("shield_added", 0)) > 0, "禁回血時蔓生治療應轉為護盾")
+	_assert_true((tgt_bl["statuses"] as Dictionary).has("weaken"), "蔓生應附加虛弱（weaken）")
+
+	# 結晶：土技打冰凍目標獲得結晶護盾且保留 freeze，並額外削盾 +2
+	var hero20_cr := hero20.duplicate(true)
+	hero20_cr["mp"] = 80
+	hero20_cr["shield"] = 0
+	var tgt_cr := {"name_zh": "盾靶", "hp": 500, "max_hp": 500, "atk": 10, "def": 8, "speed": 8, "element": "water", "barrier_element": "water", "barrier_max": 4, "barrier_points": 4, "dodge_chance": 0.0, "statuses": {"freeze": {"stacks": 1, "duration": 1, "source_atk": 10}}}
+	var act_cr: Dictionary = eng20.execute_action(hero20_cr, tgt_cr, {"type": "skill", "skill_id": "quake_slam"}, "tower")
+	var rxn_cr: Dictionary = act_cr.get("elemental_reaction", {})
+	_assert_eq(str(rxn_cr.get("id", "")), "crystallize", "土技打冰凍目標應觸發結晶（crystallize）")
+	_assert_true(int(rxn_cr.get("shield_added", 0)) >= 16 and (tgt_cr["statuses"] as Dictionary).has("freeze"), "結晶應賦予護盾並保留冰凍")
+	_assert_true(int((act_cr.get("barrier_break", {}) as Dictionary).get("shred", 0)) >= 3, "結晶觸發應對元素護盾造成額外削韌")
+
+	# (2) 敵方元素護盾：0.55x 減傷、弱點削 2 / 同屬 0 / 中性 1、破盾暈眩 1T＋易傷 35% 2T
+	var h_bar := {"hp": 250, "max_hp": 250, "mp": 100, "max_mp": 100, "atk": 45, "def": 14, "speed": 12, "element": "physical", "attack_element": "physical", "dodge_chance": 0.0, "disable_crit": true, "statuses": {}, "cooldowns": {}}
+	var e_bar_on := {"hp": 300, "max_hp": 300, "atk": 18, "def": 8, "speed": 10, "element": "wood", "barrier_element": "wood", "barrier_max": 3, "barrier_points": 3, "broken_vuln_turns": 0, "dodge_chance": 0.0, "statuses": {}}
+	var e_bar_off := e_bar_on.duplicate(true)
+	e_bar_off["barrier_points"] = 0
+	var dmg_on: int = int(eng20.calculate_damage(h_bar, e_bar_on, "physical", 1.0, false, false)["final_damage"])
+	var dmg_off: int = int(eng20.calculate_damage(h_bar, e_bar_off, "physical", 1.0, false, false)["final_damage"])
+	_assert_true(dmg_on < dmg_off, "敵方元素護盾存在時應大幅減傷（0.55x）")
+	# 同屬木攻打木盾 -> 0 削盾
+	var same_res: Dictionary = eng20.execute_action(h_bar, e_bar_on, {"type": "skill", "skill_id": "thorn_dart"}, "tower")
+	_assert_eq(int((same_res.get("barrier_break", {}) as Dictionary).get("shred", -1)), 0, "同屬性攻擊應無法削弱元素護盾")
+	# 物理中性攻打木盾 -> 1 削盾 (3 -> 2)
+	var mid_res: Dictionary = eng20.execute_action(h_bar, e_bar_on, {"type": "attack"}, "tower")
+	_assert_eq(int((mid_res.get("barrier_break", {}) as Dictionary).get("shred", 0)), 1, "中性屬性攻擊應削弱 1 格護盾")
+	_assert_eq(int(e_bar_on["barrier_points"]), 2, "木盾應從 3 格降至 2 格")
+	# 弱點火攻打木盾 -> 2 削盾 (2 -> 0 破盾暈眩+易傷)
+	var brk_res: Dictionary = eng20.execute_action(h_bar, e_bar_on, {"type": "skill", "skill_id": "ember_slash"}, "tower")
+	var bb20: Dictionary = brk_res.get("barrier_break", {})
+	_assert_true(bool(bb20.get("broken", false)) and int(bb20.get("bonus_damage", 0)) >= 15, "火技破木盾應觸發破盾崩解與額外 HP 傷")
+	_assert_eq(int(e_bar_on.get("stunned_turns", 0)), 1, "破盾應施加 1 回合暈眩")
+	_assert_eq(int(e_bar_on.get("broken_vuln_turns", 0)), 2, "破盾應施加 2 回合易傷")
+	var dmg_vuln: int = int(eng20.calculate_damage(h_bar, e_bar_on, "physical", 1.0, false, false)["final_damage"])
+	_assert_true(dmg_vuln > dmg_off, "易傷狀態應提升傷害（1.35x）")
+	var stun_act: Dictionary = eng20.execute_action(e_bar_on, h_bar, {"type": "attack"}, "tower")
+	_assert_true(bool(stun_act.get("skipped_by_stun", false)), "破盾暈眩回合敵方應跳過行動")
+	_assert_eq(int(e_bar_on.get("broken_vuln_turns", 0)), 1, "敵方暈眩跳過後易傷應遞減 1 回合")
+
+	# (3) 蓄力預告／釋放、斷招反噬、完美格擋反擊 (+10MP)
+	var boss_chg := {"name_zh": "蓄力王", "hp": 400, "max_hp": 400, "atk": 32, "def": 10, "speed": 10, "element": "fire", "barrier_element": "fire", "barrier_max": 2, "barrier_points": 2, "charge_skill": {"every_turns": 2, "name_zh": "熔岩爆裂", "damage_mult": 1.8, "element": "fire"}, "charge_counter": 1, "charge_state": "", "statuses": {}, "dodge_chance": 0.0}
+	var dec_prep: Dictionary = eng20.decide_enemy_action(boss_chg, "tower")
+	_assert_eq(str(dec_prep.get("type", "")), "charge_prepare", "蓄力計數達門檻時應預告 charge_prepare")
+	var prev_prep: Dictionary = eng20.preview_enemy_intent(boss_chg, h_bar)
+	_assert_eq(str(prev_prep.get("intent_type", "")), "charge_prepare", "意圖預覽應回傳 charge_prepare")
+	eng20.execute_action(boss_chg, h_bar, dec_prep, "tower")
+	_assert_eq(str(boss_chg.get("charge_state", "")), "charging", "執行 charge_prepare 後應進入 charging")
+	var dec_rel: Dictionary = eng20.decide_enemy_action(boss_chg, "tower")
+	_assert_eq(str(dec_rel.get("type", "")), "charge_release", "charging 狀態下回合應回傳 charge_release")
+	# 完美格擋反擊
+	var h_pg := h_bar.duplicate(true)
+	h_pg["hp"] = 300
+	h_pg["mp"] = 20
+	h_pg["is_guarding"] = true
+	var pg_res: Dictionary = eng20.execute_action(boss_chg, h_pg, {"type": "charge_release"}, "tower")
+	_assert_true(pg_res.has("perfect_guard_counter"), "防禦架勢接下蓄力大招應觸發 perfect_guard_counter")
+	_assert_eq(int((pg_res.get("perfect_guard_counter", {}) as Dictionary).get("mp_recovered", 0)), 10, "完美格擋反擊應回復 +10 MP")
+	# 破盾斷招
+	boss_chg["charge_state"] = "charging"
+	boss_chg["barrier_points"] = 2
+	var int_res: Dictionary = eng20.execute_action(h_bar, boss_chg, {"type": "skill", "skill_id": "frost_wave"}, "tower")
+	_assert_true(bool((int_res.get("charge_interrupted", {}) as Dictionary).get("interrupted", false)), "蓄力中遭到破盾應觸發斷招反噬")
+	_assert_eq(str(boss_chg.get("charge_state", "")), "", "斷招後應解除 charging 狀態")
+
+	# (4) 20F 穹岩古王二階轉火＋補盾 4 格
+	game_state.reset_new_game()
+	var m20_p2: Dictionary = game_state.build_tower_enemy_unit({"id": "m20_p2", "enemy_id": "boss_cavern_monarch"}, 20)
+	_assert_eq(int(m20_p2.get("barrier_max", 0)), 5, "20F 穹岩古王初始應有 5 格土屬性元素護盾")
+	_assert_true(typeof(m20_p2.get("charge_skill", null)) == TYPE_DICTIONARY, "20F 穹岩古王應有蓄力大招")
+	m20_p2["barrier_points"] = 0
+	m20_p2["hp"] = int(floor(float(m20_p2["max_hp"]) * 0.40))
+	var p2_out: Dictionary = eng20.check_and_trigger_boss_phase2(m20_p2, h_bar)
+	_assert_true(bool(p2_out.get("triggered", false)), "穹岩古王 HP<=50% 應觸發二階狂暴")
+	_assert_eq(str(m20_p2.get("barrier_element", "")), "fire", "二階狂暴應切換護盾屬性為火")
+	_assert_eq(int(m20_p2.get("barrier_points", 0)), 4, "二階狂暴應補充 4 格元素護盾")
+
+	# (5) 秘境菁英（2 格盾＋蓄力）與小黃王（4 格盾＋蓄力）初始化
+	var rg20 := RealmGenerator.new(data_db.realm_rules, data_db.enemies_by_id, data_db.combat_balance)
+	var fl20: Dictionary = rg20.generate_floor(202612, 3, {"fire": 3, "wood": 2}, {}, data_db.get_all_realm_events(), data_db.realm_events_raw.get("spawn_rules", {}))
+	var found_elite20 := false
+	var found_gold20 := false
+	for ev20_v: Variant in fl20.get("enemies", []):
+		var ev20: Dictionary = ev20_v
+		var r20: String = str(ev20.get("rarity_tier", "normal"))
+		if r20 == "elite":
+			found_elite20 = true
+			_assert_eq(int(ev20.get("barrier_max", 0)), 2, "秘境藍菁英應初始化 2 格元素護盾")
+			_assert_true(typeof(ev20.get("charge_skill", null)) == TYPE_DICTIONARY, "秘境藍菁英應初始化蓄力技能")
+		elif r20 == "gold_boss":
+			found_gold20 = true
+			_assert_eq(int(ev20.get("barrier_max", 0)), 4, "秘境小黃王應初始化 4 格元素護盾")
+			_assert_true(typeof(ev20.get("charge_skill", null)) == TYPE_DICTIONARY, "秘境小黃王應初始化蓄力技能")
+	_assert_true(found_elite20 and found_gold20, "秘境第 3 層應同時生成藍菁英與金色小黃王")
+
+	# (6) RealmBoonSystem：18 聖印、三選一不重複、重抽耗盡、略過回血、即時效果、結算清空、舊存檔遷移
+	_assert_eq(RealmBoonSystem.get_all_boons(data_db.realm_boons_raw).size(), 18, "realm_boons.json 應包含 18 種局內聖印")
+	var w_f1: Dictionary = RealmBoonSystem.get_rarity_weights(data_db.realm_boons_raw, 1)
+	var w_f10: Dictionary = RealmBoonSystem.get_rarity_weights(data_db.realm_boons_raw, 10)
+	_assert_true(int(w_f10["epic"]) > int(w_f1["epic"]), "秘境高層史詩聖印權重應高於第 1 層")
+	game_state.reset_new_game()
+	game_state.start_realm_run(99887, [], 5)
+	var bc1: Array[Dictionary] = game_state.roll_realm_boon_choices(rng20)
+	_assert_eq(bc1.size(), 3, "每次應提供 3 張聖印選擇")
+	var b_uniq := {}
+	for bc_d: Dictionary in bc1:
+		b_uniq[str(bc_d.get("id", ""))] = true
+	_assert_eq(b_uniq.size(), 3, "3 張候選聖印不可重複")
+	var rr1: Dictionary = game_state.reroll_realm_boon_choices(rng20)
+	_assert_true(bool(rr1.get("ok", false)) and int(rr1.get("rerolls_left", -1)) == 0, "每局首次重抽聖印應成功且剩餘 0 次")
+	var rr2: Dictionary = game_state.reroll_realm_boon_choices(rng20)
+	_assert_true(not bool(rr2.get("ok", true)), "重抽次數耗盡後應拒絕再次重抽")
+	var pick_id: String = str(((rr1.get("choices", []) as Array)[0] as Dictionary).get("id", ""))
+	var hero_boon_t: Dictionary = game_state.build_player_combat_unit()
+	var pick_res: Dictionary = game_state.pick_realm_boon(pick_id, hero_boon_t)
+	_assert_true(bool(pick_res.get("ok", false)), "選擇候選內的聖印應成功")
+	_assert_eq((game_state.realm.get("active_boons", []) as Array).size(), 1, "active_boons 應增加為 1")
+	game_state.roll_realm_boon_choices(rng20)
+	hero_boon_t["hp"] = 30
+	hero_boon_t["max_hp"] = 200
+	var skip_res: Dictionary = game_state.skip_realm_boon_for_heal(hero_boon_t)
+	_assert_true(bool(skip_res.get("ok", false)) and int(skip_res.get("healed_hp", 0)) == 40, "略過聖印應回復 20% 最大生命（40 HP）")
+	var exit_b: Dictionary = game_state.settle_realm_exit("clear")
+	_assert_eq(int((exit_b.get("run_stats", {}) as Dictionary).get("boons_picked", 0)), 1, "離場戰報 run_stats 應記錄 boons_picked=1")
+	_assert_true((game_state.realm.get("active_boons", []) as Array).is_empty(), "離場結算後 active_boons 必須清空")
+	var mig_b_save: Dictionary = game_state.to_save_dict()
+	(mig_b_save["realm"] as Dictionary).erase("active_boons")
+	(mig_b_save["player"] as Dictionary).erase("bounties")
+	game_state.from_save_dict(mig_b_save)
+	_assert_true(game_state.realm.has("active_boons") and game_state.player.has("bounties"), "舊存檔載入應自動補齊 active_boons 與 bounties")
+
+	# (7) BountySystem：16 張契約、未解鎖秘境排除、進度推進、領獎連單大獎與刷新
+	_assert_eq(BountySystem.get_all_bounties(data_db.bounties_raw).size(), 16, "bounties.json 應包含 16 張契約")
+	var locked_board: Array[Dictionary] = BountySystem.roll_board(data_db.bounties_raw, false, [], rng20, 3)
+	_assert_eq(locked_board.size(), 3, "未解鎖秘境懸賞板仍應掛出 3 張契約")
+	for lb: Dictionary in locked_board:
+		var lb_def: Dictionary = data_db.get_bounty(str(lb.get("id", "")))
+		_assert_true(not bool(lb_def.get("requires_realm", false)), "未解鎖秘境前不得派發 requires_realm=true 的懸賞")
+
+	game_state.reset_new_game()
+	game_state.player["materials"]["gold"] = 200
+	game_state.player["bounties"] = {
+		"active": [
+			{"id": "bty_react_2", "progress": 0, "target": 2, "claimed": false},
+			{"id": "bty_forge_2", "progress": 0, "target": 2, "claimed": false},
+			{"id": "bty_kill_6", "progress": 0, "target": 6, "claimed": false}
+		],
+		"completed_total": 0,
+		"streak_progress": 0
+	}
+	game_state.record_stat("reactions_triggered", 2)
+	game_state.record_stat("forge_actions", 2)
+	game_state.record_bounty_event("enemy_kill", 6)
+	_assert_eq(game_state.get_claimable_bounty_count(), 3, "3 張懸賞達標後可領取數應為 3")
+	var gems_pre_b: int = game_state.get_gems()
+	var cb1: Dictionary = game_state.claim_bounty(0, rng20)
+	var cb2: Dictionary = game_state.claim_bounty(1, rng20)
+	var cb3: Dictionary = game_state.claim_bounty(2, rng20)
+	_assert_true(bool(cb1.get("ok", false)) and bool(cb2.get("ok", false)) and bool(cb3.get("ok", false)), "連續領取 3 張懸賞皆應成功")
+	_assert_true(bool(cb3.get("streak_triggered", false)) and int(cb3.get("streak_gems", 0)) == 15, "第 3 張應觸發連單大獎贈 15 星鑽")
+	_assert_true(not str(cb3.get("streak_card_id", "")).is_empty(), "連單大獎應贈送 1 張功能卡")
+	_assert_true(bool(cb3.get("board_rotated", false)), "領滿 3 張應自動輪替新 3 張契約")
+	_assert_true(game_state.get_gems() >= gems_pre_b + 15, "星鑽餘額應確實入帳連單大獎")
+	# 35G 刷新懸賞板
+	var gold_pre_rf: int = int(game_state.player["materials"]["gold"])
+	var rf_res: Dictionary = game_state.refresh_bounty_board(true, rng20)
+	_assert_true(bool(rf_res.get("ok", false)) and int(rf_res.get("gold_spent", 0)) == 35, "付費刷新懸賞應消耗 35 金幣")
+	_assert_eq(int(game_state.player["materials"]["gold"]), gold_pre_rf - 35, "金幣餘額應正確扣除 35G")
+
 	if failures.is_empty():
 		print("POLISH_V1_TESTS_PASS: %d checks passed." % checks_passed)
 		quit(0)

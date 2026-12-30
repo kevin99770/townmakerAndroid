@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "description": "家園冒險懸賞板（16 張輪替契約：每次掛出 3 張，完成滿 3 張觸發連單大獎星鑽＋功能卡）",
+  "board_size": 3,
+  "reroll_gold_cost": 35,
+  "streak_bonus_every": 3,
+  "streak_bonus_gems": 15,
+  "streak_bonus_card_pool": ["card_lock_reroll", "card_divine_roll", "card_exalt_tier"],
+  "bounties": [
+    {
+      "id": "bty_react_2",
+      "title_zh": "初試元素連鎖",
+      "desc_zh": "在主塔或秘境觸發 2 次元素反應（爆燃／蒸發／蔓生／結晶）",
+      "grade": "bronze",
+      "requires_realm": false,
+      "event_type": "reaction_triggered",
+      "target": 2,
+      "action_hint": "go_tower",
+      "rewards": { "materials": { "gold": 55, "wood_log": 6 }, "consumables": { "mp_potion_small": 2 }, "gems": 4 }
+    },
+    {
+      "id": "bty_react_5",
+      "title_zh": "元素爆破專家",
+      "desc_zh": "在主塔或秘境累計觸發 5 次元素反應連鎖",
+      "grade": "silver",
+      "requires_realm": false,
+      "event_type": "reaction_triggered",
+      "target": 5,
+      "action_hint": "go_tower",
+      "rewards": { "materials": { "gold": 95, "fire_shard": 2, "water_shard": 2 }, "cards": { "card_lock_reroll": 1 }, "gems": 8 }
+    },
+    {
+      "id": "bty_kill_6",
+      "title_zh": "掃蕩魔塔威脅",
+      "desc_zh": "擊敗任意 6 隻主塔或秘境敵人",
+      "grade": "bronze",
+      "requires_realm": false,
+      "event_type": "enemy_kill",
+      "target": 6,
+      "action_hint": "go_tower",
+      "rewards": { "materials": { "gold": 60, "stone_chunk": 8 }, "consumables": { "hp_potion_small": 2 }, "gems": 3 }
+    },
+    {
+      "id": "bty_barrier_2",
+      "title_zh": "破盾先鋒",
+      "desc_zh": "擊碎 2 次頭目或菁英怪的「元素護盾」",
+      "grade": "silver",
+      "requires_realm": false,
+      "event_type": "barrier_broken",
+      "target": 2,
+      "action_hint": "go_tower",
+      "rewards": { "materials": { "gold": 90, "earth_shard": 2, "wood_shard": 2 }, "cards": { "card_divine_roll": 1 }, "gems": 8 }
+    },
+    {
+      "id": "bty_charge_2",
+      "title_zh": "臨危斷招／格擋",
+      "desc_zh": "成功斷招或完美格擋反制敵方蓄力大招 2 次",
+      "grade": "silver",
+      "requires_realm": false,
+      "event_type": "charge_countered",
+      "target": 2,
+      "action_hint": "go_tower",
+      "rewards": { "materials": { "gold": 95, "stone_chunk": 10 }, "cards": { "card_lock_reroll": 1 }, "gems": 8 }
+    },
+    {
+      "id": "bty_forge_2",
+      "title_zh": "工坊淬鍊依頼",
+      "desc_zh": "在鐵匠鋪完成 2 次鍛造、洗鍊或淬鍊升等",
+      "grade": "bronze",
+      "requires_realm": false,
+      "event_type": "forge_action",
+      "target": 2,
+      "action_hint": "open_forge",
+      "rewards": { "materials": { "gold": 50, "wood_log": 5, "stone_chunk": 5 }, "gems": 4 }
+    },
+    {
+      "id": "bty_tower_boss_1",
+      "title_zh": "討伐塔層頭目",
+      "desc_zh": "擊敗任意 1 位固定主塔階段頭目（5F／10F／15F／20F）",
+      "grade": "gold",
+      "requires_realm": false,
+      "event_type": "tower_boss_kill",
+      "target": 1,
+      "action_hint": "go_tower",
+      "rewards": { "materials": { "gold": 120 }, "cards": { "card_exalt_tier": 1 }, "gems": 12 }
+    },
+    {
+      "id": "bty_guard_3",
+      "title_zh": "沉著架勢演練",
+      "desc_zh": "在戰鬥中使用「防禦」或觸發「結晶」護盾共 3 次",
+      "grade": "bronze",
+      "requires_realm": false,
+      "event_type": "tactical_guard",
+      "target": 3,
+      "action_hint": "go_tower",
+      "rewards": { "materials": { "gold": 50, "earth_shard": 2 }, "consumables": { "hp_potion_large": 1 }, "gems": 4 }
+    },
+    {
+      "id": "bty_boon_3",
+      "title_zh": "聖印共鳴收集",
+      "desc_zh": "在隨機秘境深潛時選擇 3 張局內聖印",
+      "grade": "silver",
+      "requires_realm": true,
+      "event_type": "boon_picked",
+      "target": 3,
+      "action_hint": "go_realm",
+      "rewards": { "materials": { "gold": 110, "water_shard": 3 }, "cards": { "card_divine_roll": 1 }, "gems": 10 }
+    },
+    {
+      "id": "bty_gold_boss_2",
+      "title_zh": "黃金獵殺契約",
+      "desc_zh": "於隨機秘境擊敗 2 隻金色小黃王",
+      "grade": "gold",
+      "requires_realm": true,
+      "event_type": "realm_gold_boss_kill",
+      "target": 2,
+      "action_hint": "go_realm",
+      "rewards": { "materials": { "gold": 160 }, "cards": { "card_exalt_tier": 1 }, "gems": 14 }
+    },
+    {
+      "id": "bty_dual_kill_3",
+      "title_zh": "雙屬逆向討伐",
+      "desc_zh": "於混搭環境秘境擊敗 3 隻「雙屬性」菁英或小黃王",
+      "grade": "gold",
+      "requires_realm": true,
+      "event_type": "realm_dual_kill",
+      "target": 3,
+      "action_hint": "go_realm",
+      "rewards": { "materials": { "gold": 150, "wood_shard": 2, "fire_shard": 2 }, "cards": { "card_lock_reroll": 1 }, "gems": 12 }
+    },
+    {
+      "id": "bty_realm_clear_3",
+      "title_zh": "深淵遠征紀錄",
+      "desc_zh": "於隨機秘境成功突破並帶出 3 層進度（通關／撤退皆計）",
+      "grade": "silver",
+      "requires_realm": true,
+      "event_type": "realm_floor_cleared",
+      "target": 3,
+      "action_hint": "go_realm",
+      "rewards": { "materials": { "gold": 120, "stone_chunk": 10 }, "consumables": { "hp_potion_large": 1, "mp_potion_large": 1 }, "gems": 10 }
+    },
+    {
+      "id": "bty_realm_event_3",
+      "title_zh": "秘境奇遇探勘",
+      "desc_zh": "在隨機秘境完成 3 個奇遇事件房抉擇",
+      "grade": "silver",
+      "requires_realm": true,
+      "event_type": "realm_event_resolved",
+      "target": 3,
+      "action_hint": "go_realm",
+      "rewards": { "materials": { "gold": 105, "wood_log": 8 }, "cards": { "card_divine_roll": 1 }, "gems": 9 }
+    },
+    {
+      "id": "bty_nm_kill_4",
+      "title_zh": "惡夢試煉鎮壓",
+      "desc_zh": "於惡夢主塔 NG+ 擊敗 4 隻強化怪物",
+      "grade": "gold",
+      "requires_realm": true,
+      "event_type": "nightmare_kill",
+      "target": 4,
+      "action_hint": "go_tower",
+      "rewards": { "materials": { "gold": 170 }, "cards": { "card_lock_reroll": 1 }, "gems": 15 }
+    },
+    {
+      "id": "bty_react_8",
+      "title_zh": "四象鍊反應大師",
+      "desc_zh": "在主塔或秘境累計觸發 8 次元素反應連鎖",
+      "grade": "gold",
+      "requires_realm": true,
+      "event_type": "reaction_triggered",
+      "target": 8,
+      "action_hint": "go_realm",
+      "rewards": { "materials": { "gold": 155, "water_shard": 2, "earth_shard": 2 }, "cards": { "card_exalt_tier": 1 }, "gems": 14 }
+    },
+    {
+      "id": "bty_elite_4",
+      "title_zh": "秘境菁英肅清",
+      "desc_zh": "於隨機秘境擊敗 4 隻藍光菁英怪",
+      "grade": "silver",
+      "requires_realm": true,
+      "event_type": "realm_elite_kill",
+      "target": 4,
+      "action_hint": "go_realm",
+      "rewards": { "materials": { "gold": 115, "fire_shard": 3 }, "cards": { "card_lock_reroll": 1 }, "gems": 10 }
+    }
+  ]
+}

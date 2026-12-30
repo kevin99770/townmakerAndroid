@@ -8,6 +8,8 @@ const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
 const CombatEngineRef = preload("res://scripts/core/combat_engine.gd")
+const TowerClearModalRef = preload("res://scripts/ui/tower_clear_modal.gd")
+const LootDropBannerRef = preload("res://scripts/ui/loot_drop_banner.gd")
 
 const STEP_DURATION: float = 0.15
 
@@ -42,18 +44,28 @@ func _ready() -> void:
 	if not SceneRouter.last_tower_notice.is_empty():
 		status_label.text = SceneRouter.last_tower_notice
 		SceneRouter.last_tower_notice = ""
+	if not SceneRouter.pending_tower_clear_summary.is_empty():
+		var clr_sum: Dictionary = SceneRouter.pending_tower_clear_summary.duplicate(true)
+		SceneRouter.pending_tower_clear_summary = {}
+		TowerClearModalRef.open(self, clr_sum, _on_enter_nightmare_from_clear)
+
+
+func _on_enter_nightmare_from_clear() -> void:
+	if GameState.set_tower_difficulty("nightmare"):
+		SaveManager.save_game()
+		AudioManager.play("door")
+		_load_current_floor()
+		canvas.snap_camera_to_player()
+		status_label.text = "🔥 已切換至【惡夢主塔 NG+】！全怪物強化＋額外詞綴，擊殺掉落高裝等裝備、星鑽與加碼功能卡！"
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		var st_modal: Node = get_node_or_null("TowerStorageModal")
-		if st_modal != null:
-			st_modal.queue_free()
-			return
-		var modal: Node = get_node_or_null("EnemyInspectModal")
-		if modal != null:
-			modal.queue_free()
-			return
+		for mname: String in ["TowerClearModal", "LootDropBanner", "TowerStorageModal", "EnemyInspectModal"]:
+			var m_node: Node = get_node_or_null(mname)
+			if m_node != null:
+				m_node.queue_free()
+				return
 		SceneRouter.go_to_homeland()
 
 
@@ -781,6 +793,23 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 	if typeof(def.get("phase2", null)) == TYPE_DICTIONARY:
 		var p2_d: Dictionary = def["phase2"]
 		p2_line = "\n⚠ 半血二階【%s】：%s" % [str(p2_d.get("title_zh", "二階")), str(p2_d.get("desc_zh", ""))]
+	if int(enemy_unit.get("barrier_max", 0)) > 0:
+		var be_id: String = str(enemy_unit.get("barrier_element", enemy_unit.get("element", "wood")))
+		var be_weak: PackedStringArray = []
+		for bw_v: Variant in DataDB.get_element(be_id).get("weak_to", []):
+			be_weak.append(DataDB.get_element_display_name(str(bw_v)))
+		p2_line += "\n🛡 元素護盾：[%s] %d 格（弱 %s 削 2｜減傷 45%%｜破盾暈眩+易傷）" % [
+			DataDB.get_element_display_name(be_id),
+			int(enemy_unit.get("barrier_max", 0)),
+			"/".join(be_weak) if not be_weak.is_empty() else "無"
+		]
+	var cs_d: Dictionary = enemy_unit.get("charge_skill", {})
+	if not cs_d.is_empty():
+		p2_line += "\n🔥 蓄力大招【%s】：每 %d 回合蓄力（%.1f×｜防禦可完美格擋反擊）" % [
+			str(cs_d.get("name_zh", "重擊")),
+			int(cs_d.get("every_turns", 3)),
+			float(cs_d.get("damage_mult", 1.8))
+		]
 	var sweep_note: String = ""
 	if bool(sweep_sim.get("eligible", false)):
 		var pier_note: String = "（敵攻破防，已計入承傷）" if bool(sweep_sim.get("enemy_pierces_hero", false)) else "（防禦佔優）"
@@ -850,6 +879,9 @@ func _open_enemy_inspect_modal(enemy_entry: Dictionary) -> void:
 				var e_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec_arr[0]), float(ec_arr[1]))) - fx_layer.get_global_rect().position
 				UIThemeHelperRef.spawn_floating_text(fx_layer, e_px + Vector2(0, -32), "⚡ 一鍵掃蕩！+%d EXP" % int(settle_res.get("exp_gain", 0)), Color(0.70, 1.0, 0.72), 26, 62.0, 1.15)
 			_refresh()
+			var dropped_eq: Dictionary = settle_res.get("dropped_equipment", {})
+			if not dropped_eq.is_empty():
+				LootDropBannerRef.show_drop(self, dropped_eq, true, "惡夢主塔戰利品", func() -> void: _open_storage_modal(), func() -> void: _refresh())
 		)
 		btn_row.add_child(sweep_btn)
 
@@ -1177,6 +1209,8 @@ func _on_floor_quick_sweep_pressed() -> void:
 	var any_level_up: bool = false
 	var total_drops: Dictionary = {}
 	var bonus_notes: PackedStringArray = []
+	var best_drop: Dictionary = {}
+	var best_drop_score: float = -1.0
 	for item_v: Variant in plan.get("swept_list", []):
 		if typeof(item_v) != TYPE_DICTIONARY:
 			continue
@@ -1186,6 +1220,12 @@ func _on_floor_quick_sweep_pressed() -> void:
 			continue
 		var e_unit: Dictionary = item.get("enemy_unit", {})
 		var settle_res: Dictionary = GameState.settle_tower_enemy_victory(e_unit, floor_num, inst_id, null, true)
+		var d_eq: Dictionary = settle_res.get("dropped_equipment", {})
+		if not d_eq.is_empty():
+			var d_score: float = GameState.get_equipment_power_score(d_eq)
+			if d_score > best_drop_score:
+				best_drop_score = d_score
+				best_drop = d_eq
 		swept_cnt += 1
 		var exp_g: int = int(settle_res.get("exp_gain", 0))
 		total_exp += exp_g
@@ -1211,6 +1251,8 @@ func _on_floor_quick_sweep_pressed() -> void:
 		swept_cnt, cost_txt, total_exp, DataDB.format_materials(total_drops), bn_txt
 	]
 	_refresh()
+	if not best_drop.is_empty():
+		LootDropBannerRef.show_drop(self, best_drop, true, "惡夢整層清掃最佳掉落", func() -> void: _open_storage_modal(), func() -> void: _refresh())
 
 
 func _refresh() -> void:

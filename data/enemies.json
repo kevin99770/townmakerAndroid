@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "description": "四元素基礎、進階、菁英與頭目怪物定義（共 16 種，v1.18.0 強化難度曲線，4 位主塔頭目含半血二階狂暴機制）",
   "enemies": [
     {
@@ -215,7 +215,17 @@
         "max": 2,
         "chance": 0.9
       },
-      "sprite_hint": "enemy_thorn_warden"
+      "sprite_hint": "enemy_thorn_warden",
+      "charge_skill": {
+        "every_turns": 4,
+        "name_zh": "荊棘突刺",
+        "damage_mult": 1.65,
+        "element": "wood",
+        "apply_status": {
+          "id": "poison",
+          "stacks": 1
+        }
+      }
     },
     {
       "id": "frost_wraith",
@@ -258,7 +268,17 @@
         "max": 2,
         "chance": 0.9
       },
-      "sprite_hint": "enemy_frost_wraith"
+      "sprite_hint": "enemy_frost_wraith",
+      "charge_skill": {
+        "every_turns": 4,
+        "name_zh": "極寒衝擊",
+        "damage_mult": 1.65,
+        "element": "water",
+        "apply_status": {
+          "id": "wet",
+          "stacks": 1
+        }
+      }
     },
     {
       "id": "cinder_knight",
@@ -301,7 +321,17 @@
         "max": 3,
         "chance": 0.95
       },
-      "sprite_hint": "enemy_cinder_knight"
+      "sprite_hint": "enemy_cinder_knight",
+      "charge_skill": {
+        "every_turns": 4,
+        "name_zh": "焚焰重斬",
+        "damage_mult": 1.65,
+        "element": "fire",
+        "apply_status": {
+          "id": "burn",
+          "stacks": 1
+        }
+      }
     },
     {
       "id": "basalt_sentinel",
@@ -344,7 +374,17 @@
         "max": 3,
         "chance": 0.95
       },
-      "sprite_hint": "enemy_basalt_sentinel"
+      "sprite_hint": "enemy_basalt_sentinel",
+      "charge_skill": {
+        "every_turns": 4,
+        "name_zh": "崩岩重擊",
+        "damage_mult": 1.65,
+        "element": "earth",
+        "apply_status": {
+          "id": "armor_break",
+          "stacks": 1
+        }
+      }
     },
     {
       "id": "vine_stalker",
@@ -575,7 +615,21 @@
         },
         "vfx_element": "wood"
       },
-      "sprite_hint": "enemy_boss_forest"
+      "sprite_hint": "enemy_boss_forest",
+      "elemental_barrier": {
+        "element": "wood",
+        "max_points": 3
+      },
+      "charge_skill": {
+        "every_turns": 3,
+        "name_zh": "古林絞殺",
+        "damage_mult": 1.75,
+        "element": "wood",
+        "apply_status": {
+          "id": "poison",
+          "stacks": 2
+        }
+      }
     },
     {
       "id": "boss_spring_leviathan",
@@ -633,7 +687,21 @@
         },
         "vfx_element": "water"
       },
-      "sprite_hint": "enemy_boss_spring"
+      "sprite_hint": "enemy_boss_spring",
+      "elemental_barrier": {
+        "element": "water",
+        "max_points": 4
+      },
+      "charge_skill": {
+        "every_turns": 3,
+        "name_zh": "深淵海嘯",
+        "damage_mult": 1.85,
+        "element": "water",
+        "apply_status": {
+          "id": "wet",
+          "stacks": 1
+        }
+      }
     },
     {
       "id": "boss_magma_colossus",
@@ -692,7 +760,21 @@
         },
         "vfx_element": "fire"
       },
-      "sprite_hint": "enemy_boss_magma"
+      "sprite_hint": "enemy_boss_magma",
+      "elemental_barrier": {
+        "element": "fire",
+        "max_points": 4
+      },
+      "charge_skill": {
+        "every_turns": 3,
+        "name_zh": "熔核天墜",
+        "damage_mult": 1.95,
+        "element": "fire",
+        "apply_status": {
+          "id": "burn",
+          "stacks": 2
+        }
+      }
     },
     {
       "id": "boss_cavern_monarch",
@@ -750,9 +832,24 @@
           "id": "armor_break",
           "stacks": 1
         },
-        "vfx_element": "fire"
+        "vfx_element": "fire",
+        "barrier_restore": 4
       },
-      "sprite_hint": "enemy_boss_cavern"
+      "sprite_hint": "enemy_boss_cavern",
+      "elemental_barrier": {
+        "element": "earth",
+        "max_points": 5
+      },
+      "charge_skill": {
+        "every_turns": 3,
+        "name_zh": "穹岩滅世擊",
+        "damage_mult": 2.05,
+        "element": "earth",
+        "apply_status": {
+          "id": "armor_break",
+          "stacks": 1
+        }
+      }
     }
   ]
 }

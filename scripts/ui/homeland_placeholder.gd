@@ -29,6 +29,7 @@ var bgm_btn: Button
 var gems_label: Label
 var cosmetics_quick_btn: Button
 var ach_btn: Button
+var bounty_btn: Button
 var realm_nav_btn: Button
 var tool_buttons: Dictionary = {}
 var tutorial_banner: PanelContainer
@@ -210,6 +211,14 @@ func _build_ui() -> void:
 		modals.open_tab("achievements")
 	)
 	nav_row.add_child(ach_btn)
+
+	bounty_btn = Button.new()
+	bounty_btn.text = "📜懸賞"
+	bounty_btn.custom_minimum_size = Vector2(96, 46)
+	bounty_btn.pressed.connect(func() -> void:
+		modals.open_tab("bounties")
+	)
+	nav_row.add_child(bounty_btn)
 
 	sfx_btn = Button.new()
 	sfx_btn.text = "🔊" if AudioManager.is_sfx_enabled() else "🔇"
@@ -1206,6 +1215,10 @@ func _refresh() -> void:
 		var ach_claim_cnt: int = GameState.get_claimable_achievement_count()
 		ach_btn.text = ("🏆成就(%d)" % ach_claim_cnt) if ach_claim_cnt > 0 else "🏆成就"
 		ach_btn.modulate = Color(1.0, 0.90, 0.42) if ach_claim_cnt > 0 else Color(1, 1, 1)
+	if bounty_btn != null:
+		var bty_claim_cnt: int = GameState.get_claimable_bounty_count()
+		bounty_btn.text = ("📜懸賞(%d)" % bty_claim_cnt) if bty_claim_cnt > 0 else "📜懸賞"
+		bounty_btn.modulate = Color(0.58, 0.98, 0.78) if bty_claim_cnt > 0 else Color(1, 1, 1)
 	if realm_nav_btn != null:
 		var r_open: bool = GameState.is_realm_unlocked()
 		realm_nav_btn.text = "秘境" if r_open else "🔒秘境"
@@ -1397,12 +1410,15 @@ func _open_realm_run_summary_modal(rs: Dictionary) -> void:
 	stat_lbl.modulate = Color(0.95, 0.96, 0.90)
 	var mods_arr: Array = run_stats.get("map_mod_names", [])
 	var mods_str: String = "、".join(PackedStringArray(mods_arr)) if not mods_arr.is_empty() else "無（標準秘境）"
+	var boons_arr: Array = run_stats.get("boon_names", [])
+	var boons_n: int = int(run_stats.get("boons_picked", boons_arr.size()))
+	var boons_line: String = ("\n本局聖印（%d 張）：%s" % [boons_n, "、".join(PackedStringArray(boons_arr)) if not boons_arr.is_empty() else ("已選 %d 張" % boons_n)]) if boons_n > 0 else ""
 	stat_lbl.text = (
 		"【本次秘境戰績】\n"
 		+ "抵達最深層：%dF（通關層數 %d）｜總回合：%d\n"
 		+ "擊殺怪物：%d 隻（藍菁英 %d｜小黃王 %d）\n"
 		+ "奇遇事件：%d 次｜開啟寶箱：%d 個\n"
-		+ "累計獲得：EXP +%d｜星鑽 +%d｜詞條：%s"
+		+ "累計獲得：EXP +%d｜星鑽 +%d｜詞條：%s%s"
 	) % [
 		int(run_stats.get("max_floor_reached", 1)),
 		int(run_stats.get("floors_cleared", 0)),
@@ -1414,7 +1430,8 @@ func _open_realm_run_summary_modal(rs: Dictionary) -> void:
 		int(run_stats.get("chests_opened", 0)),
 		int(run_stats.get("exp_earned", 0)),
 		int(run_stats.get("gems_earned", 0)),
-		mods_str
+		mods_str,
+		boons_line
 	]
 	stat_card.add_child(stat_lbl)
 

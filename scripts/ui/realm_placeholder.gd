@@ -14,6 +14,9 @@ const EquipmentGridUIRef = preload("res://scripts/ui/equipment_grid_ui.gd")
 const RealmMapDeviceRef = preload("res://scripts/core/realm_map_device.gd")
 const TouchScrollContainerRef = preload("res://scripts/ui/touch_scroll_container.gd")
 const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
+const LootDropBannerRef = preload("res://scripts/ui/loot_drop_banner.gd")
+const RealmBoonSystemRef = preload("res://scripts/core/realm_boon_system.gd")
+const RealmBoonModalRef = preload("res://scripts/ui/realm_boon_modal.gd")
 
 const STEP_DURATION: float = 0.14
 const ENEMY_STEP_DURATION: float = 0.12
@@ -39,6 +42,7 @@ var rng := RandomNumberGenerator.new()
 var is_animating: bool = false
 var floor_turn_count: int = 0
 var speed_btn: Button
+var boon_pending_btn: Button
 
 
 func _apply_floor_affix_to_hero(unit: Dictionary) -> void:
@@ -85,6 +89,16 @@ func _apply_floor_affix_to_hero(unit: Dictionary) -> void:
 					unit["double_strike_bonus"] = float(unit.get("double_strike_bonus", 0.0)) + bv
 				"dodge_chance":
 					unit["dodge_chance"] = clampf(float(unit.get("dodge_chance", 0.0)) + bv, 0.0, max_dodge)
+
+	# 套用秘境三選一局內聖印（active_boons，單局有效）
+	var dmg_cfg: Dictionary = DataDB.combat_balance.get("damage", {})
+	RealmBoonSystemRef.apply_boon_effects_to_hero(
+		unit,
+		GameState.get_realm_boon_effects(),
+		float(dmg_cfg.get("max_dodge_chance", 0.60)),
+		float(dmg_cfg.get("max_lifesteal", 0.50)),
+		float(dmg_cfg.get("max_crit_chance", 0.85))
+	)
 
 
 func _ready() -> void:
@@ -133,6 +147,11 @@ func _ready() -> void:
 	_refresh()
 	canvas.snap_camera_to_player()
 
+	# 從 5F+ 檢查點起跳時自動贈送 1 次開局聖印三選一
+	if int(GameState.realm.get("start_floor", 1)) >= 5 and (GameState.realm.get("active_boons", []) as Array).is_empty() and not bool(GameState.realm.get("checkpoint_boon_offered", false)):
+		GameState.realm["checkpoint_boon_offered"] = true
+		_trigger_boon_offer()
+
 
 func _ensure_floor_loaded() -> bool:
 	if GameState.realm.get("floor_state", {}).is_empty():
@@ -155,10 +174,12 @@ func _ensure_floor_loaded() -> bool:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		for mname: String in ["TacticalGuideModal", "RealmStorageModal", "RealmEnemyInspectModal", "RealmRetreatConfirmModal", "RealmPortalModal", "RealmEventModal"]:
+		for mname: String in ["RealmBoonModal", "TacticalGuideModal", "RealmStorageModal", "RealmEnemyInspectModal", "RealmRetreatConfirmModal", "RealmPortalModal", "RealmEventModal", "LootDropBanner"]:
 			var modal: Node = get_node_or_null(mname)
 			if modal != null:
 				modal.queue_free()
+				if mname == "RealmBoonModal":
+					_refresh()
 				return
 		_open_retreat_confirm_modal()
 
@@ -191,6 +212,17 @@ func _build_ui() -> void:
 	title_label.modulate = Color(0.98, 0.86, 1.0)
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(title_label)
+
+	boon_pending_btn = Button.new()
+	boon_pending_btn.text = "✦ 選擇聖印"
+	boon_pending_btn.custom_minimum_size = Vector2(138, 44)
+	boon_pending_btn.modulate = Color(1.0, 0.88, 0.42)
+	boon_pending_btn.visible = false
+	boon_pending_btn.pressed.connect(func() -> void:
+		AudioManager.play("tap")
+		_open_pending_boon_modal()
+	)
+	top_bar.add_child(boon_pending_btn)
 
 	var guide_btn := Button.new()
 	guide_btn.text = "ℹ 戰術手冊"
@@ -575,10 +607,11 @@ func _descend_to_next_floor() -> void:
 	_ensure_floor_loaded()
 	hero_unit = GameState.build_player_combat_unit()
 	_apply_floor_affix_to_hero(hero_unit)
-	hero_unit["shield"] = keep_shield
+	var boon_floor_sh: int = int(GameState.get_realm_boon_effects().get("on_floor_shield", 0))
+	hero_unit["shield"] = keep_shield + boon_floor_sh
 	floor_turn_count = 0
 	floor_state["relics_applied"] = true
-	floor_state["cached_start_shield"] = keep_shield
+	floor_state["cached_start_shield"] = int(hero_unit["shield"])
 	SaveManager.save_game()
 	AudioManager.play("door")
 	_refresh()
@@ -586,12 +619,87 @@ func _descend_to_next_floor() -> void:
 	var b_name: String = str(floor_state.get("biome", {}).get("name_zh", "秘境"))
 	var af: Dictionary = floor_state.get("floor_affix", {})
 	var af_note: String = ("｜詞綴【%s】" % str(af.get("name_zh", ""))) if not af.is_empty() else ""
-	status_label.text = "已進入第 %d 層【%s】%s！黃王×%d｜藍菁英×%d" % [
-		next_floor, b_name, af_note,
+	var sh_note: String = ("｜聖印護盾+%d" % boon_floor_sh) if boon_floor_sh > 0 else ""
+	status_label.text = "已進入第 %d 層【%s】%s%s！黃王×%d｜藍菁英×%d" % [
+		next_floor, b_name, af_note, sh_note,
 		int(floor_state.get("gold_boss_count", 0)),
 		int(floor_state.get("elite_count", 0))
 	]
 	_spawn_cell_popup(_get_player_cell(), "第 %d 層：%s" % [next_floor, b_name], Color(1.0, 0.90, 0.42), 26)
+	_trigger_boon_offer()
+
+
+func _rebuild_hero_preserve_vitals() -> void:
+	var cur_hp_keep: int = int(hero_unit.get("hp", 1))
+	var cur_mp_keep: int = int(hero_unit.get("mp", 0))
+	var cur_sh_keep: int = int(hero_unit.get("shield", 0))
+	hero_unit = GameState.build_player_combat_unit()
+	_apply_floor_affix_to_hero(hero_unit)
+	hero_unit["hp"] = clampi(cur_hp_keep, 1, int(hero_unit.get("max_hp", cur_hp_keep)))
+	hero_unit["mp"] = clampi(cur_mp_keep, 0, int(hero_unit.get("max_mp", cur_mp_keep)))
+	hero_unit["shield"] = cur_sh_keep
+	floor_state["cached_start_shield"] = cur_sh_keep
+
+
+func _trigger_boon_offer() -> void:
+	var choices: Array[Dictionary] = GameState.roll_realm_boon_choices(rng)
+	if choices.is_empty():
+		return
+	SaveManager.save_game()
+	_open_pending_boon_modal()
+
+
+func _open_pending_boon_modal() -> void:
+	var pending: Array = GameState.realm.get("pending_boon_choices", [])
+	if pending.is_empty():
+		_refresh()
+		return
+	var rerolls_left: int = int(GameState.realm.get("boon_rerolls_left", 0))
+	RealmBoonModalRef.open(
+		self,
+		pending,
+		rerolls_left,
+		func(boon_id: String) -> void:
+			var pr: Dictionary = GameState.pick_realm_boon(boon_id, hero_unit)
+			if not bool(pr.get("ok", false)):
+				AudioManager.play("error")
+				status_label.text = str(pr.get("error", "無法選擇聖印"))
+				return
+			_rebuild_hero_preserve_vitals()
+			GameState.sync_player_after_combat(hero_unit)
+			SaveManager.save_game()
+			AudioManager.play("level_up")
+			var bname: String = str((pr.get("boon", {}) as Dictionary).get("name_zh", boon_id))
+			var extras: PackedStringArray = []
+			if int(pr.get("instant_shield", 0)) > 0:
+				extras.append("護盾 +%d" % int(pr["instant_shield"]))
+			if int(pr.get("instant_hp", 0)) > 0:
+				extras.append("HP +%d" % int(pr["instant_hp"]))
+			if int(pr.get("instant_mp", 0)) > 0:
+				extras.append("MP +%d" % int(pr["instant_mp"]))
+			status_label.text = "✦ 獲得局內聖印【%s】%s！" % [bname, ("（" + "、".join(extras) + "）") if not extras.is_empty() else ""]
+			_spawn_cell_popup(_get_player_cell(), "✦%s!" % bname, Color(1.0, 0.88, 0.36), 25)
+			_refresh(),
+		func() -> void:
+			var rr: Dictionary = GameState.reroll_realm_boon_choices(rng)
+			if bool(rr.get("ok", false)):
+				AudioManager.play("skill")
+				SaveManager.save_game()
+				_open_pending_boon_modal()
+			else:
+				AudioManager.play("error")
+				status_label.text = str(rr.get("error", "重抽次數已用盡"))
+				_refresh(),
+		func() -> void:
+			var sr: Dictionary = GameState.skip_realm_boon_for_heal(hero_unit)
+			GameState.sync_player_after_combat(hero_unit)
+			SaveManager.save_game()
+			AudioManager.play("heal")
+			var healed_v: int = int(sr.get("healed_hp", 0))
+			status_label.text = "已略過聖印選擇，回復 HP +%d。" % healed_v
+			_spawn_cell_popup(_get_player_cell(), "+%d HP" % healed_v, Color(0.45, 0.98, 0.65), 23)
+			_refresh()
+	)
 
 
 func _open_retreat_confirm_modal() -> void:
@@ -748,14 +856,33 @@ func _open_enemy_inspect_modal(enemy: Dictionary) -> void:
 	var crit_line: String = ("%.1f%%（基本 %.0f%% × (1+%.0f%%)）" % [e_tot_c, e_base_c, e_inc_c]) if e_inc_c > 0.1 else ("%.1f%%" % e_tot_c)
 	var e_dmg_b: int = int(round(float(enemy.get("damage_bonus_ratio", 0.0)) * 100.0))
 	var dmg_line: String = ("｜傷害 +%d%%" % e_dmg_b) if e_dmg_b > 0 else ""
+	var bar_max_e: int = max(0, int(enemy.get("barrier_max", 0)))
+	var bar_pts_e: int = max(0, int(enemy.get("barrier_points", 0)))
+	var bar_elem_e: String = str(enemy.get("barrier_element", emp_elem))
+	var tactic_lines: PackedStringArray = []
+	if bar_max_e > 0:
+		var b_weaks: PackedStringArray = []
+		for bw_v: Variant in DataDB.get_element(bar_elem_e).get("weak_to", []):
+			b_weaks.append(DataDB.get_element_display_name(str(bw_v)))
+		tactic_lines.append("元素護盾：%s %d/%d（弱點%s削 2 格｜破盾暈眩 1T＋易傷 35%%）" % [
+			DataDB.get_element_display_name(bar_elem_e), bar_pts_e, bar_max_e, "/".join(b_weaks) if not b_weaks.is_empty() else "他屬"
+		])
+	var cs_raw: Variant = enemy.get("charge_skill", null)
+	if typeof(cs_raw) == TYPE_DICTIONARY and not (cs_raw as Dictionary).is_empty():
+		var cs_d: Dictionary = cs_raw
+		tactic_lines.append("蓄力重擊：【%s】×%.2f（每 %d 回合｜防禦可完美反擊，冰凍/破盾斷招）" % [
+			str(cs_d.get("name_zh", "蓄力重擊")), float(cs_d.get("damage_mult", 1.85)), int(cs_d.get("every_turns", 3))
+		])
+	var tactic_block: String = ("\n" + "\n".join(tactic_lines)) if not tactic_lines.is_empty() else ""
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 19)
-	body.text = "HP：%d / %d　｜　攻：%d　｜　防：%d　｜　速：%d\n暴率：%s%s\n層數詞綴：%s\n弱點屬性：%s（克制 ×1.35）\n掉落倍率：×%.2f｜掉裝率：%d%%%s%s\n\n【逆向掉落提示】\n✖ 排除掉落：%s\n✔ 可能掉落：%s" % [
+	body.text = "HP：%d / %d　｜　攻：%d　｜　防：%d　｜　速：%d\n暴率：%s%s\n層數詞綴：%s\n弱點屬性：%s（克制 ×1.35）%s\n掉落倍率：×%.2f｜掉裝率：%d%%%s%s\n\n【逆向掉落提示】\n✖ 排除掉落：%s\n✔ 可能掉落：%s" % [
 		int(enemy.get("hp", 0)), int(enemy.get("max_hp", 1)),
 		int(enemy.get("atk", 10)), int(enemy.get("def", 4)), int(enemy.get("speed", 10)),
 		crit_line, dmg_line, af_str,
 		"/".join(weak_names) if not weak_names.is_empty() else "無",
+		tactic_block,
 		float(enemy.get("drop_mult", 1.0)), equip_pct, min_rar_note, dual_note,
 		"、".join(excluded_mats),
 		"、".join(drop_names)
@@ -1098,6 +1225,9 @@ func _open_event_modal(ev_entry: Dictionary) -> void:
 			status_label.text = msg_ev
 			_spawn_cell_popup(_get_player_cell(), "✦奇遇完成", ev_col.lightened(0.32), 24)
 			_refresh()
+			var ev_eq: Dictionary = rres.get("dropped_equipment", {})
+			if not ev_eq.is_empty():
+				LootDropBannerRef.show_drop(self, ev_eq, false, "秘境奇遇戰利品（待結算）", func() -> void: _open_storage_modal())
 		)
 		vbox.add_child(cb)
 
@@ -1387,6 +1517,41 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 				msg += " ⚡連擊-%d" % ds_dmg
 				if int(ds.get("lifesteal_healed", 0)) > 0:
 					_spawn_cell_popup(_get_player_cell(), "吸血 +%d" % int(ds["lifesteal_healed"]), Color(0.98, 0.48, 0.62), 19)
+			if res.has("elemental_reaction"):
+				var rxn: Dictionary = res["elemental_reaction"]
+				GameState.record_stat("reactions_triggered", 1)
+				if str(rxn.get("id", "")) == "crystallize":
+					GameState.record_bounty_event("tactical_guard", 1)
+				AudioManager.play("reaction")
+				var r_col := Color(str(rxn.get("color_hex", "#FFD54F")))
+				if DisplayServer.get_name() != "headless" and vfx_layer != null:
+					var r_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+					vfx_layer.spawn_hit_effect(r_px, "reaction", true, 1.15)
+				_spawn_cell_popup(ec, "✦%s!" % str(rxn.get("short_zh", "元素反應")), r_col, 26)
+				msg += " ✦%s" % str(rxn.get("short_zh", "反應"))
+				if int(rxn.get("bonus_damage", 0)) > 0:
+					msg += "+%d傷" % int(rxn["bonus_damage"])
+				if int(rxn.get("healed_hp", 0)) > 0:
+					_spawn_cell_popup(_get_player_cell(), "回血 +%d" % int(rxn["healed_hp"]), Color(0.45, 0.98, 0.65), 20)
+				if int(rxn.get("shield_added", 0)) > 0:
+					_spawn_cell_popup(_get_player_cell(), "結晶盾 +%d" % int(rxn["shield_added"]), Color(0.98, 0.85, 0.42), 20)
+			if res.has("barrier_break"):
+				var bb: Dictionary = res["barrier_break"]
+				if bool(bb.get("broken", false)):
+					GameState.record_stat("barriers_broken", 1)
+					AudioManager.play("shield_break")
+					if DisplayServer.get_name() != "headless" and vfx_layer != null:
+						var bb_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(ec.x), float(ec.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+						vfx_layer.spawn_hit_effect(bb_px, "shield_break", true, 1.28)
+					_spawn_cell_popup(ec, "💥破盾-%d 暈眩!" % int(bb.get("bonus_damage", 0)), Color(0.55, 0.96, 1.0), 27)
+					msg += " 💥破盾崩解(-%d)" % int(bb.get("bonus_damage", 0))
+				elif int(bb.get("shred", 0)) > 0:
+					_spawn_cell_popup(ec, "削盾 -%d" % int(bb["shred"]), Color(0.58, 0.90, 1.0), 20)
+			if res.has("charge_interrupted") and bool((res["charge_interrupted"] as Dictionary).get("interrupted", false)):
+				GameState.record_stat("charges_interrupted", 1)
+				AudioManager.play("shield_break")
+				_spawn_cell_popup(ec, "⚡斷招 -%d!" % int((res["charge_interrupted"] as Dictionary).get("damage", 0)), Color(1.0, 0.88, 0.34), 26)
+				msg += " ⚡斷招!"
 		if int(e.get("hp", 0)) <= 0:
 			var is_gold_boss: bool = (str(e.get("rarity_tier", "")) == "gold_boss")
 			if DisplayServer.get_name() != "headless":
@@ -1419,6 +1584,7 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 		_spawn_cell_popup(_get_player_cell(), ("+%d HP" % hp_r) if hp_r > 0 else ("+%d MP" % mp_r), Color(0.45, 0.98, 0.65) if hp_r > 0 else Color(0.45, 0.80, 1.0))
 		msg = "使用道具（耗1回合）HP +%d / MP +%d" % [hp_r, mp_r]
 	else:
+		GameState.record_bounty_event("tactical_guard", 1)
 		AudioManager.play("tap")
 		var d_sh: int = int(res.get("defend_shield_added", 0))
 		var d_pop: String = ("防禦 +%dMP 盾+%d" % [int(res.get("mp_recovered", 0)), d_sh]) if d_sh > 0 else ("防禦 +%dMP" % int(res.get("mp_recovered", 0)))
@@ -1441,21 +1607,40 @@ func _perform_turn_action(action: Dictionary, target_enemy: Variant) -> void:
 func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> String:
 	var is_gold_boss: bool = (str(e.get("rarity_tier", "")) == "gold_boss")
 	var r_tier_pre: String = str(e.get("rarity_tier", "normal"))
+	var boon_eff: Dictionary = GameState.get_realm_boon_effects()
 	e["alive"] = false
 	GameState.record_stat("total_kills", 1)
 	GameState.record_enemy_kill(str(e.get("enemy_id", "")))
+	GameState.record_bounty_event("enemy_kill", 1)
 	GameState.record_realm_run_stat("kills", 1)
 	if r_tier_pre == "elite":
 		GameState.record_realm_run_stat("elites_slain", 1)
+		GameState.record_bounty_event("realm_elite_kill", 1)
 	elif is_gold_boss:
 		GameState.record_realm_run_stat("gold_bosses_slain", 1)
+		GameState.record_bounty_event("realm_gold_boss_kill", 1)
+	if bool(e.get("is_dual_element", false)):
+		GameState.record_bounty_event("realm_dual_kill", 1)
+
+	# 局內聖印擊殺回復（如連斬之勢：回血 % + 回魔）
+	var kill_heal_note := ""
+	var k_hp_pct: float = float(boon_eff.get("on_kill_heal_pct", 0.0))
+	var k_mp: int = int(round(float(boon_eff.get("on_kill_mp", 0.0))))
+	if k_hp_pct > 0.0 and not bool(hero_unit.get("disable_hp_regen", false)):
+		var kh: int = max(1, int(round(float(hero_unit.get("max_hp", 120)) * k_hp_pct)))
+		hero_unit["hp"] = min(int(hero_unit.get("max_hp", 120)), int(hero_unit.get("hp", 1)) + kh)
+		kill_heal_note += " 回HP+%d" % kh
+	if k_mp > 0:
+		hero_unit["mp"] = min(int(hero_unit.get("max_mp", 50)), int(hero_unit.get("mp", 0)) + k_mp)
+		kill_heal_note += " 回MP+%d" % k_mp
+
 	var e_def: Dictionary = DataDB.get_enemy(str(e.get("enemy_id", "")))
-	var drop_mult: float = float(e.get("drop_mult", 1.0))
+	var drop_mult: float = float(e.get("drop_mult", 1.0)) + float(boon_eff.get("boon_drop_mult_bonus", 0.0))
 	var drops: Dictionary = drop_resolver.resolve_realm_enemy_drops_multi(e_def, emp_list, rng, drop_mult)
 	for mid: String in drops.keys():
 		GameState.add_realm_pending_material(mid, int(drops[mid]))
 	var loot_note := ""
-	var eq_chance: float = float(e.get("equip_chance", 0.35))
+	var eq_chance: float = clampf(float(e.get("equip_chance", 0.35)) + float(boon_eff.get("boon_equip_chance_bonus", 0.0)), 0.0, 1.0)
 	if rng.randf() < eq_chance:
 		var loot_gen := LootGeneratorRef.new(DataDB.affixes_data)
 		var extra_rar: float = float(e.get("bonus_rarity", 0.0))
@@ -1466,9 +1651,10 @@ func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> 
 		var r_zh: String = DataDB.get_rarity_display_name(str(rolled_eq.get("rarity", "common")))
 		loot_note = "＋[Lv.%d %s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", ""))]
 		_spawn_cell_popup(ec, "★Lv.%d[%s]%s" % [int(rolled_eq.get("item_level", drop_ilvl)), r_zh, str(rolled_eq.get("name_zh", "")).left(4)], DataDB.get_rarity_color(str(rolled_eq.get("rarity", "common"))), 21)
+		LootDropBannerRef.show_drop(self, rolled_eq, false, "秘境待結算戰利品（探索中禁換裝）", func() -> void: _open_storage_modal())
 	var r_tier: String = str(e.get("rarity_tier", "normal"))
 	var card_src: String = "realm_gold_boss" if is_gold_boss else ("realm_elite" if r_tier == "elite" else "realm_normal")
-	var card_extra: float = float((GameState.realm.get("map_device_effects", {}) as Dictionary).get("extra_card_drop_bonus", 0.0))
+	var card_extra: float = float((GameState.realm.get("map_device_effects", {}) as Dictionary).get("extra_card_drop_bonus", 0.0)) + float(boon_eff.get("boon_card_drop_bonus", 0.0))
 	if bool(e.get("is_dual_element", false)):
 		var dr_cfg: Dictionary = DataDB.craft_cards_raw.get("drop_rates", {})
 		card_extra += float(dr_cfg.get("dual_element_gold_boss_bonus", 0.10)) if is_gold_boss else (float(dr_cfg.get("dual_element_elite_bonus", 0.04)) if r_tier == "elite" else 0.0)
@@ -1497,12 +1683,12 @@ func _resolve_realm_enemy_kill(e: Dictionary, ec: Vector2i, emp_list: Array) -> 
 		AudioManager.play("chest")
 	var gem_note := ""
 	if is_gold_boss:
-		var mod_gem_b: int = int((GameState.realm.get("map_device_effects", {}) as Dictionary).get("gold_boss_gem_bonus", 0))
+		var mod_gem_b: int = int((GameState.realm.get("map_device_effects", {}) as Dictionary).get("gold_boss_gem_bonus", 0)) + int(round(float(boon_eff.get("boon_gold_boss_gems", 0.0))))
 		var g_gain: int = GameState.award_realm_gold_boss_gems(int(GameState.realm.get("floor_index", 1)), mod_gem_b)
 		if g_gain > 0:
 			gem_note = "、星鑽 +%d" % g_gain
 			_spawn_cell_popup(ec, "星鑽 +%d!" % g_gain, Color(0.44, 0.92, 1.0), 25)
-	return " 擊殺！EXP+%d、掉落 %s %s%s%s" % [exp_gain, DataDB.format_materials(drops), loot_note, gem_note, lv_note]
+	return " 擊殺！EXP+%d%s、掉落 %s %s%s%s" % [exp_gain, kill_heal_note, DataDB.format_materials(drops), loot_note, gem_note, lv_note]
 
 
 func _advance_enemies_turn_animated() -> void:
@@ -1526,8 +1712,21 @@ func _advance_enemies_turn_animated() -> void:
 		var r_tier: String = str(e.get("rarity_tier", "normal"))
 		var is_alerted: bool = bool(e.get("alerted", false))
 		if dist == 1:
-			var eres: Dictionary = engine.execute_action(e, hero_unit, {"type": "attack"}, "realm")
-			if bool(eres.get("dodged", false)):
+			var e_act: Dictionary = engine.decide_enemy_action(e, "realm")
+			var e_atype: String = str(e_act.get("type", "attack"))
+			var eres: Dictionary = engine.execute_action(e, hero_unit, e_act, "realm")
+			if bool(eres.get("skipped_by_stun", false)):
+				AudioManager.play("shield_break")
+				_spawn_cell_popup(e_cell, "💫暈眩跳過", Color(0.55, 0.96, 1.0), 21)
+				status_label.text += " ｜%s 暈眩跳過" % str(e.get("name_zh", "敵方"))
+			elif e_atype == "charge_prepare":
+				AudioManager.play("charge_warn")
+				if DisplayServer.get_name() != "headless" and vfx_layer != null:
+					var cw_px: Vector2 = canvas.get_global_rect().position + canvas.cell_to_world_pos(Vector2(float(e_cell.x), float(e_cell.y))) - vfx_layer.get_global_rect().position + Vector2(0, -18)
+					vfx_layer.spawn_hit_effect(cw_px, "charge", true, 1.08)
+				_spawn_cell_popup(e_cell, "🔥蓄力:%s!" % str(eres.get("charge_name", "重擊")), Color(1.0, 0.56, 0.25), 24)
+				status_label.text += " ｜🔥%s蓄力【%s】！(防禦可完美反擊)" % [str(e.get("name_zh", "")), str(eres.get("charge_name", "重擊"))]
+			elif bool(eres.get("dodged", false)):
 				AudioManager.play("step")
 				_spawn_cell_popup(player_cell, "閃避!", Color(0.75, 0.96, 1.0), 23)
 				if eres.has("dodge_counter"):
@@ -1546,8 +1745,16 @@ func _advance_enemies_turn_animated() -> void:
 			elif not bool(eres.get("skipped_by_freeze", false)):
 				var dmg_taken: int = int(eres.get("hit", {}).get("hp_damage", 0))
 				AudioManager.play("hit")
-				_spawn_cell_popup(player_cell, "-%d" % dmg_taken, Color(1.0, 0.45, 0.42))
-				status_label.text += " ｜受反擊 -%d HP" % dmg_taken
+				var is_chg_rel: bool = (e_atype == "charge_release")
+				_spawn_cell_popup(player_cell, ("⚡重擊 -%d" % dmg_taken) if is_chg_rel else ("-%d" % dmg_taken), Color(1.0, 0.30, 0.26) if is_chg_rel else Color(1.0, 0.45, 0.42), 26 if is_chg_rel else 23)
+				status_label.text += (" ｜⚡蓄力爆發 -%d HP" % dmg_taken) if is_chg_rel else (" ｜受反擊 -%d HP" % dmg_taken)
+				if eres.has("perfect_guard_counter"):
+					var pg: Dictionary = eres["perfect_guard_counter"]
+					var pg_dmg: int = int((pg.get("damage", {}) as Dictionary).get("final_damage", 0))
+					GameState.record_stat("charges_interrupted", 1)
+					AudioManager.play("shield_break")
+					_spawn_cell_popup(e_cell, "🛡完美反擊 -%d!" % pg_dmg, Color(0.55, 0.96, 1.0), 26)
+					status_label.text += " 🛡完美格擋反擊-%d(+%dMP)" % [pg_dmg, int(pg.get("mp_recovered", 0))]
 				if eres.has("double_strike"):
 					var e_ds: Dictionary = eres["double_strike"]
 					var e_ds_dmg: int = int((e_ds.get("hit", {}) as Dictionary).get("hp_damage", 0))
@@ -1748,6 +1955,9 @@ func _refresh() -> void:
 		var spd_now: int = GameState.get_combat_speed()
 		speed_btn.text = "⚡ 2× 疾速" if spd_now >= 2 else "⚡ 1× 標準"
 		speed_btn.modulate = Color(1.0, 0.88, 0.45) if spd_now >= 2 else Color(1, 1, 1)
+	var pending_boons: Array = GameState.realm.get("pending_boon_choices", [])
+	if boon_pending_btn != null:
+		boon_pending_btn.visible = not pending_boons.is_empty()
 
 	var w_rng_cur: int = max(1, int(hero_unit.get("weapon_range", 1)))
 	if dpad != null:
@@ -1762,13 +1972,15 @@ func _refresh() -> void:
 			ev_left += 1
 	var rb_cnt: int = (GameState.realm.get("run_buffs", {}) as Dictionary).size()
 	var rb_note: String = ("｜奇遇增益×%d" % rb_cnt) if rb_cnt > 0 else ""
+	var boon_cnt: int = (GameState.realm.get("active_boons", []) as Array).size()
+	var boon_note: String = ("｜聖印×%d" % boon_cnt) if boon_cnt > 0 else ""
 	var dual_tag: String = ("/雙%d" % alive_dual) if alive_dual > 0 else ""
 	var af_line: String = ("詞綴：%s\n" % str(af.get("desc", ""))) if not af.is_empty() else "詞綴：無特殊環境效果\n"
 	info_label.text = (
 		"護盾：%d｜暴 %.0f%%｜閃 %.0f%%｜射 %d格\n"
 		+ "回血 +%d｜物吸 %.0f%%｜元吸 %.0f%%\n"
 		+ "%s"
-		+ "裝置：%s%s\n"
+		+ "裝置：%s%s%s\n"
 		+ "稀有 +%.0f%%｜怪 %d (★%d/◆%d%s)｜奇遇 %d\n"
 		+ "環境：木%d 水%d 火%d 土%d\n"
 		+ "藥水：HP %d/%d｜MP %d/%d\n\n"
@@ -1786,7 +1998,7 @@ func _refresh() -> void:
 		float(hero_unit.get("physical_lifesteal", 0.0)) * 100.0,
 		float(hero_unit.get("elemental_lifesteal", 0.0)) * 100.0,
 		af_line,
-		active_mod_names, rb_note,
+		active_mod_names, rb_note, boon_note,
 		float(floor_state.get("rarity_bonus", 0.0)) * 100.0,
 		alive_count, alive_gold, alive_elite, dual_tag, ev_left,
 		int(snap.get("wood", 0)), int(snap.get("water", 0)),

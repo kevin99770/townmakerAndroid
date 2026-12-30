@@ -28,6 +28,8 @@ var realm_events_raw: Dictionary = {}
 var craft_cards_raw: Dictionary = {}
 var achievements_raw: Dictionary = {}
 var tutorial_quests_raw: Dictionary = {}
+var realm_boons_raw: Dictionary = {}
+var bounties_raw: Dictionary = {}
 
 var elements_by_id: Dictionary = {}
 var statuses_by_id: Dictionary = {}
@@ -44,6 +46,8 @@ var cosmetics_by_id: Dictionary = {}
 var realm_events_by_id: Dictionary = {}
 var craft_cards_by_id: Dictionary = {}
 var achievements_by_id: Dictionary = {}
+var realm_boons_by_id: Dictionary = {}
+var bounties_by_id: Dictionary = {}
 var tower_floors_by_number: Dictionary = {}
 
 
@@ -75,6 +79,8 @@ func load_all() -> bool:
 	craft_cards_raw = _load_json("craft_cards.json")
 	achievements_raw = _load_json("achievements.json")
 	tutorial_quests_raw = _load_json("tutorial_quests.json")
+	realm_boons_raw = _load_json("realm_boons.json")
+	bounties_raw = _load_json("bounties.json")
 
 	elements_by_id = _index_array(elements_raw.get("elements", []))
 	statuses_by_id = _index_array(statuses_raw.get("statuses", []))
@@ -91,6 +97,8 @@ func load_all() -> bool:
 	realm_events_by_id = _index_array(realm_events_raw.get("events", []))
 	craft_cards_by_id = _index_array(craft_cards_raw.get("cards", []))
 	achievements_by_id = _index_array(achievements_raw.get("achievements", []))
+	realm_boons_by_id = _index_array(realm_boons_raw.get("boons", []))
+	bounties_by_id = _index_array(bounties_raw.get("bounties", []))
 	tower_floors_by_number = _load_tower_floors()
 
 	is_loaded = load_errors.is_empty()
@@ -309,7 +317,10 @@ func get_stat_display_name(stat_key: String) -> String:
 		"elem_dmg_wood": "木傷加成",
 		"elem_dmg_water": "水傷加成",
 		"elem_dmg_fire": "火傷加成",
-		"elem_dmg_earth": "土傷加成"
+		"elem_dmg_earth": "土傷加成",
+		"reaction_damage_bonus": "元素反應增幅",
+		"execute_damage_bonus": "斬殺增傷",
+		"barrier_extra_shred": "額外破盾"
 	}
 	return str(map.get(stat_key, stat_key))
 
@@ -321,7 +332,8 @@ func is_ratio_stat(stat_key: String) -> bool:
 		"damage_bonus_ratio", "damage_reduction_ratio",
 		"double_strike_bonus", "thorns_reflect_ratio", "status_damage_bonus", "dodge_counter_ratio", "all_elem_dmg",
 		"res_wood", "res_water", "res_fire", "res_earth",
-		"elem_dmg_wood", "elem_dmg_water", "elem_dmg_fire", "elem_dmg_earth"
+		"elem_dmg_wood", "elem_dmg_water", "elem_dmg_fire", "elem_dmg_earth",
+		"reaction_damage_bonus", "execute_damage_bonus"
 	]
 
 
@@ -469,6 +481,26 @@ func get_achievement(ach_id: String) -> Dictionary:
 
 func get_all_achievements() -> Array:
 	return achievements_raw.get("achievements", [])
+
+
+func get_elemental_reactions() -> Array:
+	return elements_raw.get("reactions", [])
+
+
+func get_realm_boon(boon_id: String) -> Dictionary:
+	return realm_boons_by_id.get(boon_id, {})
+
+
+func get_all_realm_boons() -> Array:
+	return realm_boons_raw.get("boons", [])
+
+
+func get_bounty(bounty_id: String) -> Dictionary:
+	return bounties_by_id.get(bounty_id, {})
+
+
+func get_all_bounties() -> Array:
+	return bounties_raw.get("bounties", [])
 
 
 func _index_array(entries: Array) -> Dictionary:

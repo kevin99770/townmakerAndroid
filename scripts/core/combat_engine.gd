@@ -13,6 +13,8 @@ var status_system: StatusSystemRef
 var rng: RandomNumberGenerator
 var _elements_raw: Dictionary
 var _statuses_by_id: Dictionary
+var reactions_list: Array = []
+var tactical_cfg: Dictionary = {}
 
 
 func _init(
@@ -31,7 +33,9 @@ func _init(
 			var elem: Dictionary = elem_variant
 			elements_by_id[str(elem.get("id", ""))] = elem
 	element_multipliers = p_elements_raw.get("multipliers", {"strong": 1.35, "weak": 0.75, "same": 0.85, "neutral": 1.0})
+	reactions_list = p_elements_raw.get("reactions", [])
 	combat_balance = p_combat_balance
+	tactical_cfg = combat_balance.get("tactical_mechanics", {})
 	skills_by_id = p_skills_by_id
 	items_by_id = p_items_by_id
 	status_system = StatusSystemRef.new(p_statuses_by_id)
@@ -142,10 +146,21 @@ func calculate_damage(
 	var elem_dmg_map: Dictionary = attacker.get("element_damage_bonus", {})
 	var elem_dmg_bonus: float = float(elem_dmg_map.get(attack_element, 0.0))
 	var status_dmg_bonus: float = float(attacker.get("status_damage_bonus", 0.0)) if _has_any_debuff(defender) else 0.0
-	var bonus_dmg_mult: float = 1.0 + float(attacker.get("damage_bonus_ratio", 0.0)) + elem_dmg_bonus + status_dmg_bonus
+	var exec_bonus: float = 0.0
+	var raw_exec: float = float(attacker.get("execute_damage_bonus", 0.0))
+	if raw_exec > 0.0:
+		var def_max_hp: float = maxf(1.0, float(defender.get("max_hp", 1)))
+		if float(defender.get("hp", 0)) / def_max_hp <= 0.50:
+			exec_bonus = raw_exec
+	var bonus_dmg_mult: float = 1.0 + float(attacker.get("damage_bonus_ratio", 0.0)) + elem_dmg_bonus + status_dmg_bonus + exec_bonus
 	var dmg_reduction_mult: float = max(0.1, 1.0 - float(defender.get("damage_reduction_ratio", 0.0)))
 
-	var final_float: float = base_damage * matchup_mult * res_mult * crit_mult * shatter_mult * bonus_dmg_mult * dmg_reduction_mult * guard_mult
+	var barrier_active: bool = int(defender.get("barrier_points", 0)) > 0
+	var barrier_mult: float = (1.0 - float(tactical_cfg.get("barrier_damage_reduction", 0.45))) if barrier_active else 1.0
+	var broken_vuln_active: bool = int(defender.get("broken_vuln_turns", 0)) > 0
+	var broken_mult: float = (1.0 + float(tactical_cfg.get("barrier_break_vuln_ratio", 0.35))) if broken_vuln_active else 1.0
+
+	var final_float: float = base_damage * matchup_mult * res_mult * crit_mult * shatter_mult * bonus_dmg_mult * dmg_reduction_mult * guard_mult * barrier_mult * broken_mult
 	var final_damage: int = max(min_damage, int(round(final_float)))
 
 	return {
@@ -156,7 +171,10 @@ func calculate_damage(
 		"shatter_multiplier": shatter_mult,
 		"status_damage_bonus": status_dmg_bonus,
 		"is_crit": is_crit,
-		"crit_multiplier": crit_mult
+		"crit_multiplier": crit_mult,
+		"barrier_active": barrier_active,
+		"broken_vuln_active": broken_vuln_active,
+		"execute_bonus": exec_bonus
 	}
 
 
@@ -175,6 +193,248 @@ func tick_cooldowns(unit: Dictionary, skip_skill_id: String = "") -> void:
 			cds[skill_id] = next_val
 
 
+## 純查詢：預覽此次攻擊／技能對目標將觸發的元素反應（或潮濕→冰凍升級）。
+func preview_elemental_reaction(attack_element: String, defender: Dictionary, applies_status_id: String = "") -> Dictionary:
+	var active_sts: Variant = defender.get("statuses", {})
+	if typeof(active_sts) != TYPE_DICTIONARY:
+		return {}
+	var st_dict: Dictionary = active_sts
+	if attack_element != "physical" and not attack_element.is_empty():
+		for rxn_v: Variant in reactions_list:
+			if typeof(rxn_v) != TYPE_DICTIONARY:
+				continue
+			var rxn: Dictionary = rxn_v
+			for pair_v: Variant in rxn.get("trigger_pairs", []):
+				if typeof(pair_v) != TYPE_DICTIONARY:
+					continue
+				var pair: Dictionary = pair_v
+				var req_atk: String = str(pair.get("attack", ""))
+				var req_st: String = str(pair.get("status", ""))
+				if req_atk == attack_element and st_dict.has(req_st):
+					var entry: Dictionary = st_dict[req_st]
+					var stacks: int = max(1, int(entry.get("stacks", 1))) if typeof(entry) == TYPE_DICTIONARY else 1
+					return {
+						"id": str(rxn.get("id", "")),
+						"name_zh": str(rxn.get("name_zh", "")),
+						"short_zh": str(rxn.get("short_zh", rxn.get("name_zh", ""))),
+						"color_hex": str(rxn.get("color_hex", "#FFD54F")),
+						"matched_status": req_st,
+						"stacks": stacks,
+						"shield_break_bonus": int(rxn.get("shield_break_bonus", 0)),
+						"desc": str(rxn.get("desc", "")),
+						"def": rxn
+					}
+	if applies_status_id == "wet" and st_dict.has("wet"):
+		return {
+			"id": "freeze_upgrade",
+			"name_zh": "凍結",
+			"short_zh": "❄凍結",
+			"color_hex": "#81D4FA",
+			"matched_status": "wet",
+			"stacks": 1,
+			"shield_break_bonus": 0,
+			"desc": "潮濕再受水技，立刻冰凍跳過敵人下回合！"
+		}
+	return {}
+
+
+func _get_barrier_shred_amount(actor: Dictionary, target: Dictionary, attack_element: String, reaction_bonus: int = 0) -> int:
+	if int(target.get("barrier_points", 0)) <= 0:
+		return 0
+	var b_elem: String = str(target.get("barrier_element", target.get("element", "wood")))
+	var base_shred: int = 0
+	if get_element_multiplier(attack_element, b_elem) > 1.05:
+		base_shred = int(tactical_cfg.get("barrier_hit_weakness", 2))
+	elif attack_element == b_elem:
+		base_shred = 0
+	else:
+		base_shred = int(tactical_cfg.get("barrier_hit_normal", 1))
+	if base_shred <= 0:
+		return 0
+	return base_shred + max(0, int(actor.get("barrier_extra_shred", 0))) + max(0, reaction_bonus)
+
+
+func _interrupt_charging_target(target: Dictionary) -> Dictionary:
+	if str(target.get("charge_state", "")) != "charging" or int(target.get("hp", 0)) <= 0:
+		return {"interrupted": false, "damage": 0}
+	target["charge_state"] = ""
+	target["charge_counter"] = 0
+	var min_d: int = int(tactical_cfg.get("charge_interrupt_min_damage", 16))
+	var ratio_d: float = float(tactical_cfg.get("charge_interrupt_hp_ratio", 0.14))
+	var dmg: int = max(min_d, int(round(float(target.get("max_hp", 100)) * ratio_d)))
+	status_system.apply_damage_with_shield(target, dmg)
+	return {"interrupted": true, "damage": dmg}
+
+
+func _resolve_elemental_reaction(
+	actor: Dictionary,
+	target: Dictionary,
+	attack_element: String,
+	hit_damage: int,
+	skip_apply_status_id: String = ""
+) -> Dictionary:
+	var prev: Dictionary = preview_elemental_reaction(attack_element, target, "")
+	if prev.is_empty() or not prev.has("def"):
+		return {}
+	var rxn: Dictionary = prev["def"]
+	var rxn_id: String = str(rxn.get("id", ""))
+	var matched_st: String = str(prev.get("matched_status", ""))
+	var stacks: int = max(1, int(prev.get("stacks", 1)))
+	var r_mult: float = 1.0 + maxf(0.0, float(actor.get("reaction_damage_bonus", 0.0)))
+
+	var out: Dictionary = {
+		"id": rxn_id,
+		"name_zh": str(rxn.get("name_zh", rxn_id)),
+		"short_zh": str(rxn.get("short_zh", rxn_id)),
+		"color_hex": str(rxn.get("color_hex", "#FFD54F")),
+		"matched_status": matched_st,
+		"stacks": stacks,
+		"bonus_damage": 0,
+		"healed_hp": 0,
+		"shield_added": 0,
+		"shield_break_bonus": int(rxn.get("shield_break_bonus", 0)),
+		"status_applied": {},
+		"refund_mp": 0,
+		"cd_reduced": false
+	}
+
+	match rxn_id:
+		"wildfire":
+			var atk_m: float = float(rxn.get("base_atk_mult", 0.50)) + float(rxn.get("per_stack_mult", 0.22)) * float(stacks)
+			var w_dmg: int = max(int(rxn.get("min_damage", 10)), int(round(float(actor.get("atk", 10)) * atk_m * r_mult)))
+			if int(target.get("hp", 0)) > 0:
+				status_system.apply_damage_with_shield(target, w_dmg)
+			out["bonus_damage"] = w_dmg
+		"vaporize":
+			var v_dmg: int = max(int(rxn.get("min_damage", 8)), int(round(float(max(1, hit_damage)) * float(rxn.get("bonus_damage_ratio", 0.42)) * r_mult)))
+			if int(target.get("hp", 0)) > 0:
+				status_system.apply_damage_with_shield(target, v_dmg)
+			out["bonus_damage"] = v_dmg
+		"bloom":
+			var h_val: int = max(int(rxn.get("min_heal", 10)), int(round(float(actor.get("max_hp", 120)) * float(rxn.get("heal_max_hp_ratio", 0.09)) * r_mult)))
+			if bool(actor.get("disable_hp_regen", false)):
+				actor["shield"] = int(actor.get("shield", 0)) + h_val
+				out["shield_added"] = h_val
+			else:
+				var hp_b: int = int(actor.get("hp", 0))
+				var max_h: int = int(actor.get("max_hp", 120))
+				actor["hp"] = min(max_h, hp_b + h_val)
+				out["healed_hp"] = int(actor["hp"]) - hp_b
+		"crystallize":
+			var raw_sh: float = (float(actor.get("atk", 10)) * float(rxn.get("shield_atk_ratio", 0.70)) + float(actor.get("def", 6)) * float(rxn.get("shield_def_ratio", 0.65))) * r_mult
+			var sh_v: int = max(int(rxn.get("min_shield", 16)), int(round(raw_sh)))
+			actor["shield"] = int(actor.get("shield", 0)) + sh_v
+			out["shield_added"] = sh_v
+
+	# 依 consume_mode 消耗對應狀態層數（保留清單如 freeze 不消耗）
+	var preserve: Array = rxn.get("preserve_statuses", [])
+	if not preserve.has(matched_st):
+		var t_sts: Dictionary = status_system.ensure_container(target)
+		if t_sts.has(matched_st):
+			if str(rxn.get("consume_mode", "all_stacks")) == "one_stack":
+				var cur_e: Dictionary = t_sts[matched_st]
+				var cur_s: int = int(cur_e.get("stacks", 1))
+				if cur_s > 1:
+					cur_e["stacks"] = cur_s - 1
+					t_sts[matched_st] = cur_e
+				else:
+					t_sts.erase(matched_st)
+			else:
+				t_sts.erase(matched_st)
+
+	var ap_raw: Variant = rxn.get("apply_status", null)
+	if typeof(ap_raw) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
+		var ap_d: Dictionary = ap_raw
+		var ap_id: String = str(ap_d.get("id", ""))
+		if not ap_id.is_empty() and ap_id != skip_apply_status_id:
+			out["status_applied"] = status_system.apply_status(target, ap_id, int(ap_d.get("stacks", 1)), -1, float(actor.get("atk", 10)))
+
+	# 聖印「奧術迴響」：元素反應回魔＋減 CD
+	var mp_ref: int = max(0, int(actor.get("reaction_refund_mp", 0)))
+	if mp_ref > 0 and int(actor.get("hp", 0)) > 0:
+		var mp_b: int = int(actor.get("mp", 0))
+		actor["mp"] = min(int(actor.get("max_mp", 50)), mp_b + mp_ref)
+		out["refund_mp"] = int(actor["mp"]) - mp_b
+	var cd_red: int = max(0, int(actor.get("reaction_cd_reduce", 0)))
+	if cd_red > 0:
+		var cds_d: Dictionary = actor.get("cooldowns", {})
+		var reduced_any: bool = false
+		for ck: String in cds_d.keys().duplicate():
+			var nv: int = int(cds_d[ck]) - cd_red
+			reduced_any = true
+			if nv <= 0:
+				cds_d.erase(ck)
+			else:
+				cds_d[ck] = nv
+		actor["cooldowns"] = cds_d
+		out["cd_reduced"] = reduced_any
+
+	return out
+
+
+func _apply_barrier_shred(actor: Dictionary, target: Dictionary, attack_element: String, reaction_bonus: int = 0) -> Dictionary:
+	var cur_pts: int = int(target.get("barrier_points", 0))
+	if cur_pts <= 0 or int(target.get("hp", 0)) <= 0:
+		return {}
+	var shred: int = _get_barrier_shred_amount(actor, target, attack_element, reaction_bonus)
+	if shred <= 0:
+		return {"shred": 0, "immune": true, "remaining": cur_pts, "broken": false, "bonus_damage": 0, "interrupted_charge": false, "interrupt_damage": 0}
+	var rem: int = max(0, cur_pts - shred)
+	target["barrier_points"] = rem
+	var res := {
+		"shred": shred,
+		"immune": false,
+		"remaining": rem,
+		"broken": false,
+		"bonus_damage": 0,
+		"interrupted_charge": false,
+		"interrupt_damage": 0
+	}
+	if rem == 0:
+		res["broken"] = true
+		var b_min: int = int(tactical_cfg.get("barrier_break_min_damage", 15))
+		var b_ratio: float = float(tactical_cfg.get("barrier_break_bonus_hp_ratio", 0.12))
+		var b_dmg: int = max(b_min, int(round(float(target.get("max_hp", 100)) * b_ratio)))
+		status_system.apply_damage_with_shield(target, b_dmg)
+		res["bonus_damage"] = b_dmg
+		target["broken_vuln_turns"] = max(int(target.get("broken_vuln_turns", 0)), int(tactical_cfg.get("barrier_break_vuln_turns", 2)))
+		target["stunned_turns"] = max(int(target.get("stunned_turns", 0)), int(tactical_cfg.get("barrier_break_stun_turns", 1)))
+		if str(target.get("charge_state", "")) == "charging" and int(target.get("hp", 0)) > 0:
+			var intr: Dictionary = _interrupt_charging_target(target)
+			res["interrupted_charge"] = bool(intr.get("interrupted", false))
+			res["interrupt_damage"] = int(intr.get("damage", 0))
+	return res
+
+
+## 決定敵人本回合戰術行動（固定主塔與隨機秘境共用）。
+func decide_enemy_action(enemy_unit: Dictionary, _mode: String = "tower") -> Dictionary:
+	if status_system.has_status(enemy_unit, "freeze") or int(enemy_unit.get("stunned_turns", 0)) > 0:
+		return {"type": "attack"}
+	if str(enemy_unit.get("charge_state", "")) == "charging":
+		return {"type": "charge_release"}
+	var cs_raw: Variant = enemy_unit.get("charge_skill", null)
+	if typeof(cs_raw) != TYPE_DICTIONARY or (cs_raw as Dictionary).is_empty():
+		var e_def: Dictionary = enemy_unit.get("_def", {})
+		cs_raw = e_def.get("charge_skill", null)
+	if typeof(cs_raw) == TYPE_DICTIONARY and not (cs_raw as Dictionary).is_empty():
+		var cs: Dictionary = cs_raw
+		var every_n: int = max(2, int(cs.get("every_turns", 3)))
+		if int(enemy_unit.get("charge_counter", 0)) + 1 >= every_n:
+			return {"type": "charge_prepare"}
+	return {"type": "attack"}
+
+
+func _get_enemy_charge_skill(unit: Dictionary) -> Dictionary:
+	var cs_raw: Variant = unit.get("charge_skill", null)
+	if typeof(cs_raw) == TYPE_DICTIONARY and not (cs_raw as Dictionary).is_empty():
+		return cs_raw as Dictionary
+	var e_def: Dictionary = unit.get("_def", {})
+	var def_cs: Variant = e_def.get("charge_skill", null)
+	if typeof(def_cs) == TYPE_DICTIONARY:
+		return def_cs as Dictionary
+	return {}
+
+
 ## 執行一次玩家或敵人行動；統一強制 Q3/Q6 規則（禁戰鬥換裝、主塔無撤退、用道具耗 1 回合）。
 func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, mode: String = "tower") -> Dictionary:
 	var turn_rules: Dictionary = combat_balance.get("turn_rules", {})
@@ -187,10 +447,30 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 	if action_type == "retreat" and mode == "tower" and not bool(turn_rules.get("allow_tower_retreat", false)):
 		return {"ok": false, "consumes_turn": false, "error": "tower_retreat_forbidden"}
 
+	if int(actor.get("stunned_turns", 0)) > 0:
+		actor["stunned_turns"] = max(0, int(actor.get("stunned_turns", 0)) - 1)
+		actor["charge_state"] = ""
+		actor["charge_counter"] = 0
+		tick_cooldowns(actor)
+		var stunned_end: Dictionary = status_system.tick_turn_end(actor)
+		if int(actor.get("broken_vuln_turns", 0)) > 0:
+			actor["broken_vuln_turns"] = int(actor.get("broken_vuln_turns", 0)) - 1
+		return {
+			"ok": true,
+			"consumes_turn": true,
+			"skipped_by_stun": true,
+			"start_tick": {},
+			"end_tick": stunned_end
+		}
+
 	var start_tick: Dictionary = status_system.tick_turn_start(actor)
 	if bool(start_tick.get("skip_turn", false)):
+		actor["charge_state"] = ""
+		actor["charge_counter"] = 0
 		tick_cooldowns(actor)
 		var frozen_end: Dictionary = status_system.tick_turn_end(actor)
+		if int(actor.get("broken_vuln_turns", 0)) > 0:
+			actor["broken_vuln_turns"] = int(actor.get("broken_vuln_turns", 0)) - 1
 		return {
 			"ok": true,
 			"consumes_turn": true,
@@ -203,11 +483,65 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 	var result: Dictionary = {"ok": true, "consumes_turn": true, "action_type": action_type, "start_tick": start_tick}
 
 	match action_type:
+		"charge_prepare":
+			var cs_prep: Dictionary = _get_enemy_charge_skill(actor)
+			actor["charge_state"] = "charging"
+			actor["charge_counter"] = 0
+			result["charge_name"] = str(cs_prep.get("name_zh", "蓄力重擊"))
+			result["charge_element"] = str(actor.get("element", cs_prep.get("element", "fire")))
+
+		"charge_release":
+			var cs_rel: Dictionary = _get_enemy_charge_skill(actor)
+			actor["charge_state"] = ""
+			actor["charge_counter"] = 0
+			var c_elem: String = str(actor.get("element", cs_rel.get("element", "physical")))
+			var c_mult: float = float(cs_rel.get("damage_mult", float(tactical_cfg.get("charge_default_damage_mult", 1.85))))
+			result["charge_name"] = str(cs_rel.get("name_zh", "蓄力重擊"))
+			result["charge_element"] = c_elem
+			var target_was_guarding: bool = bool(target.get("is_guarding", false))
+			if _roll_dodge(target, actor):
+				result["dodged"] = true
+				result["damage"] = {"final_damage": 0, "is_crit": false, "dodged": true, "matchup_multiplier": 1.0}
+				result["hit"] = {"hp_damage": 0, "absorbed": 0, "dodged": true}
+				var dc_chg: Dictionary = _apply_dodge_counter(target, actor)
+				if not dc_chg.is_empty():
+					result["dodge_counter"] = dc_chg
+			else:
+				var c_crit: bool = _roll_crit(actor, target)
+				var c_calc: Dictionary = calculate_damage(actor, target, c_elem, c_mult, c_crit, target_was_guarding)
+				var c_hit: Dictionary = status_system.apply_damage_with_shield(target, int(c_calc["final_damage"]))
+				result["damage"] = c_calc
+				result["hit"] = c_hit
+				var c_th: int = _apply_thorns_reflect(actor, target, int(c_calc["final_damage"]))
+				if c_th > 0:
+					result["thorns_damage"] = int(result.get("thorns_damage", 0)) + c_th
+				var c_st_raw: Variant = cs_rel.get("apply_status", null)
+				if typeof(c_st_raw) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0 and not target_was_guarding:
+					var c_st: Dictionary = c_st_raw
+					result["status_applied"] = status_system.apply_status(target, str(c_st.get("id", "")), int(c_st.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+				# 完美格擋反制：以防禦架勢接下蓄力大招，減傷並自動反擊 + 回 MP
+				if target_was_guarding and int(target.get("hp", 0)) > 0 and int(actor.get("hp", 0)) > 0:
+					var pg_ratio: float = float(tactical_cfg.get("charge_guard_counter_ratio", 0.65))
+					var pg_mp: int = int(tactical_cfg.get("charge_guard_mp_bonus", 10))
+					var t_elem: String = str(target.get("attack_element", target.get("element", "physical")))
+					var pg_crit: bool = _roll_crit(target, actor)
+					var pg_calc: Dictionary = calculate_damage(target, actor, t_elem, pg_ratio, pg_crit, false)
+					var pg_hit: Dictionary = status_system.apply_damage_with_shield(actor, int(pg_calc["final_damage"]))
+					var t_mp_b: int = int(target.get("mp", 0))
+					target["mp"] = min(int(target.get("max_mp", 50)), t_mp_b + pg_mp)
+					result["perfect_guard_counter"] = {
+						"damage": pg_calc,
+						"hit": pg_hit,
+						"mp_recovered": int(target["mp"]) - t_mp_b
+					}
+
 		"attack":
 			var atk_elem: String = str(actor.get("attack_element", actor.get("element", "physical")))
 			var mp_gain: int = int(dmg_cfg.get("basic_attack_mp_recovery", 4))
 			actor["mp"] = min(int(actor.get("max_mp", 50)), int(actor.get("mp", 0)) + mp_gain)
 			result["mp_recovered"] = mp_gain
+			if not _get_enemy_charge_skill(actor).is_empty():
+				actor["charge_counter"] = int(actor.get("charge_counter", 0)) + 1
 			if _roll_dodge(target, actor):
 				result["dodged"] = true
 				result["damage"] = {"final_damage": 0, "is_crit": false, "dodged": true, "matchup_multiplier": 1.0}
@@ -232,11 +566,24 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 				if th_dmg > 0:
 					result["thorns_damage"] = int(result.get("thorns_damage", 0)) + th_dmg
 
+				var rxn_atk: Dictionary = _resolve_elemental_reaction(actor, target, atk_elem, int(calc["final_damage"]))
+				if not rxn_atk.is_empty():
+					result["elemental_reaction"] = rxn_atk
+				if int(target.get("hp", 0)) > 0:
+					var br_atk: Dictionary = _apply_barrier_shred(actor, target, atk_elem, int(rxn_atk.get("shield_break_bonus", 0)))
+					if not br_atk.is_empty():
+						result["barrier_break"] = br_atk
+						if bool(br_atk.get("interrupted_charge", false)):
+							result["charge_interrupted"] = {"interrupted": true, "damage": int(br_atk.get("interrupt_damage", 0))}
+
 				var on_hit: Variant = actor.get("on_hit_status", null)
 				if typeof(on_hit) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
 					var on_hit_dict: Dictionary = on_hit
 					if rng.randf() <= float(on_hit_dict.get("chance", 0.0)):
-						result["status_applied"] = status_system.apply_status(target, str(on_hit_dict.get("id", "")), int(on_hit_dict.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+						var st_a: Dictionary = status_system.apply_status(target, str(on_hit_dict.get("id", "")), int(on_hit_dict.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+						result["status_applied"] = st_a
+						if (bool(st_a.get("upgraded_to_freeze", false)) or str(st_a.get("status_id", "")) == "freeze") and str(target.get("charge_state", "")) == "charging":
+							result["charge_interrupted"] = _interrupt_charging_target(target)
 
 				# 速度疾速連擊（Headless 共用：固定主塔與隨機秘境皆生效，不遞迴連擊）
 				if int(target.get("hp", 0)) > 0 and int(actor.get("hp", 0)) > 0:
@@ -376,10 +723,25 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 						actor["shield"] = int(actor.get("shield", 0)) + on_hit_sh
 						result["skill_shield_added"] = on_hit_sh
 
+					# 先結算跨元素反應（避免剛掛上的新異常立刻自我抵銷），再削元素護盾，最後附加技能本身異常
+					var skill_st_id: String = str((status_info as Dictionary).get("id", "")) if typeof(status_info) == TYPE_DICTIONARY else ""
+					var rxn_sk: Dictionary = _resolve_elemental_reaction(actor, target, s_elem, total_final_dmg, skill_st_id)
+					if not rxn_sk.is_empty():
+						result["elemental_reaction"] = rxn_sk
+					if int(target.get("hp", 0)) > 0:
+						var br_sk: Dictionary = _apply_barrier_shred(actor, target, s_elem, int(rxn_sk.get("shield_break_bonus", 0)))
+						if not br_sk.is_empty():
+							result["barrier_break"] = br_sk
+							if bool(br_sk.get("interrupted_charge", false)):
+								result["charge_interrupted"] = {"interrupted": true, "damage": int(br_sk.get("interrupt_damage", 0))}
+
 					if typeof(status_info) == TYPE_DICTIONARY and int(target.get("hp", 0)) > 0:
 						var st_enemy: Dictionary = status_info
 						if rng.randf() <= float(st_enemy.get("chance", 1.0)):
-							result["status_applied"] = status_system.apply_status(target, str(st_enemy.get("id", "")), int(st_enemy.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+							var st_res_sk: Dictionary = status_system.apply_status(target, str(st_enemy.get("id", "")), int(st_enemy.get("stacks", 1)), -1, float(actor.get("atk", 1)))
+							result["status_applied"] = st_res_sk
+							if (bool(st_res_sk.get("upgraded_to_freeze", false)) or str(st_res_sk.get("status_id", "")) == "freeze") and str(target.get("charge_state", "")) == "charging":
+								result["charge_interrupted"] = _interrupt_charging_target(target)
 
 		"defend":
 			actor["is_guarding"] = true
@@ -415,6 +777,8 @@ func execute_action(actor: Dictionary, target: Dictionary, action: Dictionary, m
 		var cast_skill_id: String = str(action.get("skill_id", "")) if action_type == "skill" else ""
 		tick_cooldowns(actor, cast_skill_id)
 		result["end_tick"] = status_system.tick_turn_end(actor)
+		if int(actor.get("broken_vuln_turns", 0)) > 0:
+			actor["broken_vuln_turns"] = int(actor.get("broken_vuln_turns", 0)) - 1
 		# 回合結束回血／回魔（角色仍存活時生效；血債血償核心關閉自然回血）
 		if int(actor.get("hp", 0)) > 0:
 			var hp_regen: int = 0 if bool(actor.get("disable_hp_regen", false)) else max(0, int(actor.get("hp_regen_per_turn", 0)))
@@ -518,6 +882,7 @@ func check_and_trigger_boss_phase2(boss_unit: Dictionary, target_unit: Dictionar
 	var element_shifted: bool = false
 	if not elem_shift.is_empty():
 		boss_unit["element"] = elem_shift
+		boss_unit["barrier_element"] = elem_shift
 		element_shifted = true
 		var res_map: Dictionary = (boss_unit.get("resistances", {}) as Dictionary).duplicate(true)
 		res_map[elem_shift] = maxf(float(res_map.get(elem_shift, 0.0)), 0.40)
@@ -525,6 +890,12 @@ func check_and_trigger_boss_phase2(boss_unit: Dictionary, target_unit: Dictionar
 		for weak_v: Variant in shift_elem_def.get("weak_to", []):
 			res_map[str(weak_v)] = minf(float(res_map.get(str(weak_v), 0.0)), -0.15)
 		boss_unit["resistances"] = res_map
+
+	var barrier_restored: int = max(0, int(p2_cfg.get("barrier_restore", 0)))
+	if barrier_restored > 0:
+		var new_bmax: int = max(int(boss_unit.get("barrier_max", 0)), barrier_restored)
+		boss_unit["barrier_max"] = new_bmax
+		boss_unit["barrier_points"] = barrier_restored
 
 	var status_applied: Dictionary = {}
 	var st_cfg: Variant = p2_cfg.get("apply_status_to_player", null)
@@ -545,6 +916,7 @@ func check_and_trigger_boss_phase2(boss_unit: Dictionary, target_unit: Dictionar
 		"crit_bonus": crit_bonus,
 		"element_shifted": element_shifted,
 		"element_after": str(boss_unit.get("element", "physical")),
+		"barrier_restored": barrier_restored,
 		"status_applied": status_applied,
 		"vfx_element": str(p2_cfg.get("vfx_element", boss_unit.get("element", "fire")))
 	}
@@ -637,13 +1009,15 @@ func _roll_crit(actor: Dictionary, target: Dictionary = {}, extra_flat_crit: flo
 	return rng.randf() < crit_chance
 
 
-## 無頭預估單次行動（普攻或技能）的非暴擊／暴擊傷害與回復／護盾數值，供主塔戰鬥按鈕即時預覽共用。
+## 無頭預估單次行動（普攻或技能）的非暴擊／暴擊傷害、回復／護盾、元素反應與削盾值，供主塔戰鬥按鈕即時預覽共用。
 func preview_action_damage(attacker: Dictionary, defender: Dictionary, action: Dictionary) -> Dictionary:
 	var atype: String = str(action.get("type", "attack"))
 	if atype == "attack":
 		var atk_elem: String = str(attacker.get("attack_element", attacker.get("element", "physical")))
 		var calc: Dictionary = calculate_damage(attacker, defender, atk_elem, 1.0, false, bool(defender.get("is_guarding", false)))
 		var crit_calc: Dictionary = calculate_damage(attacker, defender, atk_elem, 1.0, true, bool(defender.get("is_guarding", false)))
+		var rxn_prev: Dictionary = preview_elemental_reaction(atk_elem, defender, "")
+		var shred_v: int = _get_barrier_shred_amount(attacker, defender, atk_elem, int(rxn_prev.get("shield_break_bonus", 0)))
 		return {
 			"kind": "damage",
 			"hits": 1,
@@ -651,7 +1025,9 @@ func preview_action_damage(attacker: Dictionary, defender: Dictionary, action: D
 			"total": int(calc["final_damage"]),
 			"crit_total": int(crit_calc["final_damage"]),
 			"matchup_multiplier": float(calc["matchup_multiplier"]),
-			"bonus_triggered": false
+			"bonus_triggered": false,
+			"reaction": rxn_prev,
+			"barrier_shred": shred_v
 		}
 	if atype == "skill":
 		var sid: String = str(action.get("skill_id", ""))
@@ -686,6 +1062,10 @@ func preview_action_damage(attacker: Dictionary, defender: Dictionary, action: D
 		var hits: int = max(1, int(eff.get("hits", 1)))
 		var calc_s: Dictionary = calculate_damage(attacker, defender, sk_elem, mult, false, bool(defender.get("is_guarding", false)))
 		var crit_s: Dictionary = calculate_damage(attacker, defender, sk_elem, mult, true, bool(defender.get("is_guarding", false)))
+		var ap_raw: Variant = sk.get("apply_status", null)
+		var ap_st: String = str((ap_raw as Dictionary).get("id", "")) if typeof(ap_raw) == TYPE_DICTIONARY else ""
+		var rxn_s: Dictionary = preview_elemental_reaction(sk_elem, defender, ap_st)
+		var shred_s: int = _get_barrier_shred_amount(attacker, defender, sk_elem, int(rxn_s.get("shield_break_bonus", 0)))
 		return {
 			"kind": "damage",
 			"hits": hits,
@@ -694,7 +1074,9 @@ func preview_action_damage(attacker: Dictionary, defender: Dictionary, action: D
 			"crit_total": int(crit_s["final_damage"]) * hits,
 			"matchup_multiplier": float(calc_s["matchup_multiplier"]),
 			"bonus_triggered": bonus_triggered,
-			"shield_on_hit": int(eff.get("shield_on_hit", 0))
+			"shield_on_hit": int(eff.get("shield_on_hit", 0)),
+			"reaction": rxn_s,
+			"barrier_shred": shred_s
 		}
 	return {"kind": "none"}
 
@@ -745,7 +1127,8 @@ func simulate_quick_sweep(
 		sim_eng.execute_action(h_copy, e_copy, {"type": "attack"}, mode)
 		if int(e_copy.get("hp", 0)) <= 0 or int(h_copy.get("hp", 0)) <= 0:
 			break
-		sim_eng.execute_action(e_copy, h_copy, {"type": "attack"}, mode)
+		var e_act: Dictionary = sim_eng.decide_enemy_action(e_copy, mode)
+		sim_eng.execute_action(e_copy, h_copy, e_act, mode)
 		if int(e_copy.get("hp", 0)) <= 0 or int(h_copy.get("hp", 0)) <= 0:
 			break
 	var rem_hp: int = max(0, int(h_copy.get("hp", 0)))
@@ -778,7 +1161,7 @@ func simulate_quick_sweep(
 	}
 
 
-## 無頭預估敵方下一回合行動意圖（含冰凍跳過、未防禦／防禦預期來傷、異常機率與頭目半血二階血線預告）。
+## 無頭預估敵方下一回合行動意圖（含冰凍／暈眩跳過、蓄力預告／釋放、元素護盾、未防禦／防禦預期來傷、異常機率與頭目半血二階血線預告）。
 func preview_enemy_intent(enemy_unit: Dictionary, hero_unit: Dictionary) -> Dictionary:
 	var e_def: Dictionary = enemy_unit.get("_def", {})
 	var max_hp: int = max(1, int(enemy_unit.get("max_hp", 1)))
@@ -795,32 +1178,104 @@ func preview_enemy_intent(enemy_unit: Dictionary, hero_unit: Dictionary) -> Dict
 		st_id = str(oh_d.get("id", oh_d.get("status_id", "")))
 		st_chance = clampf(float(oh_d.get("chance", 0.0)), 0.0, 1.0)
 
-	if status_system.has_status(enemy_unit, "freeze"):
+	var bar_pts: int = max(0, int(enemy_unit.get("barrier_points", 0)))
+	var bar_max: int = max(0, int(enemy_unit.get("barrier_max", 0)))
+	var bar_elem: String = str(enemy_unit.get("barrier_element", enemy_unit.get("element", "wood")))
+	var vuln_t: int = max(0, int(enemy_unit.get("broken_vuln_turns", 0)))
+	var cs: Dictionary = _get_enemy_charge_skill(enemy_unit)
+	var chg_name: String = str(cs.get("name_zh", "蓄力重擊")) if not cs.is_empty() else ""
+	var chg_elem: String = str(enemy_unit.get("element", cs.get("element", "physical")))
+
+	if int(enemy_unit.get("stunned_turns", 0)) > 0:
 		return {
-			"frozen": true,
+			"frozen": false,
+			"stunned": true,
+			"intent_type": "stunned",
 			"expected_damage": 0,
 			"guard_damage": 0,
 			"crit_damage": 0,
 			"crit_chance": 0.0,
 			"status_id": st_id,
 			"status_chance": st_chance,
+			"charge_name": chg_name,
+			"charge_element": chg_elem,
+			"barrier_points": bar_pts,
+			"barrier_max": bar_max,
+			"barrier_element": bar_elem,
+			"broken_vuln_turns": vuln_t,
 			"phase2_pending": p2_pending,
 			"phase2_title": p2_title,
 			"phase2_hp_threshold": p2_thr
 		}
 
-	var atk_elem: String = str(enemy_unit.get("attack_element", enemy_unit.get("element", "physical")))
-	var normal_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, 1.0, false, false)
-	var guard_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, 1.0, false, true)
-	var crit_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, 1.0, true, false)
+	if status_system.has_status(enemy_unit, "freeze"):
+		return {
+			"frozen": true,
+			"stunned": false,
+			"intent_type": "frozen",
+			"expected_damage": 0,
+			"guard_damage": 0,
+			"crit_damage": 0,
+			"crit_chance": 0.0,
+			"status_id": st_id,
+			"status_chance": st_chance,
+			"charge_name": chg_name,
+			"charge_element": chg_elem,
+			"barrier_points": bar_pts,
+			"barrier_max": bar_max,
+			"barrier_element": bar_elem,
+			"broken_vuln_turns": vuln_t,
+			"phase2_pending": p2_pending,
+			"phase2_title": p2_title,
+			"phase2_hp_threshold": p2_thr
+		}
+
+	var next_act: Dictionary = decide_enemy_action(enemy_unit, "tower")
+	var intent_type: String = str(next_act.get("type", "attack"))
+	if intent_type == "charge_prepare":
+		return {
+			"frozen": false,
+			"stunned": false,
+			"intent_type": "charge_prepare",
+			"expected_damage": 0,
+			"guard_damage": 0,
+			"crit_damage": 0,
+			"crit_chance": float(enemy_unit.get("total_crit_chance", 0.05)),
+			"status_id": st_id,
+			"status_chance": st_chance,
+			"charge_name": chg_name,
+			"charge_element": chg_elem,
+			"barrier_points": bar_pts,
+			"barrier_max": bar_max,
+			"barrier_element": bar_elem,
+			"broken_vuln_turns": vuln_t,
+			"phase2_pending": p2_pending,
+			"phase2_title": p2_title,
+			"phase2_hp_threshold": p2_thr
+		}
+
+	var is_charge_rel: bool = (intent_type == "charge_release")
+	var atk_elem: String = chg_elem if is_charge_rel else str(enemy_unit.get("attack_element", enemy_unit.get("element", "physical")))
+	var atk_mult: float = float(cs.get("damage_mult", float(tactical_cfg.get("charge_default_damage_mult", 1.85)))) if is_charge_rel else 1.0
+	var normal_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, atk_mult, false, false)
+	var guard_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, atk_mult, false, true)
+	var crit_calc: Dictionary = calculate_damage(enemy_unit, hero_unit, atk_elem, atk_mult, true, false)
 	return {
 		"frozen": false,
+		"stunned": false,
+		"intent_type": intent_type,
 		"expected_damage": int(normal_calc["final_damage"]),
 		"guard_damage": int(guard_calc["final_damage"]),
 		"crit_damage": int(crit_calc["final_damage"]),
 		"crit_chance": float(enemy_unit.get("total_crit_chance", 0.05)),
 		"status_id": st_id,
 		"status_chance": st_chance,
+		"charge_name": chg_name,
+		"charge_element": chg_elem,
+		"barrier_points": bar_pts,
+		"barrier_max": bar_max,
+		"barrier_element": bar_elem,
+		"broken_vuln_turns": vuln_t,
 		"phase2_pending": p2_pending,
 		"phase2_title": p2_title,
 		"phase2_hp_threshold": p2_thr

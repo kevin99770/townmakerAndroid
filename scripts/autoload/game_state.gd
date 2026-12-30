@@ -11,6 +11,8 @@ const CraftCardSystemRef = preload("res://scripts/core/craft_card_system.gd")
 const EnemyScalerRef = preload("res://scripts/core/enemy_scaler.gd")
 const AchievementSystemRef = preload("res://scripts/core/achievement_system.gd")
 const TutorialGuideRef = preload("res://scripts/core/tutorial_guide.gd")
+const RealmBoonSystemRef = preload("res://scripts/core/realm_boon_system.gd")
+const BountySystemRef = preload("res://scripts/core/bounty_system.gd")
 const SAVE_SCHEMA_VERSION: int = 1
 
 var active_scene: String = "homeland"
@@ -113,8 +115,14 @@ func reset_new_game() -> void:
 			"total_kills": 0,
 			"realm_events_resolved": 0,
 			"forge_actions": 0,
-			"quick_sweeps": 0
+			"quick_sweeps": 0,
+			"reactions_triggered": 0,
+			"barriers_broken": 0,
+			"charges_interrupted": 0,
+			"boons_picked": 0,
+			"bounties_completed": 0
 		},
+		"bounties": BountySystemRef.make_default_state(),
 		"claimed_achievements": [],
 		"bestiary_kills": {},
 		"realm_records": {
@@ -158,6 +166,10 @@ func reset_new_game() -> void:
 		"floor_index": 1,
 		"player_cell": [0, 0],
 		"floor_state": {},
+		"active_boons": [],
+		"pending_boon_choices": [],
+		"boon_rerolls_left": 1,
+		"checkpoint_boon_offered": false,
 		"pending_loot": {
 			"materials": {},
 			"equipment": [],
@@ -165,6 +177,7 @@ func reset_new_game() -> void:
 		}
 	}
 
+	ensure_bounty_board()
 	state_changed.emit()
 
 
@@ -428,6 +441,10 @@ func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = [], start
 		"map_device_mods": Array(safe_mods),
 		"map_device_effects": eff,
 		"run_buffs": {},
+		"active_boons": [],
+		"pending_boon_choices": [],
+		"boon_rerolls_left": int(DataDB.realm_boons_raw.get("rerolls_per_run", 1)),
+		"checkpoint_boon_offered": false,
 		"start_floor": safe_start_floor,
 		"floor_index": safe_start_floor,
 		"player_cell": [0, 0],
@@ -444,6 +461,8 @@ func start_realm_run(custom_seed: int = 0, map_device_mod_ids: Array = [], start
 			"gems_earned": 0,
 			"exp_earned": 0,
 			"turns_taken": 0,
+			"boons_picked": 0,
+			"boon_names": [],
 			"map_mod_names": Array(mod_names),
 			"dominant_env": dom_elem,
 			"prev_best_floor": prev_best_before_run
@@ -533,6 +552,15 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 	run_stats["max_floor_reached"] = max(int(run_stats.get("max_floor_reached", cur_floor)), cur_floor)
 	if exit_type == "clear":
 		run_stats["floors_cleared"] = max(int(run_stats.get("floors_cleared", 0)) + 1, cur_floor)
+	var act_boons: Array = realm.get("active_boons", [])
+	var boon_names: Array[String] = []
+	for ab_id_v: Variant in act_boons:
+		var ab_def: Dictionary = DataDB.get_realm_boon(str(ab_id_v))
+		boon_names.append(str(ab_def.get("name_zh", str(ab_id_v))))
+	run_stats["boons_picked"] = act_boons.size()
+	run_stats["boon_names"] = Array(boon_names)
+	if exit_type in ["clear", "retreat"] and int(run_stats.get("floors_cleared", 0)) > 0:
+		record_bounty_event("realm_floor_cleared", int(run_stats["floors_cleared"]))
 
 	var kept_materials: Dictionary = {}
 	var player_mats: Dictionary = player.get("materials", {})
@@ -631,6 +659,10 @@ func settle_realm_exit(exit_type: String) -> Dictionary:
 	realm["map_device_mods"] = []
 	realm["map_device_effects"] = {}
 	realm["run_buffs"] = {}
+	realm["active_boons"] = []
+	realm["pending_boon_choices"] = []
+	realm["boon_rerolls_left"] = int(DataDB.realm_boons_raw.get("rerolls_per_run", 1))
+	realm["checkpoint_boon_offered"] = false
 	realm["run_stats"] = {}
 	realm["pending_loot"] = {"materials": {}, "equipment": [], "cards": {}}
 	realm["floor_state"] = {}
@@ -752,13 +784,18 @@ func from_save_dict(data: Dictionary) -> void:
 		set_d["combat_speed"] = 2 if cs_v >= 2 else 1
 		player["settings"] = set_d
 	if not player.has("stats_log") or typeof(player["stats_log"]) != TYPE_DICTIONARY:
-		player["stats_log"] = {"total_kills": 0, "realm_events_resolved": 0, "forge_actions": 0, "quick_sweeps": 0}
+		player["stats_log"] = {
+			"total_kills": 0, "realm_events_resolved": 0, "forge_actions": 0, "quick_sweeps": 0,
+			"reactions_triggered": 0, "barriers_broken": 0, "charges_interrupted": 0, "boons_picked": 0, "bounties_completed": 0
+		}
 	else:
 		var sl_d: Dictionary = player["stats_log"]
-		for sk_k: String in ["total_kills", "realm_events_resolved", "forge_actions", "quick_sweeps"]:
+		for sk_k: String in ["total_kills", "realm_events_resolved", "forge_actions", "quick_sweeps", "reactions_triggered", "barriers_broken", "charges_interrupted", "boons_picked", "bounties_completed"]:
 			if not sl_d.has(sk_k):
 				sl_d[sk_k] = 0
 		player["stats_log"] = sl_d
+	if not player.has("bounties") or typeof(player["bounties"]) != TYPE_DICTIONARY:
+		player["bounties"] = BountySystemRef.make_default_state()
 	if not player.has("claimed_achievements") or typeof(player["claimed_achievements"]) != TYPE_ARRAY:
 		player["claimed_achievements"] = []
 	if not player.has("bestiary_kills") or typeof(player["bestiary_kills"]) != TYPE_DICTIONARY:
@@ -795,6 +832,14 @@ func from_save_dict(data: Dictionary) -> void:
 		realm["map_device_effects"] = {}
 	if not realm.has("run_buffs") or typeof(realm["run_buffs"]) != TYPE_DICTIONARY:
 		realm["run_buffs"] = {}
+	if not realm.has("active_boons") or typeof(realm["active_boons"]) != TYPE_ARRAY:
+		realm["active_boons"] = []
+	if not realm.has("pending_boon_choices") or typeof(realm["pending_boon_choices"]) != TYPE_ARRAY:
+		realm["pending_boon_choices"] = []
+	if not realm.has("boon_rerolls_left"):
+		realm["boon_rerolls_left"] = int(DataDB.realm_boons_raw.get("rerolls_per_run", 1))
+	if not realm.has("checkpoint_boon_offered"):
+		realm["checkpoint_boon_offered"] = false
 	if not realm.has("run_stats") or typeof(realm["run_stats"]) != TYPE_DICTIONARY:
 		realm["run_stats"] = {}
 	if not realm.has("pending_loot") or typeof(realm["pending_loot"]) != TYPE_DICTIONARY:
@@ -804,6 +849,7 @@ func from_save_dict(data: Dictionary) -> void:
 		if not pl_d.has("cards") or typeof(pl_d["cards"]) != TYPE_DICTIONARY:
 			pl_d["cards"] = {}
 		realm["pending_loot"] = pl_d
+	ensure_bounty_board()
 	recompute_env_weights()
 	state_changed.emit()
 
@@ -1215,6 +1261,13 @@ func build_player_combat_unit() -> Dictionary:
 		},
 		"skill_levels": (player.get("skill_levels", {}) as Dictionary).duplicate(true),
 		"active_sets": active_set_ids,
+		"reaction_damage_bonus": 0.0,
+		"reaction_refund_mp": 0,
+		"reaction_cd_reduce": 0,
+		"barrier_extra_shred": 0,
+		"execute_damage_bonus": 0.0,
+		"stunned_turns": 0,
+		"broken_vuln_turns": 0,
 		"statuses": {},
 		"cooldowns": {},
 		"shield": 0,
@@ -2713,6 +2766,7 @@ func resolve_realm_event_choice(
 	var rar_bonus: float = float((realm.get("floor_state", {}) as Dictionary).get("rarity_bonus", 0.0))
 	var summary_parts: PackedStringArray = []
 	var hp_healed: int = 0
+	var dropped_eq: Dictionary = {}
 
 	if hp_lost > 0:
 		summary_parts.append("獻祭 HP -%d" % hp_lost)
@@ -2770,6 +2824,7 @@ func resolve_realm_event_choice(
 				force_r = "set"
 			var eq: Dictionary = loot_gen.generate_equipment("", rar_bonus, gen, force_r, floor_idx + 1)
 			add_realm_pending_equipment(eq)
+			dropped_eq = eq
 			summary_parts.append("獲臨時裝備：[Lv.%d %s]%s" % [int(eq.get("item_level", floor_idx + 1)), DataDB.get_rarity_display_name(str(eq.get("rarity", force_r))), str(eq.get("name_zh", ""))])
 		"pending_card":
 			var c_src: String = str(eff.get("source", "realm_gold_boss"))
@@ -2818,6 +2873,7 @@ func resolve_realm_event_choice(
 				var lg2 := LootGeneratorRef.new(DataDB.affixes_data)
 				var eq2: Dictionary = lg2.generate_equipment("", rar_bonus + 0.15, gen, str(eff.get("min_rarity", "magic")), floor_idx)
 				add_realm_pending_equipment(eq2)
+				dropped_eq = eq2
 				var ev_card: String = CraftCardSystemRef.roll_card_drop(DataDB.craft_cards_raw, "realm_chest", gen)
 				var ev_card_note := ""
 				if not ev_card.is_empty():
@@ -2846,7 +2902,8 @@ func resolve_realm_event_choice(
 		"message": "｜".join(summary_parts),
 		"hp_lost": hp_lost,
 		"hp_healed": hp_healed,
-		"effect_kind": kind
+		"effect_kind": kind,
+		"dropped_equipment": dropped_eq
 	}
 
 
@@ -3059,6 +3116,12 @@ func build_tower_enemy_unit(enemy_entry: Dictionary, floor_num: int) -> Dictiona
 	var def_val: int = int(round(float(base_stats.get("def", 4)) * float(mults.get("def", 1.0))))
 	var name_zh: String = str(enemy_entry.get("name_override", def.get("name_zh", "怪物")))
 	var inst_key: String = str(enemy_entry.get("instance_id", enemy_entry.get("id", eid)))
+	var bar_cfg_raw: Variant = def.get("elemental_barrier", null)
+	var bar_cfg: Dictionary = (bar_cfg_raw as Dictionary) if typeof(bar_cfg_raw) == TYPE_DICTIONARY else {}
+	var bar_max: int = max(0, int(bar_cfg.get("max_points", 0)))
+	var bar_elem: String = str(bar_cfg.get("element", def.get("element", "wood")))
+	var chg_cfg_raw: Variant = def.get("charge_skill", null)
+	var chg_cfg: Dictionary = (chg_cfg_raw as Dictionary).duplicate(true) if typeof(chg_cfg_raw) == TYPE_DICTIONARY else {}
 	var unit := {
 		"enemy_id": eid,
 		"name_zh": name_zh,
@@ -3071,6 +3134,14 @@ func build_tower_enemy_unit(enemy_entry: Dictionary, floor_num: int) -> Dictiona
 		"speed": int(base_stats.get("speed", 10)),
 		"resistances": (def.get("resistances", {}) as Dictionary).duplicate(true),
 		"on_hit_status": def.get("on_hit_status", null),
+		"barrier_element": bar_elem,
+		"barrier_max": bar_max,
+		"barrier_points": bar_max,
+		"charge_skill": chg_cfg,
+		"charge_counter": 0,
+		"charge_state": "",
+		"stunned_turns": 0,
+		"broken_vuln_turns": 0,
 		"statuses": {},
 		"cooldowns": {},
 		"shield": 0,
@@ -3098,10 +3169,13 @@ func settle_tower_enemy_victory(
 	if not instance_id.is_empty():
 		mark_tower_flag(floor_num, "defeated_enemies", instance_id)
 	record_stat("total_kills", 1)
+	record_bounty_event("enemy_kill", 1)
 	if is_quick_sweep:
 		record_stat("quick_sweeps", 1)
 
 	var is_nm: bool = is_tower_nightmare()
+	if is_nm:
+		record_bounty_event("nightmare_kill", 1)
 	var nm_cfg: Dictionary = (DataDB.combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
 	var gold_mult: float = float(nm_cfg.get("gold_mult", 1.80)) if is_nm else 1.0
 	var mat_mult: float = float(nm_cfg.get("material_mult", 1.50)) if is_nm else 1.0
@@ -3152,6 +3226,7 @@ func settle_tower_enemy_victory(
 		drop_rng.randomize()
 	var is_boss: bool = bool(enemy_def.get("is_boss", false))
 	if is_boss:
+		record_bounty_event("tower_boss_kill", 1)
 		var gem_res: Dictionary = award_tower_boss_gems(str(enemy_def.get("id", "")))
 		var g_amt: int = int(gem_res.get("gems", 0))
 		if g_amt > 0:
@@ -3161,6 +3236,10 @@ func settle_tower_enemy_victory(
 			add_craft_card(boss_card_id, 1)
 			var c_def: Dictionary = DataDB.get_craft_card(boss_card_id)
 			bonus_notes.append("功能卡【%s】×1" % str(c_def.get("name_zh", boss_card_id)))
+
+	var dropped_eq: Dictionary = {}
+	var cleared_tower_20f: bool = false
+	var first_tower_20f_clear: bool = false
 
 	if is_nm:
 		var eq_ilvl: int = floor_num + int(nm_cfg.get("equip_ilvl_bonus", 8))
@@ -3175,6 +3254,7 @@ func settle_tower_enemy_victory(
 			var inv: Array = player.get("inventory_equipment", [])
 			inv.append(nm_eq)
 			player["inventory_equipment"] = inv
+			dropped_eq = nm_eq
 			bonus_notes.append("惡夢裝備【%s】(iLv.%d)" % [str(nm_eq.get("name_zh", "裝備")), int(nm_eq.get("item_level", eq_ilvl))])
 		if is_boss:
 			var nm_gems: int = int(nm_cfg.get("boss_bonus_gems", 10))
@@ -3190,6 +3270,7 @@ func settle_tower_enemy_victory(
 					bonus_notes.append("惡夢加碼卡【%s】×1" % str(nm_cdef.get("name_zh", nm_cid)))
 
 	if str(enemy_def.get("id", "")) == str(nm_cfg.get("unlock_boss_id", "boss_cavern_monarch")):
+		cleared_tower_20f = true
 		var joined_20: Array[Dictionary] = check_and_unlock_residents(floor_num)
 		for rd: Dictionary in joined_20:
 			bonus_notes.append("新居民【%s】" % str(rd.get("name_zh", "")))
@@ -3198,6 +3279,7 @@ func settle_tower_enemy_victory(
 		else:
 			bonus_notes.append("★ 恭喜通關固定主塔 20F！")
 			if unlock_tower_nightmare():
+				first_tower_20f_clear = true
 				bonus_notes.append("🔥 已正式解鎖【無盡隨機秘境】與【惡夢主塔 NG+】！回村可佈置環境挑戰無盡秘境")
 	elif is_boss:
 		var joined_b: Array[Dictionary] = check_and_unlock_residents(floor_num)
@@ -3217,7 +3299,10 @@ func settle_tower_enemy_victory(
 		"lv_res": lv_res,
 		"drops": base_drops,
 		"bonus_notes": bonus_notes,
-		"notice": notice
+		"notice": notice,
+		"dropped_equipment": dropped_eq,
+		"cleared_tower_20f": cleared_tower_20f,
+		"first_tower_20f_clear": first_tower_20f_clear
 	}
 
 
@@ -3230,6 +3315,18 @@ func record_stat(stat_key: String, delta: int = 1) -> int:
 	var nxt: int = max(0, int(sl.get(stat_key, 0)) + delta)
 	sl[stat_key] = nxt
 	player["stats_log"] = sl
+	if delta > 0:
+		match stat_key:
+			"forge_actions":
+				record_bounty_event("forge_action", delta)
+			"realm_events_resolved":
+				record_bounty_event("realm_event_resolved", delta)
+			"reactions_triggered":
+				record_bounty_event("reaction_triggered", delta)
+			"barriers_broken":
+				record_bounty_event("barrier_broken", delta)
+			"charges_interrupted":
+				record_bounty_event("charge_countered", delta)
 	return nxt
 
 
@@ -3689,6 +3786,370 @@ func claim_tutorial_step(step_id: String) -> Dictionary:
 		"title_zh": str(st_def.get("title_zh", step_id)),
 		"reward_text": "、".join(reward_parts)
 	}
+
+
+## ─── v1.19.0 裝備即時比對、批次分解預覽與主塔 20F 通關榮耀總覽 ───
+
+func compare_equipment_to_worn(candidate: Dictionary) -> Dictionary:
+	return LootGeneratorRef.compare_equipment_against_equipped(
+		candidate,
+		player.get("equipment", {}),
+		DataDB.items_by_id,
+		int(player.get("level", 1))
+	)
+
+
+func preview_salvage_batch(max_rarity: String) -> Dictionary:
+	var allowed: Array[String] = []
+	if max_rarity == "common":
+		allowed = ["common"]
+	elif max_rarity == "magic":
+		allowed = ["common", "magic"]
+	else:
+		return {"ok": false, "count": 0, "gold": 0, "stone_chunk": 0, "random_shards": 0, "skipped_favorites": 0, "skipped_protected": 0}
+	var count: int = 0
+	var gold: int = 0
+	var stone: int = 0
+	var shards: int = 0
+	var fav_skip: int = 0
+	var prot_skip: int = 0
+	for eq_v: Variant in player.get("inventory_equipment", []):
+		if typeof(eq_v) != TYPE_DICTIONARY:
+			continue
+		var eq: Dictionary = eq_v
+		var rid: String = str(eq.get("rarity", "common"))
+		if bool(eq.get("is_favorite", false)):
+			fav_skip += 1
+			continue
+		if allowed.has(rid):
+			var prev: Dictionary = get_salvage_preview(eq)
+			count += 1
+			gold += int(prev.get("gold", 0))
+			stone += int(prev.get("stone_chunk", 0))
+			shards += int(prev.get("random_shards", 0))
+		else:
+			prot_skip += 1
+	return {
+		"ok": count > 0,
+		"count": count,
+		"gold": gold,
+		"stone_chunk": stone,
+		"random_shards": shards,
+		"skipped_favorites": fav_skip,
+		"skipped_protected": prot_skip
+	}
+
+
+func build_tower_clear_summary(is_nightmare: bool, first_normal_clear: bool) -> Dictionary:
+	var hero_u: Dictionary = build_player_combat_unit()
+	var tc := TalentCalcRef.new(DataDB.talent_tree_data)
+	var ks_names: Array[String] = []
+	for nd: Dictionary in tc.get_active_keystones(player.get("allocated_talents", [])):
+		ks_names.append(str(nd.get("name_zh", nd.get("id", ""))))
+	var set_names: Array[String] = []
+	for sd: Dictionary in get_active_equipment_sets():
+		set_names.append(str(sd.get("name_zh", sd.get("id", ""))))
+	var best_sum: Dictionary = get_bestiary_summary()
+	var stats_log: Dictionary = player.get("stats_log", {})
+	var nm_cfg: Dictionary = (DataDB.combat_balance.get("tower_rules", {}) as Dictionary).get("nightmare_mode", {})
+	return {
+		"is_nightmare": is_nightmare,
+		"first_normal_clear": first_normal_clear,
+		"level": int(player.get("level", 1)),
+		"atk": int(hero_u.get("atk", 0)),
+		"def": int(hero_u.get("def", 0)),
+		"speed": int(hero_u.get("speed", 10)),
+		"max_hp": int(hero_u.get("max_hp", 120)),
+		"active_keystones": ks_names,
+		"active_sets": set_names,
+		"total_kills": int(stats_log.get("total_kills", 0)),
+		"quick_sweeps": int(stats_log.get("quick_sweeps", 0)),
+		"relic_count": (player.get("relics", []) as Array).size(),
+		"resident_count": (player.get("residents", []) as Array).size(),
+		"bestiary_discovered": int(best_sum.get("discovered", 0)),
+		"bestiary_total": int(best_sum.get("total_species", 16)),
+		"gems": get_gems(),
+		"nightmare_ilvl_bonus": int(nm_cfg.get("equip_ilvl_bonus", 8)),
+		"realm_unlocked": is_realm_unlocked()
+	}
+
+
+## ─── v1.20.0 隨機秘境三選一局內聖印（Run Boons） ───
+
+func get_realm_boon_effects() -> Dictionary:
+	return RealmBoonSystemRef.aggregate_boon_effects(DataDB.realm_boons_raw, realm.get("active_boons", []))
+
+
+func roll_realm_boon_choices(rng: RandomNumberGenerator = null) -> Array[Dictionary]:
+	var r := rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		r.randomize()
+	var owned: Array = realm.get("active_boons", [])
+	var floor_idx: int = max(1, int(realm.get("floor_index", 1)))
+	var cnt: int = max(1, int(DataDB.realm_boons_raw.get("choices_per_offer", 3)))
+	var choices: Array[Dictionary] = RealmBoonSystemRef.roll_boon_choices(DataDB.realm_boons_raw, owned, floor_idx, r, cnt)
+	var stored: Array = []
+	for c: Dictionary in choices:
+		stored.append(c.duplicate(true))
+	realm["pending_boon_choices"] = stored
+	state_changed.emit()
+	return choices
+
+
+func reroll_realm_boon_choices(rng: RandomNumberGenerator = null) -> Dictionary:
+	var left: int = int(realm.get("boon_rerolls_left", 0))
+	if left <= 0:
+		return {"ok": false, "error": "本局重抽次數已用盡。", "rerolls_left": 0, "choices": realm.get("pending_boon_choices", [])}
+	realm["boon_rerolls_left"] = left - 1
+	var choices: Array[Dictionary] = roll_realm_boon_choices(rng)
+	return {"ok": true, "rerolls_left": left - 1, "choices": choices}
+
+
+func pick_realm_boon(boon_id: String, hero_unit: Dictionary = {}) -> Dictionary:
+	var pending: Array = realm.get("pending_boon_choices", [])
+	var valid_in_pending: bool = false
+	for p_v: Variant in pending:
+		if typeof(p_v) == TYPE_DICTIONARY and str((p_v as Dictionary).get("id", "")) == boon_id:
+			valid_in_pending = true
+			break
+	if not pending.is_empty() and not valid_in_pending:
+		return {"ok": false, "error": "此聖印不在目前的候選名單中。"}
+	var bdef: Dictionary = DataDB.get_realm_boon(boon_id)
+	if bdef.is_empty():
+		return {"ok": false, "error": "找不到指定的秘境聖印。"}
+	var active: Array = realm.get("active_boons", [])
+	active.append(boon_id)
+	realm["active_boons"] = active
+	realm["pending_boon_choices"] = []
+	record_stat("boons_picked", 1)
+	record_bounty_event("boon_picked", 1)
+	var rs: Dictionary = realm.get("run_stats", {})
+	rs["boons_picked"] = active.size()
+	realm["run_stats"] = rs
+
+	var eff: Dictionary = bdef.get("effects", {})
+	var instant_shield: int = max(0, int(eff.get("grant_shield", 0)))
+	var instant_hp: int = 0
+	var instant_mp: int = 0
+	if not hero_unit.is_empty():
+		if instant_shield > 0:
+			hero_unit["shield"] = int(hero_unit.get("shield", 0)) + instant_shield
+		var hp_pct: float = float(eff.get("instant_heal_hp_pct", 0.0))
+		if hp_pct > 0.0:
+			var hp_b: int = int(hero_unit.get("hp", 1))
+			var max_h: int = max(1, int(hero_unit.get("max_hp", 120)))
+			hero_unit["hp"] = min(max_h, hp_b + max(1, int(round(float(max_h) * hp_pct))))
+			instant_hp = int(hero_unit["hp"]) - hp_b
+		var mp_pct: float = float(eff.get("instant_heal_mp_pct", 0.0))
+		if mp_pct > 0.0:
+			var mp_b: int = int(hero_unit.get("mp", 0))
+			var max_m: int = max(1, int(hero_unit.get("max_mp", 50)))
+			hero_unit["mp"] = min(max_m, mp_b + max(1, int(round(float(max_m) * mp_pct))))
+			instant_mp = int(hero_unit["mp"]) - mp_b
+	state_changed.emit()
+	return {
+		"ok": true,
+		"boon": bdef,
+		"instant_shield": instant_shield,
+		"instant_hp": instant_hp,
+		"instant_mp": instant_mp
+	}
+
+
+func skip_realm_boon_for_heal(hero_unit: Dictionary = {}) -> Dictionary:
+	var pct: float = float(DataDB.realm_boons_raw.get("skip_heal_hp_pct", 0.20))
+	realm["pending_boon_choices"] = []
+	var healed: int = 0
+	if not hero_unit.is_empty():
+		var hp_b: int = int(hero_unit.get("hp", 1))
+		var max_h: int = max(1, int(hero_unit.get("max_hp", 120)))
+		hero_unit["hp"] = min(max_h, hp_b + max(1, int(round(float(max_h) * pct))))
+		healed = int(hero_unit["hp"]) - hp_b
+	else:
+		var p_hp_b: int = int(player.get("hp", 1))
+		var p_max_h: int = max(1, int(player.get("max_hp", 120)))
+		player["hp"] = min(p_max_h, p_hp_b + max(1, int(round(float(p_max_h) * pct))))
+		healed = int(player["hp"]) - p_hp_b
+	state_changed.emit()
+	return {"ok": true, "healed_hp": healed}
+
+
+## ─── v1.20.0 家園冒險懸賞板（Bounty Board） ───
+
+func ensure_bounty_board(rng: RandomNumberGenerator = null) -> Dictionary:
+	if not player.has("bounties") or typeof(player["bounties"]) != TYPE_DICTIONARY:
+		player["bounties"] = BountySystemRef.make_default_state()
+	var bs: Dictionary = player["bounties"]
+	var active: Array = bs.get("active", [])
+	var target_sz: int = max(1, int(DataDB.bounties_raw.get("board_size", 3)))
+	if active.is_empty() and not DataDB.get_all_bounties().is_empty():
+		var r := rng if rng != null else RandomNumberGenerator.new()
+		if rng == null:
+			r.randomize()
+		bs["active"] = BountySystemRef.roll_board(DataDB.bounties_raw, is_realm_unlocked(), [], r, target_sz)
+		player["bounties"] = bs
+	return bs
+
+
+func record_bounty_event(event_type: String, delta: int = 1) -> int:
+	if delta <= 0 or event_type.is_empty() or DataDB.get_all_bounties().is_empty():
+		return 0
+	var bs: Dictionary = ensure_bounty_board()
+	var newly: int = BountySystemRef.advance_event(bs, DataDB.bounties_raw, event_type, delta)
+	if newly > 0:
+		state_changed.emit()
+	return newly
+
+
+func get_bounty_board_status() -> Dictionary:
+	var bs: Dictionary = ensure_bounty_board()
+	var entries: Array[Dictionary] = BountySystemRef.evaluate_board(bs, DataDB.bounties_raw)
+	return {
+		"entries": entries,
+		"completed_total": int(bs.get("completed_total", 0)),
+		"streak_progress": int(bs.get("streak_progress", 0)),
+		"streak_every": max(1, int(DataDB.bounties_raw.get("streak_bonus_every", 3))),
+		"streak_gems": int(DataDB.bounties_raw.get("streak_bonus_gems", 15)),
+		"reroll_gold_cost": int(DataDB.bounties_raw.get("reroll_gold_cost", 35))
+	}
+
+
+func get_claimable_bounty_count() -> int:
+	if not player.has("bounties") or typeof(player["bounties"]) != TYPE_DICTIONARY:
+		return 0
+	return BountySystemRef.count_claimable(player["bounties"], DataDB.bounties_raw)
+
+
+func claim_bounty(slot_index: int, rng: RandomNumberGenerator = null) -> Dictionary:
+	var bs: Dictionary = ensure_bounty_board(rng)
+	var active: Array = bs.get("active", [])
+	if slot_index < 0 or slot_index >= active.size():
+		return {"ok": false, "error": "找不到指定的懸賞契約。"}
+	var entry: Dictionary = active[slot_index]
+	if bool(entry.get("claimed", false)):
+		return {"ok": false, "error": "此懸賞獎勵已領取。"}
+	var def: Dictionary = DataDB.get_bounty(str(entry.get("id", "")))
+	var target: int = max(1, int(entry.get("target", def.get("target", 1))))
+	if int(entry.get("progress", 0)) < target:
+		return {"ok": false, "error": "懸賞進度尚未達成（%d / %d）。" % [int(entry.get("progress", 0)), target]}
+
+	entry["claimed"] = true
+	active[slot_index] = entry
+	bs["active"] = active
+	bs["completed_total"] = int(bs.get("completed_total", 0)) + 1
+	var streak_every: int = max(1, int(DataDB.bounties_raw.get("streak_bonus_every", 3)))
+	var next_streak: int = int(bs.get("streak_progress", 0)) + 1
+
+	var r := rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		r.randomize()
+
+	var rewards: Dictionary = def.get("rewards", {})
+	var mats_out: Dictionary = {}
+	for mk_v: Variant in (rewards.get("materials", {}) as Dictionary).keys():
+		var amt: int = int(rewards["materials"][mk_v])
+		if amt > 0:
+			add_material(str(mk_v), amt)
+			mats_out[str(mk_v)] = amt
+	var cons_out: Dictionary = {}
+	for ck_v: Variant in (rewards.get("consumables", {}) as Dictionary).keys():
+		var c_amt: int = int(rewards["consumables"][ck_v])
+		if c_amt > 0:
+			add_consumable(str(ck_v), c_amt)
+			cons_out[str(ck_v)] = c_amt
+	var cards_out: Dictionary = {}
+	for cr_v: Variant in (rewards.get("cards", {}) as Dictionary).keys():
+		var cr_amt: int = int(rewards["cards"][cr_v])
+		if cr_amt > 0:
+			add_craft_card(str(cr_v), cr_amt)
+			cards_out[str(cr_v)] = cr_amt
+	var gems_out: int = max(0, int(rewards.get("gems", 0)))
+	if gems_out > 0:
+		add_gems(gems_out)
+
+	var streak_triggered: bool = false
+	var streak_gems: int = 0
+	var streak_card_id: String = ""
+	if next_streak >= streak_every:
+		streak_triggered = true
+		next_streak = 0
+		streak_gems = max(0, int(DataDB.bounties_raw.get("streak_bonus_gems", 15)))
+		if streak_gems > 0:
+			add_gems(streak_gems)
+			gems_out += streak_gems
+		var pool: Array = DataDB.bounties_raw.get("streak_bonus_card_pool", ["card_lock_reroll", "card_divine_roll", "card_exalt_tier"])
+		if not pool.is_empty():
+			streak_card_id = str(pool[r.randi_range(0, pool.size() - 1)])
+			add_craft_card(streak_card_id, 1)
+			cards_out[streak_card_id] = int(cards_out.get(streak_card_id, 0)) + 1
+	bs["streak_progress"] = next_streak
+
+	# 若本輪 3 張懸賞全數領取，自動補發新一輪 3 張不重複契約
+	var all_claimed: bool = true
+	var prev_ids: Array = []
+	for e_v: Variant in active:
+		var ed: Dictionary = e_v
+		prev_ids.append(str(ed.get("id", "")))
+		if not bool(ed.get("claimed", false)):
+			all_claimed = false
+	var board_rotated: bool = false
+	if all_claimed:
+		var sz: int = max(1, int(DataDB.bounties_raw.get("board_size", 3)))
+		bs["active"] = BountySystemRef.roll_board(DataDB.bounties_raw, is_realm_unlocked(), prev_ids, r, sz)
+		board_rotated = true
+
+	player["bounties"] = bs
+	record_stat("bounties_completed", 1)
+	state_changed.emit()
+	return {
+		"ok": true,
+		"bounty_id": str(def.get("id", "")),
+		"title_zh": str(def.get("title_zh", "")),
+		"materials": mats_out,
+		"consumables": cons_out,
+		"cards": cards_out,
+		"gems": gems_out,
+		"streak_triggered": streak_triggered,
+		"streak_gems": streak_gems,
+		"streak_card_id": streak_card_id,
+		"board_rotated": board_rotated
+	}
+
+
+func refresh_bounty_board(pay_gold: bool = true, rng: RandomNumberGenerator = null) -> Dictionary:
+	var bs: Dictionary = ensure_bounty_board(rng)
+	var cost_g: int = int(DataDB.bounties_raw.get("reroll_gold_cost", 35))
+	if pay_gold and cost_g > 0:
+		if not spend_materials({"gold": cost_g}):
+			return {"ok": false, "error": "金幣不足（需要 %dG）。" % cost_g}
+	var r := rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		r.randomize()
+	var active: Array = bs.get("active", [])
+	var kept_slots: Array = []
+	var keep_ids: Array = []
+	var need_count: int = 0
+	for e_v: Variant in active:
+		var ed: Dictionary = e_v
+		var t_v: int = max(1, int(ed.get("target", 1)))
+		var is_claimable: bool = (not bool(ed.get("claimed", false))) and (int(ed.get("progress", 0)) >= t_v)
+		if is_claimable:
+			kept_slots.append(ed)
+			keep_ids.append(str(ed.get("id", "")))
+		else:
+			keep_ids.append(str(ed.get("id", "")))
+			need_count += 1
+	var target_sz: int = max(1, int(DataDB.bounties_raw.get("board_size", 3)))
+	var to_roll: int = max(0, target_sz - kept_slots.size())
+	var fresh: Array[Dictionary] = BountySystemRef.roll_board(DataDB.bounties_raw, is_realm_unlocked(), keep_ids, r, to_roll)
+	for nf: Dictionary in fresh:
+		kept_slots.append(nf)
+	bs["active"] = kept_slots
+	player["bounties"] = bs
+	state_changed.emit()
+	return {"ok": true, "gold_spent": cost_g if pay_gold else 0, "rerolled_count": to_roll}
+
+
 
 
 

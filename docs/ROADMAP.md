@@ -41,7 +41,7 @@
 
 ---
 
-## Milestone 2：V1 完整功能與美術整合（目前階段：`v1.18.0-test` 實機試玩與迭代）
+## Milestone 2：V1 完整功能與美術整合（目前階段：`v1.20.0-test` 實機試玩與迭代）
 
 - [x] ✅ 串接家園四大功能建築 UI：**鐵匠鋪／工坊**、**煉金屋／廚房**、**商店／交易站**、**天賦樹／技能調整面板（類 PoE 骨架）**（`data/recipes.json`、`data/talent_tree.json`、`TalentCalc`、`HomelandModals`、`TalentTreeCanvas`）
 - [x] ✅ 實作 D2 式**隨機裝備詞綴生成器**（`data/affixes.json`、`LootGenerator`，支援白／藍／黃／橘稀有度、環境稀有度加成、洗鍊詞綴與非戰鬥換裝）
@@ -77,6 +77,8 @@
 - [x] ✅ 完成 v1.16.0 主塔敵方意圖預告、本層弱怪批次掃蕩、裝備收藏鎖定／一鍵最強配裝與圖鑑狩獵統計：無頭 `CombatEngine.preview_enemy_intent()` 預告下回普攻／防禦／暴擊傷害、異常機率、致命警示與頭目二階血線；`simulate_floor_quick_sweep()` 開放主塔頂列 `⚡ 掃蕩弱怪(N)` 連續安全清剿本層弱怪；新增 `LootGenerator.compute_equipment_power_score()`、裝備 `⭐` 收藏鎖定（防誤賣／誤分解）與 `GameState.auto_equip_best_gear()` 一鍵配裝；圖鑑新增冒險生涯總覽與 `player.bestiary_kills` 怪物解鎖／`★精通` 統計（全 41 份 JSON、6 套測試共 1,955 項檢查通過、`V1160_SMOKE_OK` 零洩漏）
 - [x] ✅ 完成 v1.17.0 全套裝備流派預設、詞綴品質評等與 Roll% 檢視、秘境單局戰報／歷史戰績、雙模式戰術手冊與家園領地總覽：`save_build_preset`/`apply_build_preset` 支援同步換裝並還原武器專屬技（鐵匠鋪同步提供快切列）；`LootGenerator.evaluate_equipment_roll_quality()` 計算 `S+～C` 評等、神聖重骰提示與 `｜MAX!` 區間進度；秘境結算彈出 `RealmRunSummaryModal` 並持久記錄 `player.realm_records`（最佳紀錄＋最近 5 場）；新增共用 `TacticalGuideModal`（主塔戰鬥／秘境 `ℹ 戰術手冊`）與家園 `🏘領地` 一鍵直達總覽（全 41 份 JSON、6 套測試共 1,995 項檢查通過、`V1170_SMOKE_OK` 零洩漏）
 - [x] ✅ 完成 v1.18.0 主標題畫面與 3 槽位多存檔、秘境 20F 通關解鎖與每 5 層檢查點、破防＋承傷掃蕩規則、三階天賦樹（小／中／大天賦）、全局難度與成長重平衡、8 步驟漸進式新手引導：新增正式標題畫面（繼續／新檔／3 槽讀刪管理／全域系統設定）與 `save_slot_0～2.json`；隨機秘境須擊敗主塔 20F 穹岩古王方解鎖，並於入口開放 `1F / 5F / 10F / 15F / 20F...` 檢查點起跳；重寫 `simulate_quick_sweep`／`simulate_floor_quick_sweep` 嚴格檢核 `hero_atk > enemy_def` 且勝後存活 `>= 1 HP`；重構 53 節點為小／中／大三階天賦並同步重平衡怪物／屬性／裝備成長曲線；新增 `data/tutorial_quests.json`＋`TutorialGuide` 8 步家園動態引導橫幅（全 42 份 JSON、6 套測試共 2,036 項檢查通過、`V1180_SMOKE_OK` 零洩漏）
+- [x] ✅ 完成 v1.19.0 主塔 20F 通關榮耀慶祝總覽、掉寶即時比對浮卡、鐵匠鋪背包智慧排序／`▲` 升級角標／批次分解精準預覽：新增 `TowerClearModal`（20F 普通首通／惡夢制霸慶祝並引導無盡隨機秘境與惡夢 NG+）、`LootDropBanner`（右下角非阻塞比對浮卡，主塔惡夢掉落支援 `⚡ 立即穿戴`、秘境掉落／奇遇顯示待結算比對與儲物入口）、無頭 `compare_equipment_against_equipped()` / `sort_equipment_indices()` / `preview_salvage_batch()` 與戰鬥結算裝備評比（全 42 份 JSON、6 套測試共 2,078 項檢查通過、`V1190_SMOKE_OK` 零洩漏）
+- [x] ✅ 完成 v1.20.0 四大跨屬性元素反應連鎖、敵方元素護盾破盾、蓄力預告／斷招／完美格擋、隨機秘境 18 張三選一局內聖印與家園 16 張冒險懸賞板：新增 `elements.json` v2（爆燃／蒸發／蔓生［保留冰凍＋禁回轉盾］／結晶［保留冰凍＋額外削盾+2］）、`combat_balance.json` v6、`enemies.json` v4（4 頭目＋4 中階精英＋秘境菁英/小黃王護盾與蓄力）、`realm_boons.json` + `RealmBoonSystem` + `RealmBoonModal`（深潛／5F+ 開局、重抽 1 次、略過回血 20%、離場清空）、`bounties.json` + `BountySystem`（3 槽輪替、未解鎖秘境排除秘境單、滿 3 單贈 15 星鑽＋功能卡、35G 刷新）（全 44 份 JSON、6 套測試共 2,151 項檢查通過、`V1200_SMOKE_OK` 零洩漏）
 - [ ] ⏳ Android 實機打包測試（Safe Area、觸控、背景恢復存檔、效能調校）
 
 ---

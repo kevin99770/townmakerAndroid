@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "元素屬性定義與相剋倍率（木→土→水→火→木 四角循環＋物理無屬性）",
+  "schema_version": 2,
+  "description": "元素屬性定義、相剋倍率（木→土→水→火→木 四角循環＋物理無屬性）與跨元素反應連鎖定義",
   "multipliers": {
     "strong": 1.35,
     "weak": 0.75,
@@ -52,6 +52,81 @@
       "color_hex": "#B0BEC5",
       "beats": [],
       "weak_to": []
+    }
+  ],
+  "reactions": [
+    {
+      "id": "wildfire",
+      "name_zh": "爆燃",
+      "short_zh": "🔥爆燃",
+      "color_hex": "#FF7043",
+      "trigger_pairs": [
+        { "attack": "fire", "status": "poison" },
+        { "attack": "wood", "status": "burn" }
+      ],
+      "consume_mode": "all_stacks",
+      "preserve_statuses": [],
+      "base_atk_mult": 0.50,
+      "per_stack_mult": 0.22,
+      "min_damage": 10,
+      "apply_status": { "id": "burn", "stacks": 1 },
+      "shield_break_bonus": 1,
+      "desc": "火×毒／木×燃：引爆殘留層數造成無視防禦真實爆傷，並殘留 1 層燃燒"
+    },
+    {
+      "id": "vaporize",
+      "name_zh": "蒸發",
+      "short_zh": "💧蒸發",
+      "color_hex": "#4FC3F7",
+      "trigger_pairs": [
+        { "attack": "water", "status": "burn" },
+        { "attack": "fire", "status": "wet" }
+      ],
+      "consume_mode": "all_stacks",
+      "preserve_statuses": [],
+      "bonus_damage_ratio": 0.42,
+      "min_damage": 8,
+      "apply_status": { "id": "armor_break", "stacks": 1 },
+      "shield_break_bonus": 1,
+      "desc": "水×燃／火×濕：追加 42% 穿透蒸發爆發傷，並強制施加破甲"
+    },
+    {
+      "id": "bloom",
+      "name_zh": "蔓生",
+      "short_zh": "🌿蔓生",
+      "color_hex": "#66BB6A",
+      "trigger_pairs": [
+        { "attack": "wood", "status": "wet" },
+        { "attack": "wood", "status": "freeze" },
+        { "attack": "water", "status": "poison" }
+      ],
+      "consume_mode": "one_stack",
+      "preserve_statuses": ["freeze"],
+      "heal_max_hp_ratio": 0.09,
+      "min_heal": 10,
+      "apply_status": { "id": "weaken", "stacks": 1 },
+      "shield_break_bonus": 1,
+      "desc": "木×濕凍／水×毒：為攻擊者回復 9% 最大生命（禁回血則轉護盾）並使目標虛弱"
+    },
+    {
+      "id": "crystallize",
+      "name_zh": "結晶",
+      "short_zh": "🪨結晶",
+      "color_hex": "#FFD54F",
+      "trigger_pairs": [
+        { "attack": "earth", "status": "burn" },
+        { "attack": "earth", "status": "wet" },
+        { "attack": "earth", "status": "poison" },
+        { "attack": "earth", "status": "freeze" }
+      ],
+      "consume_mode": "one_stack",
+      "preserve_statuses": ["freeze"],
+      "shield_atk_ratio": 0.70,
+      "shield_def_ratio": 0.65,
+      "min_shield": 16,
+      "apply_status": null,
+      "shield_break_bonus": 2,
+      "desc": "土×任一元素異常：凝結厚重結晶護盾，並對敵方元素護盾額外削韌 +2"
     }
   ]
 }
